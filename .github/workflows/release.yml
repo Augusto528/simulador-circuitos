@@ -16,6 +16,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       # Certificado de todas as versões. Com outro, o Android exige desinstalar e os projetos se perdem.
       CERTIFICADO: a0cfbff3e1836f114a2ee4f6c8f34364adedb2c889768b7e4478673e460172e1
+      # Sem isto o Gradle do runner não lê ~/.android e assina com uma chave nova.
+      ANDROID_USER_HOME: /home/runner/.android
     steps:
       - uses: actions/checkout@v7
       - name: Ver se a versão já saiu
