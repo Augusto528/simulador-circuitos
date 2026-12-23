@@ -54,7 +54,7 @@ jobs:
           npm test
           npm run build
           npx cap sync android
-          cd android && ./gradlew -q assembleDebug
+          cd android && ./gradlew -q -I espelho.gradle assembleDebug
       - name: Conferir a assinatura e publicar
         if: steps.v.outputs.nova
         env:

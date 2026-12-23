@@ -1,0 +1,3 @@
+// Espelho do Maven Central mantido pelo Google: o original recusa downloads em servidores (erro 429).
+def r1 = { h -> h.all { r -> if (r instanceof MavenArtifactRepository && r.url.toString().contains('repo.maven.apache.org')) r.setUrl('https://maven-central.storage-download.googleapis.com/maven2') } }
+allprojects { r1(buildscript.repositories); r1(repositories) }
