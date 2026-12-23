@@ -1,0 +1,64 @@
+# Publica o APK quando versionName muda em android/app/build.gradle.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: [android/app/build.gradle, .github/workflows/release.yml]
+  workflow_dispatch:
+concurrency: release
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Certificado de todas as versões. Com outro, o Android exige desinstalar e os projetos se perdem.
+      CERTIFICADO: a0cfbff3e1836f114a2ee4f6c8f34364adedb2c889768b7e4478673e460172e1
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ver se a versão já saiu
+        id: v
+        run: |
+          v=$(sed -nE 's/^ *versionName "([0-9.]+)"$/\1/p' android/app/build.gradle)
+          [ -n "$v" ] || { echo "::error::versionName não encontrado"; exit 1; }
+          echo "versao=$v" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' > saiu.txt; then
+            grep -qxF "v$v" saiu.txt && echo "::notice::v$v já foi publicada" || echo "nova=1" >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
+      - name: Chave de assinatura
+        if: steps.v.outputs.nova
+        env:
+          CHAVE: ${{ secrets.CHAVE_ASSINATURA }}
+        run: |
+          [ -n "$CHAVE" ] || { echo "::error::Falta o segredo CHAVE_ASSINATURA"; exit 1; }
+          mkdir -p ~/.android
+          printf %s "$CHAVE" | base64 -di > ~/.android/debug.keystore
+      - uses: actions/setup-node@v7
+        if: steps.v.outputs.nova
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v6
+        if: steps.v.outputs.nova
+        with: { distribution: temurin, java-version: 21 }
+      - name: Testar e compilar
+        if: steps.v.outputs.nova
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npx cap sync android
+          cd android && ./gradlew -q assembleDebug
+      - name: Conferir a assinatura e publicar
+        if: steps.v.outputs.nova
+        env:
+          V: ${{ steps.v.outputs.versao }}
+        run: |
+          apk="simulador-$V.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | grep -F "SHA-256 digest: $CERTIFICADO"
+          # O texto da release é a linha da versão no README.
+          grep -F -- "- **$V**" README.md > notas.md || echo "Versão $V" > notas.md
+          gh release create "v$V" "$apk" --target "$GITHUB_SHA" --title "Versão $V" --notes-file notas.md

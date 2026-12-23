@@ -8,7 +8,7 @@
     "dev": "npm run preparar && vite",
     "build": "npm run preparar && tsc && vite build",
     "test": "node --test teste/*.test.ts",
-    "apk": "npm run build && cap sync android && cd android && gradle -q assembleDebug"
+    "apk": "npm run build && cap sync android && cd android && ./gradlew -q assembleDebug"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.2",
