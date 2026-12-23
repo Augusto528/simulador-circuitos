@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ## Versões
 
+- **0.7** (23/12/2026): lógica digital: portas, flip-flops D, JK e T, 74161/74163, 74595, 74138, 74151, 74283 e 4511; analisador lógico de 8 pontas; tabela-verdade, mapa de Karnaugh e forma mínima, do circuito ou de uma expressão; três exemplos novos.
 - **0.6** (23/12/2026): módulos do Arduino (LCD, LCD e OLED por I2C, servo, encoder, ultrassom, DHT11/DHT22, teclado), bibliotecas LiquidCrystal, Keypad, EEPROM e attachInterrupt, abas .h e .cpp, depuração com pontos de parada, passo por linha e variáveis; entradas do Arduino lidas no tempo certo depois de um pino mudar.
 - **0.5** (23/12/2026): microprocessador 8086 com 8255: montador no estilo MASM, TASM e emu8086 ou NASM, passo a passo, pontos de parada, registradores, flags, pilha e memória; interrupções NMI e INTR; três exemplos novos.
 - **0.4** (23/12/2026): transistores NPN, PNP e MOSFET, amp-op (LM741, LM358, TL072 e ideal), relé e motor DC; ponto de operação, pequenos sinais e curvas de saída dos transistores; quatro exemplos novos; o LM35 passa a depender da alimentação.
@@ -35,6 +36,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/cpu8086.ts`, `src/montador.ts` | processador 8086 e montador; referências do QEMU e do NASM em `teste/ref/` |
 | `src/kit8086.ts`, `src/tela8086.ts` | 8086 com 8255 e INT do DOS e da BIOS; painel da CPU |
 | `src/modulos.ts` | parte digital dos módulos: LCD, OLED, servo, encoder, ultrassom, DHT |
+| `src/logica.ts`, `src/booleana.ts`, `src/tabela.ts` | portas e integrados; expressão, mintermos e simplificação; tabela-verdade do circuito |
 | `src/depurar.ts` | linhas e variáveis do sketch, lidas do .elf |
 | `bibliotecas/` | bibliotecas de Arduino que o compilador não traz |
 | `src/simulacao.ts` | junta desenho, circuito e placa |

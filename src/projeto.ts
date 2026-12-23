@@ -1,5 +1,5 @@
 import { NOME_ABA, type Aba } from './compilador.ts';
-import { MAX_CANAIS, TIPOS, type Peca } from './pecas.ts';
+import { MAX_CANAIS, MAX_SONDAS, TIPOS, type Peca } from './pecas.ts';
 
 export interface Ponta { peca: string; pino: string }
 export interface Fio { a: Ponta; b: Ponta; dobras: [number, number][] }
@@ -67,7 +67,7 @@ export function lerProjeto(texto: string): Projeto {
       if (!ok) erro(`Valor inválido em ${tipo.nome}: ${c.rotulo}.`);
       v[c.id] = x;
     }
-    if (q.tipo === 'chave' && q.v?.on) v.on = 1;
+    if (tipo.alterna && q.v?.on) v.on = 1;
     return { id: q.id, tipo: q.tipo, x: q.x, y: q.y, rot: q.rot & 3, v };
   });
   const ponta = (p: any): Ponta => {
@@ -81,12 +81,13 @@ export function lerProjeto(texto: string): Projeto {
   });
   if (pecas.filter((p) => TIPOS[p.tipo].placa).length > 1) erro('Este app aceita uma placa por projeto.');
   if (pecas.filter((p) => p.tipo === 'canal').length > MAX_CANAIS) erro(`O osciloscópio tem ${MAX_CANAIS} canais.`);
+  if (pecas.filter((p) => p.tipo === 'sonda').length > MAX_SONDAS) erro(`O analisador lógico tem ${MAX_SONDAS} pontas.`);
   const abas: Aba[] = (d.abas ?? []).map((a: any) => (typeof a?.nome === 'string' && NOME_ABA.test(a.nome) && typeof a.codigo === 'string' ? { nome: a.nome, codigo: a.codigo } : erro('Há uma aba de código com dados inválidos.')));
   if (new Set(abas.map((a) => a.nome)).size !== abas.length) erro('Há duas abas de código com o mesmo nome.');
   const o = d.osc, osc: Osc | undefined = o && {
     base: fin(o.base) && o.base >= 1e-5 && o.base <= 1 ? o.base : OSC_PADRAO.base,
     vdiv: fin(o.vdiv) && o.vdiv >= 0 ? o.vdiv : 0,
-    doInicio: o.doInicio === true, gatilho: [0, 1, 2, 3].includes(o.gatilho) ? o.gatilho : 0, borda: o.borda === -1 ? -1 : 1,
+    doInicio: o.doInicio === true, gatilho: Number.isInteger(o.gatilho) && o.gatilho >= 0 && o.gatilho < MAX_CANAIS + MAX_SONDAS ? o.gatilho : 0, borda: o.borda === -1 ? -1 : 1,
   };
   return { formato: 'simulador-projeto', versao: 1, nome: d.nome.slice(0, 80), codigo: d.codigo, ...(abas.length && { abas }), pecas, fios, ...(osc && { osc }) };
 }

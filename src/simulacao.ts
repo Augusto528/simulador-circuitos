@@ -58,7 +58,6 @@ export class Simulacao {
   private medidoEm = 0;
   private tMedida = 0.1;
   private p: Projeto;
-  private houveEvento = false;
 
   /** `programa`: o .hex do Arduino ou o que o montador do 8086 devolveu. */
   constructor(p: Projeto, programa?: string | Programa, eeprom?: EEPROMMemoryBackend) {
@@ -84,13 +83,16 @@ export class Simulacao {
       els.push({ t: 'P', a, b: 0, v, r: v ? 0.05 : 1e9 });
     }
     this.circ = new Circuito(nos, els);
+    const canais: { a: number; b: number }[] = [], sondas: typeof canais = [];
     for (const q of p.pecas) {
-      if (q.tipo === 'canal') this.canais.push({ a: no.get(chave(q.id, '+'))!, b: no.get(chave(q.id, '−'))! });
+      if (q.tipo === 'canal') canais.push({ a: no.get(chave(q.id, '+'))!, b: no.get(chave(q.id, '−'))! });
+      if (q.tipo === 'sonda') sondas.push({ a: no.get(chave(q.id, 'A'))!, b: 0 });
       const e = this.circ.els[this.faixa.get(q.id)![0]], e2 = this.circ.els[this.faixa.get(q.id)![0] + 1];
       if (e && ehAtivo(e) && q.tipo !== 'lm35') this.ativos.push({ e, nome: nomeCurto(q) });
       const valor = q.tipo === 'voltimetro' ? () => e.v0 : q.tipo === 'amperimetro' ? () => e.i0 : q.tipo === 'wattimetro' ? () => e.i0 * e2.v0 : null;
       if (valor) this.medidores.push({ id: q.id, valor, rms: q.v.modo === 'rms', s: 0, antes: NaN, lido: null });
     }
+    this.canais = [...canais, ...sondas]; // o registro guarda primeiro os canais e depois as pontas lógicas
     this.configurarOsc();
     for (const q of p.pecas) if (TIPOS[q.tipo].modulo) this.modulos.set(q.id, this.ligar(q));
     const modulos = [...this.modulos.values()].filter((m) => m.passo);
@@ -114,7 +116,7 @@ export class Simulacao {
   private ligar(q: Projeto['pecas'][number]): Modulo {
     const { circ } = this, [ini] = this.faixa.get(q.id)!, no = new Map(TIPOS[q.tipo].pinos.map((k) => [k.n, this.no.get(chave(q.id, k.n))!]));
     return TIPOS[q.tipo].modulo!({
-      campos: q.v, v: (pino) => circ.tensao(no.get(pino)!),
+      campos: q.v, ordem: this.modulos.size, total: this.p.pecas.filter((k) => TIPOS[k.tipo].modulo).length, v: (pino) => circ.tensao(no.get(pino)!),
       aciona: (k, m) => {
         const e = circ.els[ini + k];
         if (e.t === 'P' && m.v !== undefined && e.v !== m.v) { e.v = m.v; circ.degrau(); }
@@ -207,10 +209,9 @@ export class Simulacao {
     while (ate - circ.t > 1e-12 && !parar()) {
       let alvo = Math.min(ate, circ.t + passoMax);
       for (const m of this.modulos.values()) if (m.proximo !== undefined && m.proximo < alvo) alvo = m.proximo;
-      // Um módulo acabou de mudar a saída: passo curto, para o Arduino ver a borda no tempo certo.
+      // Algo acabou de mudar: passo curto, para os módulos e o Arduino verem a borda no tempo certo.
       if (alvo <= circ.t) alvo = circ.t + 1e-6;
-      else if (this.houveEvento) alvo = Math.min(alvo, circ.t + 1e-6);
-      this.houveEvento = [...this.modulos.values()].some((m) => m.proximo === alvo);
+      else if (this.modulos.size && !circ.suave) alvo = Math.min(alvo, circ.t + 1e-6);
       if (uno) {
         uno.executarAte(alvo);
         const pausa = uno.pausada;

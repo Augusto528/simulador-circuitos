@@ -1,12 +1,14 @@
 // Painel de análise: tensões e fasores, Bode, Thévenin e equações. As contas ficam em analise.ts.
 import { Analise, modulo, mostrarCx, mostrarRet, sobre, vezes, cx, type Cx, type Sistema } from './analise.ts';
 import { bode, faixaAutomatica, type Bode } from './bode.ts';
+import { cobre, ErroLogico, lerFuncao, mapa, minimizar, produtos, somas, type Termo } from './booleana.ts';
 import { CORES, linha, preparar } from './grafico.ts';
 import { nomeCurto, TIPOS, type Peca } from './pecas.ts';
 import type { Projeto } from './projeto.ts';
+import { tabelaDoCircuito } from './tabela.ts';
 import { lerValor, mostrarValor } from './valor.ts';
 
-type Modo = 'fasores' | 'bode' | 'thevenin' | 'equacoes';
+type Modo = 'logica' | 'fasores' | 'bode' | 'thevenin' | 'equacoes';
 type Marca = { x: number; y: number; texto: string };
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, texto = '', classe = '', ...filhos: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -26,6 +28,7 @@ export class TelaAnalise {
   private escolhas: Record<string, string> = {};
   private faixa: [string, string] = ['', ''];
   private fora = new Set<string>(); // fasores escondidos
+  private expressao = '';
   private p!: Projeto;
   private corpo: HTMLElement; private botoes: HTMLButtonElement[]; private marcar: (m: Marca[]) => void;
 
@@ -41,6 +44,7 @@ export class TelaAnalise {
     if (!this.aberta) { this.marcar([]); return; }
     for (const b of this.botoes) b.setAttribute('aria-pressed', String(b.dataset.modo === this.modo));
     this.corpo.replaceChildren();
+    if (this.modo === 'logica') { this.marcar([]); this.logica(); return; }
     let marcas: Marca[] = [];
     try {
       const a = new Analise(p);
@@ -57,7 +61,7 @@ export class TelaAnalise {
         (a.temDiodo || a.ativos.length) && (this.modo === 'bode' || this.f) ? 'Diodo, LED, transistor e amp-op entram linearizados no ponto de operação: vale para sinais pequenos, que não saturam.' : '',
         this.modo !== 'bode' && this.f && p.pecas.some((q) => q.tipo === 'gerador' && q.v.onda !== 'seno') ? 'De onda não senoidal entra só a fundamental.' : '',
         p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'Da placa entram só 5V e 3V3; os pinos digitais contam como desligados.' : '',
-        p.pecas.some((q) => TIPOS[q.tipo].modulo) ? 'Dos módulos do Arduino entra só o consumo; a parte digital fica de fora.' : '',
+        p.pecas.some((q) => TIPOS[q.tipo].modulo) ? 'Dos módulos e circuitos digitais entra só o consumo; a parte lógica fica de fora.' : '',
         this.modo !== 'bode' ? 'Voltímetros, wattímetros e canais não carregam o circuito nesta conta.' : '',
       ].filter(Boolean);
       this.corpo.append(h('p', notas.join(' '), 'nota'));
@@ -107,6 +111,34 @@ export class TelaAnalise {
     if (!ativos.length) return;
     this.corpo.append(h('h3', 'Ponto de operação e pequenos sinais'));
     for (const q of ativos) this.corpo.append(h('div', '', 'eq', h('small', `${q.nome}: ${q.regiao}`), q.ponto.join(';  '), ...(q.sinais.length ? [h('span', q.sinais.join(';  '))] : [])));
+  }
+
+  // ---- tabela-verdade e mapa de Karnaugh
+  private logica() {
+    const L = this.corpo, e = h('input'), saida = h('div'), topo = h('div', '', 'linha');
+    e.value = this.expressao; e.placeholder = "A'B + C  ou  m(1,3,5,7)"; e.autocapitalize = 'off'; e.spellcheck = false; e.className = 'larga';
+    e.onchange = () => { this.expressao = e.value.trim(); this.mostrar(this.p); };
+    topo.append(h('label', '', '', 'Expressão ou mintermos (vazio: usa o circuito)', e));
+    L.append(topo, saida);
+    try {
+      let vars: string[], fs: { nome: string; saida: number[] }[];
+      if (this.expressao) { const f = lerFuncao(this.expressao); vars = f.vars; fs = [{ nome: 'Y', saida: f.saida }]; }
+      else ({ vars, saidas: fs } = tabelaDoCircuito(this.p));
+      const f = fs.find((k) => k.nome === this.escolhas.logica) ?? fs[0], n = vars.length;
+      if (fs.length > 1) topo.append(this.lista('Saída', fs.map((k) => [k.nome, k.nome]), f.nome, (v) => { this.escolhas.logica = v; }));
+      const termos = minimizar(n, f.saida);
+      saida.append(h('h3', 'Forma mínima'), h('p', `${f.nome} = ${produtos(vars, termos)}`, 'grande'), h('p', `Em produto de somas: ${f.nome} = ${somas(vars, minimizar(n, f.saida, 0))}`));
+      if (n >= 2 && n <= 4) {
+        const d = h('div', '', 'mapa');
+        d.innerHTML = karnaugh(vars, f.saida, termos);
+        saida.append(h('h3', 'Mapa de Karnaugh'), d, h('p', 'Cada contorno é um termo da soma de produtos. Contorno aberto na borda continua do outro lado.', 'nota'));
+      } else saida.append(h('p', 'O mapa aparece com 2 a 4 variáveis.', 'nota'));
+      const t = h('table', '', 'verdade');
+      t.append(h('tr', '', '', ...['', ...vars, ...fs.map((k) => k.nome)].map((x) => h('th', x))));
+      for (let l = 0; l < 2 ** n; l++) t.append(h('tr', '', '', h('td', String(l), 'nota'), ...vars.map((_, i) => h('td', String((l >> (n - 1 - i)) & 1))), ...fs.map((k) => h('td', '', '', h('b', '01X'[k.saida[l]])))));
+      saida.append(h('h3', 'Tabela-verdade'), h('div', '', 'rola', t));
+      if (!this.expressao) saida.append(h('p', 'Tirada do circuito: cada linha foi simulada até as saídas assentarem.', 'nota'));
+    } catch (x) { if (!(x instanceof ErroLogico)) throw x; saida.append(h('p', x.message)); }
   }
 
   // ---- Bode
@@ -248,4 +280,26 @@ function desenharBode(cv: HTMLCanvasElement, b: Bode, leitura: HTMLElement) {
   };
   cv.onpointerdown = cv.onpointermove = (e) => { if (e.buttons) desenhar(e.clientX - cv.getBoundingClientRect().left); };
   aoVer(cv, () => desenhar());
+}
+
+/** Mapa com um contorno por termo. As casas seguem a ordem de Gray, então cada termo é um bloco, com volta pela borda. */
+function karnaugh(vars: string[], saida: number[], termos: Termo[]): string {
+  const { nl, lin, col, casa } = mapa(vars.length), T = 54, X0 = 58, Y0 = 50, larg = X0 + T * col.length + 16, alt = Y0 + T * lin.length + 16;
+  const bin = (x: number, n: number) => x.toString(2).padStart(n, '0'), txt = (x: number, y: number, t: string | number, classe = '') => `<text x="${x}" y="${y}" class="${classe}">${t}</text>`;
+  let s = txt(X0 + (T * col.length) / 2, 16, vars.slice(nl).join('')) + txt(22, Y0 - 8, vars.slice(0, nl).join(''));
+  col.forEach((c, j) => { s += txt(X0 + T * (j + 0.5), 40, bin(c, vars.length - nl)); });
+  lin.forEach((l, i) => {
+    s += txt(28, Y0 + T * (i + 0.5) + 6, bin(l, nl));
+    col.forEach((_, j) => { const k = casa(i, j), x = X0 + T * j, y = Y0 + T * i; s += `<rect x="${x}" y="${y}" width="${T}" height="${T}"/>` + txt(x + T / 2, y + T / 2 + 7, '01X'[saida[k]], saida[k] ? 'forte' : '') + txt(x + T - 11, y + T - 6, k, 'indice'); });
+  });
+  // Pedaços contínuos; se o termo passa pela borda, dois pedaços que saem do mapa.
+  const pedacos = (ks: number[], n: number): [number, number][] => (ks.at(-1)! - ks[0] === ks.length - 1 ? [[ks[0], ks.at(-1)! + 1]] : [[-0.6, 1], [n - 1, n + 0.6]]);
+  let contornos = '';
+  termos.forEach((t, q) => {
+    const m = 4 + (q % 4) * 3, cor = ['#d3352b', '#1f78d8', '#1f9447', '#a94fc4', '#c77700', '#0b8f94'][q % 6];
+    const ls = lin.flatMap((_, i) => (col.some((_, j) => cobre(t, casa(i, j))) ? [i] : [])), cs = col.flatMap((_, j) => (lin.some((_, i) => cobre(t, casa(i, j))) ? [j] : []));
+    for (const [a, b] of pedacos(ls, lin.length)) for (const [c, d] of pedacos(cs, col.length))
+      contornos += `<rect class="grupo" x="${X0 + c * T + m}" y="${Y0 + a * T + m}" width="${(d - c) * T - 2 * m}" height="${(b - a) * T - 2 * m}" rx="12" style="stroke:${cor};fill:${cor}"/>`;
+  });
+  return `<svg viewBox="0 0 ${larg} ${alt}" style="max-width:${larg * 1.3}px" role="img" aria-label="Mapa de Karnaugh"><defs><clipPath id="recorteMapa"><rect x="${X0 - 9}" y="${Y0 - 4}" width="${T * col.length + 18}" height="${T * lin.length + 12}"/></clipPath></defs>${s}<g clip-path="url(#recorteMapa)">${contornos}</g></svg>`;
 }

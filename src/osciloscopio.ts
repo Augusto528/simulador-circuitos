@@ -1,5 +1,5 @@
 // Tela do osciloscópio: traço, medidas e cursores. As contas ficam em registro.ts.
-import { CORES_CANAL, escala125, linha, preparar, quadriculado } from './grafico.ts';
+import { CORES, CORES_CANAL, escala125, linha, preparar, quadriculado } from './grafico.ts';
 import { OSC_PADRAO, type Osc } from './projeto.ts';
 import type { Registro } from './registro.ts';
 import { mostrarValor } from './valor.ts';
@@ -14,7 +14,7 @@ export class Osciloscopio {
   /** Mudou um ajuste; `gravacao` diz se a captura precisa recomeçar. */
   aoAjustar: (o: Osc, gravacao: boolean) => void = () => {};
   private o: Osc = { ...OSC_PADRAO };
-  private canais = 0;
+  private canais = 0; private sondas = 0;
   private parado: number | null = null; // instante do começo da tela congelada
   private t0 = 0;
   private volts = 1; private centro = 0;
@@ -60,18 +60,20 @@ export class Osciloscopio {
     new ResizeObserver(() => this.desenhar()).observe(this.cv);
   }
 
-  /** Projeto aberto ou alterado: ajustes e quantos canais existem. */
-  configurar(o: Osc | undefined, canais: number) {
+  /** Projeto aberto ou alterado: ajustes e quantos canais e pontas lógicas existem. */
+  configurar(o: Osc | undefined, canais: number, sondas: number) {
     this.o = { ...OSC_PADRAO, ...o };
-    if (canais !== this.canais) { this.vivo = null; this.congelar(false); }
-    this.canais = canais;
-    this.sel.gatilho.replaceChildren(...Array.from({ length: Math.max(1, canais) }, (_, c) => [new Option(`Gatilho CH${c + 1} subindo`, `${c} 1`), new Option(`Gatilho CH${c + 1} descendo`, `${c} -1`)]).flat());
-    if (this.o.gatilho >= canais) this.o.gatilho = 0;
+    if (canais !== this.canais || sondas !== this.sondas) { this.vivo = null; this.congelar(false); }
+    this.canais = canais; this.sondas = sondas;
+    const nomes = this.nomes();
+    this.sel.gatilho.replaceChildren(...nomes.flatMap((n, c) => [new Option(`Gatilho ${n} subindo`, `${c} 1`), new Option(`Gatilho ${n} descendo`, `${c} -1`)]));
+    if (this.o.gatilho >= nomes.length) this.o.gatilho = 0;
     this.mostrarAjustes();
     this.desenhar();
   }
   comecar(reg: Registro | null) { this.vivo = reg; this.congelar(false); this.desenhar(); }
 
+  private nomes() { return [...Array.from({ length: this.canais }, (_, c) => `CH${c + 1}`), ...Array.from({ length: this.sondas }, (_, c) => `D${c}`)]; }
   private mostrarAjustes() {
     this.sel.base.value = String(this.o.base);
     this.sel.vdiv.value = String(this.o.vdiv);
@@ -79,6 +81,7 @@ export class Osciloscopio {
     this.sel.gatilho.value = `${this.o.gatilho} ${this.o.borda}`;
     this.sel.gatilho.hidden = this.o.doInicio;
     this.bCongela.hidden = this.o.doInicio;
+    this.sel.vdiv.hidden = !this.canais;
   }
   private congelar(sim: boolean) {
     this.parado = sim && this.vivo ? this.t0 : null;
@@ -88,12 +91,14 @@ export class Osciloscopio {
   }
 
   desenhar() {
-    const reg = this.copia ?? this.vivo, { canais } = this;
-    this.aviso.hidden = canais > 0;
+    const reg = this.copia ?? this.vivo, { canais, sondas } = this;
+    this.aviso.hidden = canais + sondas > 0;
     const p = preparar(this.cv);
     if (!p) return;
-    const { g, w, h } = p;
-    quadriculado(g, w, h, NX, NY);
+    const { g, w, h: alt } = p;
+    // Canais em cima e pontas lógicas embaixo; se só há um tipo, ele usa a tela toda.
+    const h = !sondas ? alt : canais ? alt * Math.max(0.35, 0.75 - 0.05 * sondas) : 0;
+    quadriculado(g, w, h || alt, NX, h ? NY : 1);
     this.leitura.hidden = !this.cursores;
     if (!reg || !reg.n) { this.medidas.replaceChildren(); this.leitura.textContent = 'Toque em Rodar para ver o sinal.'; return; }
     const T = reg.janela, t0 = (this.t0 = this.parado ?? reg.inicioDaTela(this.o.gatilho, this.o.borda)), t1 = t0 + T;
@@ -104,8 +109,9 @@ export class Osciloscopio {
     this.escalar(lo, hi);
     const X = (t: number) => ((t - t0) / T) * w, Y = (v: number) => h / 2 - ((v - this.centro) / this.volts / NY) * h;
 
+    if (sondas) this.logicos(g, reg, X, i0, i1, w, h, alt);
     const zero = Y(0);
-    if (zero > 0 && zero < h) { g.setLineDash([4, 4]); linha(g, 0, zero, w, zero, '#86a5c2'); g.setLineDash([]); g.fillStyle = '#c3d8ee'; g.fillText('0 V', 4, zero - 4); }
+    if (canais && zero > 0 && zero < h) { g.setLineDash([4, 4]); linha(g, 0, zero, w, zero, '#86a5c2'); g.setLineDash([]); g.fillStyle = '#c3d8ee'; g.fillText('0 V', 4, zero - 4); }
     g.lineWidth = 2;
     g.lineJoin = 'round';
     for (let c = 0; c < canais; c++) {
@@ -122,7 +128,7 @@ export class Osciloscopio {
     }
     g.fillStyle = '#c3d8ee';
     g.textAlign = 'right';
-    g.fillText(`${mostrarValor(this.volts, 'V')}/div   ${mostrarValor(this.o.base, 's')}/div`, w - 6, h - 6);
+    g.fillText(`${canais ? `${mostrarValor(this.volts, 'V')}/div   ` : ''}${mostrarValor(this.o.base, 's')}/div`, w - 6, (h || alt) - 6);
     g.textAlign = 'left';
 
     this.medidas.replaceChildren(...Array.from({ length: canais }, (_, c) => {
@@ -135,10 +141,38 @@ export class Osciloscopio {
 
     if (this.cursores) {
       const [a, b] = this.cursores.map((f) => t0 + f * T);
-      this.cursores.forEach((f, k) => { linha(g, f * w, 0, f * w, h, '#ffffff'); g.fillStyle = '#ffffff'; g.fillText('AB'[k], Math.min(w - 12, f * w + 4), 14); });
-      const vs = (t: number) => Array.from({ length: canais }, (_, c) => { const v = reg.valorEm(c, t); return `CH${c + 1} ${v === null ? '—' : mostrarValor(v, 'V', 4)}`; }).join('  ');
+      this.cursores.forEach((f, k) => { linha(g, f * w, 0, f * w, alt, '#ffffff'); g.fillStyle = '#ffffff'; g.fillText('AB'[k], Math.min(w - 12, f * w + 4), 14); });
+      const vs = (t: number) => Array.from({ length: canais }, (_, c) => { const v = reg.valorEm(c, t); return `CH${c + 1} ${v === null ? '—' : mostrarValor(v, 'V', 4)}`; }).concat(sondas ? [this.palavra(reg, t)] : []).join('  ');
       const dt = Math.abs(b - a);
       this.leitura.textContent = `A: ${mostrarValor(a, 's', 4)}  ${vs(a)}\nB: ${mostrarValor(b, 's', 4)}  ${vs(b)}\nΔt ${mostrarValor(dt, 's', 4)}${dt > 0 ? `   1/Δt ${mostrarValor(1 / dt, 'Hz', 4)}` : ''}`;
+    }
+  }
+
+  /** Nível de cada ponta no instante, da mais alta para D0, e o número que elas formam. */
+  private palavra(reg: Registro, t: number) {
+    const b = Array.from({ length: this.sondas }, (_, k) => { if (reg.valorEm(this.canais + k, t) === null) return '—'; const v = reg.valor(this.canais + k, Math.min(reg.n - 1, reg.indice(t))); return v >= 3 ? '1' : v <= 1.5 ? '0' : 'X'; }).reverse().join('');
+    return `${this.sondas > 1 ? `D${this.sondas - 1}…D0` : 'D0'} = ${b}${this.sondas > 1 && /^[01]+$/.test(b) ? ` (${parseInt(b, 2)})` : ''}`;
+  }
+
+  /** Um traço de 0 a 5 V por ponta; a faixa do meio, que não é nível válido, fica marcada em vermelho. */
+  private logicos(g: CanvasRenderingContext2D, reg: Registro, X: (t: number) => number, i0: number, i1: number, w: number, topo: number, alt: number) {
+    const faixa = (alt - topo - (topo ? 8 : 24)) / this.sondas;
+    for (let k = 0; k < this.sondas; k++) {
+      const c = this.canais + k, y1 = topo + (topo ? 8 : 0) + faixa * (k + 1) - 5, a = Math.min(faixa - 14, 46), Y = (v: number) => y1 - (Math.min(5, Math.max(0, v)) / 5) * a;
+      g.lineWidth = 1; linha(g, 0, y1 + 4, w, y1 + 4, '#1f3850');
+      g.lineWidth = 2; g.lineJoin = 'round';
+      for (const [cor, ruim] of [[CORES[(k + 4) % CORES.length], false], ['#ff4d4d', true]] as const) {
+        g.strokeStyle = cor; g.beginPath();
+        let x0 = 0, y0 = 0, antes = false;
+        for (let i = i0; i < i1; i++) {
+          const [lo, hi] = reg.faixa(c, i), v = reg.valor(c, i), x = X(reg.tempo(i)), y = Y(v), meio = lo > 1.5 && hi < 3;
+          if (i > i0 && (ruim ? meio && antes : true)) { g.moveTo(x0, y0); g.lineTo(x, y); if (!ruim && hi > lo) { g.moveTo(x, Y(lo)); g.lineTo(x, Y(hi)); } }
+          x0 = x; y0 = y; antes = meio;
+        }
+        g.stroke();
+      }
+      g.fillStyle = '#0b1622'; g.fillRect(2, y1 - a / 2 - 10, 24, 20);
+      g.fillStyle = CORES[(k + 4) % CORES.length]; g.fillText(`D${k}`, 5, y1 - a / 2 + 5);
     }
   }
 

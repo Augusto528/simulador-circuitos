@@ -39,7 +39,7 @@ export class Circuito {
   private nos: number;
   private A: Float64Array;
   private z: Float64Array;
-  private suave = false; // falso: próximo passo em Euler, para não oscilar depois de um degrau
+  suave = false; // falso: próximo passo em Euler, para não oscilar depois de um degrau
   private naoLinear: boolean;
   private ultimoTrecho: number[] = [];
 

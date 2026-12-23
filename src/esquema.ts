@@ -214,7 +214,7 @@ export class Esquema {
       if (!valeu) return;
       const p = this.p.pecas.find((k) => k.id === g.id)!;
       // Tocar na chave liga e desliga; parada, só depois de selecionada.
-      if (p.tipo === 'chave' && (this.sim || g.estava)) { p.v.on = p.v.on ? 0 : 1; if (this.sim) this.aoAcionar(p.id); this.aoMudar(); }
+      if (TIPOS[p.tipo].alterna && (this.sim || g.estava)) { p.v.on = p.v.on ? 0 : 1; if (this.sim) this.aoAcionar(p.id); this.aoMudar(); }
       this.selecionar({ peca: g.id });
       return;
     }
@@ -266,7 +266,7 @@ export class Esquema {
     this.gPecas.innerHTML = this.p.pecas.map((q, i) => {
       const t = TIPOS[q.tipo], [x, y, w, h] = t.caixa;
       return `<g class="peca" data-i="${i}" transform="translate(${q.x} ${q.y})"><g class="giro" style="--giro:${q.rot}" transform="rotate(${q.rot * 90})"><rect class="toque" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><g class="corpo"></g>${
-        t.pinos.map((k) => `<circle class="pino" cx="${k.x}" cy="${k.y}" r="${q.tipo === 'no' ? 6 : 5}"/>`).join('')}</g><text class="rotulo${!!(q.rot & 1) !== !!t.emPe ? ` lado" x="${[x + w, -y, -x, y + h][q.rot & 3] + 6}" y="5"` : `" y="${t.modulo && t.pinos.some((k) => k.y > y + h) ? y - 14 : Math.max(36, (t.emPe ? w / 2 + 2 : y + h) + 18)}"`}></text></g>`;
+        t.pinos.map((k) => `<circle class="pino" cx="${k.x}" cy="${k.y}" r="${q.tipo === 'no' ? 6 : 5}"/>`).join('')}</g><text class="rotulo${!!(q.rot & 1) !== !!t.emPe ? ` lado" x="${[x + w, -y, -x, y + h][q.rot & 3] + 6}" y="5"` : `" y="${t.modulo && t.pinos.some((k) => k.y > y + h) ? Math.min(y - 2, ...t.pinos.map((k) => k.y)) - 12 : Math.max(36, (t.emPe ? w / 2 + 2 : y + h) + 18)}"`}></text></g>`;
     }).join('');
     this.p.pecas.forEach((q, i) => {
       const g = this.gPecas.children[i];
@@ -285,7 +285,7 @@ export class Esquema {
   /** Redesenha só o que muda enquanto roda. */
   atualizar() {
     const s = this.sim;
-    let canais = 0;
+    let canais = 0, sondas = 0;
     this.p.pecas.forEach((q, i) => {
       const t = TIPOS[q.tipo], g = this.gPecas.children[i];
       const l: Leitura | undefined = s ? { corrente: s.corrente(q.id), correntes: s.correntes(q.id), led13: s.uno?.led13, ligado: s.ligado(q.id), modulo: s.modulo(q.id), tensao: (k) => s.tensao(q.id, k) } : undefined;
@@ -294,8 +294,8 @@ export class Esquema {
       const r = g.querySelector('.rotulo')!;
       const medido = s && (UNIDADE[q.tipo] ? mostrarValor(s.leitura(q.id), UNIDADE[q.tipo], 4) + (q.v.modo === 'rms' ? ' RMS' : '') : '');
       const c = t.campos[0];
-      const canal = q.tipo === 'canal' ? `CH${++canais}` : '';
-      if (canal) r.closest<SVGGElement>('g')!.style.setProperty('--canal', CORES_CANAL[canais - 1]);
+      const canal = q.tipo === 'canal' ? `CH${++canais}` : q.tipo === 'sonda' ? `D${sondas++}` : '';
+      if (q.tipo === 'canal') r.closest<SVGGElement>('g')!.style.setProperty('--canal', CORES_CANAL[canais - 1]);
       const valor = t.rotulo?.(q.v, l) || (c && !c.opcoes && !medido ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
       r.textContent = medido || canal || `${nomeCurto(q)} ${valor}`.trim();
       r.classList.toggle('leitura', !!medido);

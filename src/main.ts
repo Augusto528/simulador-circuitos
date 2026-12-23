@@ -15,7 +15,7 @@ import { abrirCurva, TEM_CURVA, TRANSISTOR } from './telaCurva.ts';
 import * as guardar from './guardar.ts';
 import { ligarInicio, mostrarProjetos, type AcoesInicio } from './inicio.ts';
 import { Osciloscopio } from './osciloscopio.ts';
-import { MAX_CANAIS, TIPOS } from './pecas.ts';
+import { MAX_CANAIS, MAX_SONDAS, TIPOS } from './pecas.ts';
 import { lerProjeto, novoProjeto, type Projeto } from './projeto.ts';
 import { doDos, montar, type Programa } from './montador.ts';
 import { Simulacao } from './simulacao.ts';
@@ -40,8 +40,8 @@ const analise = new TelaAnalise($('#painelAnalise'), (m) => esquema.marcar(m));
 
 /** O painel lateral mostra o que o projeto usa: osciloscópio se há canal, código se há Uno. */
 function painel() {
-  const canais = projeto.pecas.filter((q) => q.tipo === 'canal').length;
-  $('main').toggleAttribute('data-canais', canais > 0);
+  const canais = projeto.pecas.filter((q) => q.tipo === 'canal').length, sondas = projeto.pecas.filter((q) => q.tipo === 'sonda').length;
+  $('main').toggleAttribute('data-canais', canais + sondas > 0);
   $('main').toggleAttribute('data-uno', projeto.pecas.some((q) => TIPOS[q.tipo].placa));
   const asm = projeto.pecas.some((q) => q.tipo === 'm8086');
   const uno = !asm && $('main').hasAttribute('data-uno');
@@ -55,7 +55,7 @@ function painel() {
     mostrarCpu(false);
   }
   $('#convite').hidden = projeto.pecas.length > 0;
-  osc.configurar(projeto.osc, canais);
+  osc.configurar(projeto.osc, canais, sondas);
   analise.mostrar(projeto);
 }
 osc.aoAjustar = (o, gravacao) => {
@@ -391,6 +391,7 @@ for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
     b.onclick = () => {
       if (t.placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita uma placa por projeto.');
       if (k === 'canal' && projeto.pecas.filter((q) => q.tipo === 'canal').length >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);
+      if (k === 'sonda' && projeto.pecas.filter((q) => q.tipo === 'sonda').length >= MAX_SONDAS) return avisar(`O analisador lógico tem ${MAX_SONDAS} pontas.`);
       if (sim) parar();
       $('#paleta').hidden = true;
       esquema.adicionar(k);

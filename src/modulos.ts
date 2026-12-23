@@ -8,6 +8,8 @@ export interface Ligacao {
   aciona: (k: number, m: { v?: number; r?: number }) => void;
   /** Valores da ficha, sempre os atuais. */
   campos: Record<string, number | string>;
+  /** Posição deste módulo entre os `total` do circuito. */
+  ordem: number; total: number;
 }
 export interface Modulo {
   /** Fim de um passo do circuito que durou `h` e chegou em `t`. */

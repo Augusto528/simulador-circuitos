@@ -1,5 +1,6 @@
 // Catálogo de peças: pinos, campos editáveis, desenho e o que cada uma vira na conta.
 import { ABERTO, FECHADO, type Elemento } from './mna.ts';
+import { CircuitoLogico, elementosLogicos, LOGICOS, Relogio, type Logico } from './logica.ts';
 import { Dht, Encoder, LcdI2C, LcdParalelo, Oled, Servo, Ultrassom, type Hd44780, type Ligacao, type Modulo } from './modulos.ts';
 
 export interface Peca { id: string; tipo: string; x: number; y: number; rot: number; v: Record<string, number | string> }
@@ -30,10 +31,12 @@ export interface Tipo {
   modulo?: (l: Ligacao) => Modulo;
   /** Aceita o dedo enquanto roda: o número da tecla naquele ponto, que fica em `v.on` até soltar; 0 se não há nada ali. */
   aperta?: (x: number, y: number) => number;
+  /** Um toque liga, outro desliga; o estado fica guardado em `v.on`. */
+  alterna?: true;
 }
 
 const MODO: Campo[] = [{ id: 'modo', rotulo: 'Mostrar', padrao: 'media', opcoes: [['media', 'Média (DC)'], ['rms', 'RMS (AC)']] }];
-export const MAX_CANAIS = 4;
+export const MAX_CANAIS = 4, MAX_SONDAS = 8;
 
 const num = (v: number | string) => Number(v);
 const maisMenos: Pino[] = [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }];
@@ -121,6 +124,44 @@ const SEG: Record<string, string> = {
   a: 'M-11-34H11', b: 'M14-31V-3', c: 'M14 3V31', d: 'M-11 34H11', e: 'M-14 3V31', f: 'M-14-31V-3', g: 'M-11 0H11', ponto: 'M23 34h.1',
 };
 const SEGS = Object.keys(SEG);
+
+// ---- lógica digital
+const BORDA: Campo = { id: 'borda', rotulo: 'Muda na', padrao: 'sobe', opcoes: [['sobe', 'Subida do CLK'], ['desce', 'Descida do CLK']] };
+const LOGICA = 'Lógica digital';
+/** Pino que troca de nível em 0: a bolinha faz parte do desenho e o nome ganha a barra. */
+const barra = (n: string) => (n.endsWith("'") ? `<tspan text-decoration="overline">${n.slice(0, -1)}</tspan>` : n);
+const FORMA_E = 'M-22-22H2A22 22 0 0 1 2 22H-22Z', FORMA_OU = 'M-24-22H-10Q14-20 24 0Q14 20-10 22H-24Q-12 0-24-22Z';
+function portaLogica(nome: string, sigla: string, d: Logico, forma: string, nega: boolean, xou = false): Tipo {
+  const um = d.entradas.length === 1;
+  return {
+    nome, grupo: LOGICA, sigla, campos: [], caixa: [-28, -26, 60, 52],
+    pinos: [...(um ? [{ n: 'A', x: -40, y: 0 }] : [{ n: 'A', x: -60, y: -20 }, { n: 'B', x: -60, y: 20 }]), { n: 'Y', x: um ? 40 : 60, y: 0 }],
+    desenho: () => (um ? '<path d="M-40 0H-18"/>' : `<path d="M-60-20H-60M-60-12M-60-20L-40-20V-10H-${forma === FORMA_E ? 22 : 18}M-60 20H-40V10H-${forma === FORMA_E ? 22 : 18}"/>`) +
+      `<path d="M${nega ? 30 : 22} 0H${um ? 40 : 60}"/><path class="fundo" d="${forma}"/>${xou ? '<path d="M-31-22Q-19 0-31 22"/>' : ''}${nega ? `<circle class="fundo" cx="${um ? 22 : 28}" r="4"/>` : ''}`,
+    elementos: (_, no) => elementosLogicos(d, no), modulo: (l) => new CircuitoLogico(l, d), rotulo: () => '',
+  };
+}
+function flipflop(nome: string, d: Logico): Tipo {
+  const dados = d.entradas.filter((p) => !['CLK', "PR'", "CL'"].includes(p)), jk = dados.length === 2;
+  const pinos: Pino[] = [...dados.map((n, i) => ({ n, x: -60, y: jk ? -40 + 80 * i : -20 })), { n: 'CLK', x: -60, y: jk ? 0 : 20 }, { n: 'Q', x: 60, y: jk ? -40 : -20 }, { n: "Q'", x: 60, y: jk ? 40 : 20 }, { n: "PR'", x: 0, y: -80 }, { n: "CL'", x: 0, y: 80 }];
+  return {
+    nome, grupo: LOGICA, sigla: 'FF', campos: [BORDA], pinos, caixa: [-40, -56, 80, 112],
+    desenho: (v) => pinos.map((p) => (p.x ? `<path d="M${p.x} ${p.y}H${p.x < 0 ? -38 : 38}"/>` : `<path d="M0 ${p.y}V${p.y < 0 ? -62 : 62}"/><circle class="fundo" cy="${p.y < 0 ? -58 : 58}" r="4"/>`)).join('') + '<rect class="fundo" x="-38" y="-54" width="76" height="108" rx="3"/>' +
+      pinos.map((p) => (p.n === 'CLK' ? `<path d="M-38 ${p.y - 8}l12 8-12 8"/>${v.borda === 'desce' ? `<circle class="fundo" cx="-42" cy="${p.y}" r="4"/>` : ''}` : `<text class="letra peq" x="${p.x ? Math.sign(p.x) * 25 : 0}" y="${p.x ? p.y + 5 : p.y < 0 ? -39 : 49}">${barra(p.n)}</text>`)).join(''),
+    elementos: (_, no) => elementosLogicos(d, no), modulo: (l) => new CircuitoLogico(l, d), rotulo: () => '',
+  };
+}
+function integrado(nome: string, sigla: string, codigo: string | ((v: Peca['v']) => string), d: Logico, campos: Campo[] = []): Tipo {
+  const n = Math.max(d.entradas.length, d.saidas.length), alto = 20 * n + 20, y0 = -20 * Math.floor(n / 2);
+  const lado = (ps: string[], x: number): Pino[] => ps.map((p, i) => ({ n: p, x, y: y0 + 20 * (i + Math.floor((n - ps.length) / 2)) }));
+  const pinos = [...lado(d.entradas, -80), ...lado(d.saidas, 80)], topo = y0 - 30;
+  return {
+    nome, grupo: 'Integrados digitais', sigla, campos, pinos, caixa: [-60, topo, 120, alto + 20],
+    desenho: (v) => pinos.map((p) => `<path d="M${p.x} ${p.y}H${p.x < 0 ? -58 : 58}"/>`).join('') + `<rect class="fundo" x="-58" y="${topo}" width="116" height="${alto + 20}" rx="4"/><text class="letra peq" y="${topo + 15}">${typeof codigo === 'string' ? codigo : codigo(v)}</text>` +
+      pinos.map((p) => `<text class="letra peq" style="font-size:11px;text-anchor:${p.x < 0 ? 'start' : 'end'}" x="${p.x < 0 ? -53 : 53}" y="${p.y + 4}">${barra(p.n)}</text>`).join(''),
+    elementos: (_, no) => elementosLogicos(d, no), modulo: (l) => new CircuitoLogico(l, d), rotulo: () => '',
+  };
+}
 
 // ---- módulos do Arduino
 const fila = (nomes: string[], x: number, y: number): Pino[] => nomes.map((n, i) => ({ n, x: x + 20 * i, y }));
@@ -221,7 +262,7 @@ export const TIPOS: Record<string, Tipo> = {
     elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: v.on ? 0.05 : 1e9 }],
   },
   chave: {
-    nome: 'Chave', grupo: 'Básicos', sigla: 'S', pinos: dois, caixa: [-28, -26, 56, 40], campos: [],
+    nome: 'Chave', grupo: 'Básicos', sigla: 'S', alterna: true, pinos: dois, caixa: [-28, -26, 56, 40], campos: [],
     desenho: (v) => pernas(20) + `<circle cx="-18" cy="0" r="3"/><circle cx="18" cy="0" r="3"/><path d="M-16-2L${v.on ? '16-2' : '12-20'}"/>`,
     elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: v.on ? 0.05 : 1e9 }],
   },
@@ -360,6 +401,42 @@ export const TIPOS: Record<string, Tipo> = {
     desenho: (_, l) => pernas(18) + `<circle class="fundo" r="18"/><circle class="cheio" r="4"/><path d="M-32-12h8M-28-16v8"/>${Math.abs(l?.corrente ?? 0) > 1e-3 ? '<path class="som" d="M17-17q7-9 0-18M23-13q14-13 0-28"/>' : ''}`,
     elementos: (_, no) => [{ t: 'R', a: no('+'), b: no('−'), r: 250 }],
   },
+  nivel: {
+    nome: 'Entrada 0 ou 1', grupo: LOGICA, alterna: true, pinos: [{ n: 'Y', x: 40, y: 0 }], caixa: [-24, -20, 48, 40], campos: [],
+    desenho: (v) => `<path d="M22 0H40"/><rect class="${v.on ? 'um' : 'fundo'}" x="-22" y="-18" width="44" height="36" rx="5"/><text class="letra" y="6"${v.on ? ' style="fill:#fff"' : ''}>${v.on ? 1 : 0}</text>`,
+    elementos: (v, no) => [{ t: 'P', a: no('Y'), b: 0, v: v.on ? 5 : 0, r: 50 }],
+  },
+  relogio: {
+    nome: 'Clock 0 a 5 V', grupo: LOGICA, sigla: 'CK', pinos: [{ n: 'CLK', x: 40, y: 0 }], caixa: [-24, -20, 48, 40],
+    campos: [{ id: 'f', rotulo: 'Frequência', padrao: 2, unid: 'Hz', min: 1e-2, max: 1e5 }],
+    desenho: () => '<path d="M22 0H40"/><rect class="fundo" x="-22" y="-18" width="44" height="36" rx="5"/><path d="M-14 7H-7V-7H2V7H11V-7H14"/>',
+    elementos: (_, no) => [{ t: 'P', a: no('CLK'), b: 0, v: 0, r: 50 }], modulo: (l) => new Relogio(l),
+  },
+  indicador: {
+    nome: 'Indicador de nível', grupo: LOGICA, pinos: [{ n: 'A', x: -40, y: 0 }], caixa: [-22, -20, 44, 40], campos: [],
+    desenho: (_, l) => { const v = l?.tensao('A') ?? 0, on = v >= 3; return `<path d="M-40 0H-18"/><circle class="${on ? 'um' : 'fundo'}" r="18"/><text class="letra" y="6"${on ? ' style="fill:#fff"' : ''}>${!l ? '' : on ? 1 : v <= 1.5 ? 0 : '?'}</text>`; },
+    elementos: (_, no) => [{ t: 'R', a: no('A'), b: 0, r: 1e7 }],
+  },
+  sonda: {
+    nome: 'Ponta do analisador lógico', grupo: LOGICA, pinos: [{ n: 'A', x: -40, y: 0 }], caixa: [-22, -18, 44, 36], campos: [], elementos: () => [],
+    desenho: () => '<path d="M-40 0H-18"/><rect class="telinha" x="-18" y="-15" width="36" height="30" rx="4"/><path class="sinal" d="M-12 6H-5V-6H4V6H12"/>',
+  },
+  e: portaLogica('Porta E (AND)', 'E', LOGICOS.e, FORMA_E, false),
+  ou: portaLogica('Porta OU (OR)', 'OU', LOGICOS.ou, FORMA_OU, false),
+  nao: portaLogica('Inversor (NOT)', 'INV', LOGICOS.nao, 'M-18-16V16L18 0Z', true),
+  ne: portaLogica('Porta NE (NAND)', 'NE', LOGICOS.ne, FORMA_E, true),
+  nou: portaLogica('Porta NOU (NOR)', 'NOU', LOGICOS.nou, FORMA_OU, true),
+  xou: portaLogica('Porta OU exclusivo (XOR)', 'XOU', LOGICOS.xou, FORMA_OU, false, true),
+  nxou: portaLogica('Porta coincidência (XNOR)', 'XNOU', LOGICOS.nxou, FORMA_OU, true, true),
+  ffd: flipflop('Flip-flop D', LOGICOS.ffd),
+  ffjk: flipflop('Flip-flop JK', LOGICOS.ffjk),
+  fft: flipflop('Flip-flop T', LOGICOS.fft),
+  ci74161: integrado('Contador de 4 bits 74161', 'Contador ', (v) => `74${v.clr}`, LOGICOS.ci74161, [{ id: 'clr', rotulo: 'Limpar (CLR)', padrao: '161', opcoes: [['161', '74161: na hora'], ['163', '74163: na borda do CLK']] }]),
+  ci4511: integrado('BCD para 7 segmentos 4511', 'BCD ', '4511', LOGICOS.ci4511),
+  ci74595: integrado('Registrador de saída 74595', 'Reg ', '74595', LOGICOS.ci74595),
+  ci74138: integrado('Decodificador 3 para 8 74138', 'Dec ', '74138', LOGICOS.ci74138),
+  ci74151: integrado('Multiplexador 8 para 1 74151', 'Mux ', '74151', LOGICOS.ci74151),
+  ci74283: integrado('Somador de 4 bits 74283', 'Soma ', '74283', LOGICOS.ci74283),
   lcd: {
     nome: 'LCD', grupo: 'Módulos do Arduino', sigla: 'LCD', partes: ['lógica', 'luz', 'luz série'], pinos: pinosLcd, caixa: [-166, -84, 332, 160], campos: [TAM],
     desenho: (v, l) => placaAzul(-168, -110, 336, 188) + furos(pinosLcd) + visorLcd(v, 8, l?.modulo as LcdParalelo | undefined),
@@ -523,7 +600,8 @@ export const TIPOS: Record<string, Tipo> = {
 };
 
 /** Nome curto da peça, como no papel: R1, C2. */
-export const nomeCurto = (p: Peca) => TIPOS[p.tipo].sigla ? TIPOS[p.tipo].sigla + (/\d+$/.exec(p.id.replace(p.tipo, ''))?.[0] ?? '') : '';
+const ordemDe = (p: Peca) => /\d+$/.exec(p.id.replace(p.tipo, ''))?.[0] ?? '';
+export const nomeCurto = (p: Peca): string => p.tipo === 'nivel' && Number(ordemDe(p)) <= 26 ? String.fromCharCode(64 + Number(ordemDe(p))) : p.tipo === 'indicador' ? `Y${ordemDe(p)}` : TIPOS[p.tipo].sigla ? TIPOS[p.tipo].sigla + ordemDe(p) : '';
 
 export function pinoNoMundo(p: Peca, pino: Pino): { x: number; y: number } {
   const [c, s] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot & 3];
