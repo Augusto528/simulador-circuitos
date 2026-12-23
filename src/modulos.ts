@@ -1,0 +1,267 @@
+// Módulos digitais: leem a tensão dos pinos a cada passo do circuito e respondem por eles, como o circuito integrado de verdade.
+import { ABERTO, FECHADO } from './mna.ts';
+import type { EscravoI2C } from './uno.ts';
+
+export interface Ligacao {
+  v: (pino: string) => number;
+  /** Muda o elemento `k` da peça; repetir o mesmo valor não custa nada. */
+  aciona: (k: number, m: { v?: number; r?: number }) => void;
+  /** Valores da ficha, sempre os atuais. */
+  campos: Record<string, number | string>;
+}
+export interface Modulo {
+  /** Fim de um passo do circuito que durou `h` e chegou em `t`. */
+  passo?: (t: number, h: number) => void;
+  /** Quando o módulo vai mudar uma saída sozinho: a simulação para exatamente ali. */
+  proximo?: number;
+  i2c?: EscravoI2C;
+}
+const ALTO = 2, LIGADO = 3;
+
+// ---- LCD de caracteres (HD44780)
+// shortcut: não responde leitura (RW em 1) nem demora a executar; na bancada, sem as esperas da folha de dados, ele perde comandos.
+export class Hd44780 {
+  ram = new Uint8Array(128).fill(32);
+  /** Desenhos do usuário: 8 de 8 linhas. */
+  cg = new Uint8Array(64);
+  ligado = false; cursor = false; pisca = false;
+  /** Posição da RAM que aparece na primeira coluna. */
+  desloca = 0;
+  end = 0;
+  private noCg = false; private soma = 1; private anda = false;
+  private oito = true; private duas = false; private meio = -1;
+
+  zerar() { Object.assign(this, new Hd44780()); }
+
+  /** Descida de E: `alto` são D7 a D4 e `baixo` são D3 a D0. */
+  borda(rs: boolean, alto: number, baixo: number) {
+    let b = (alto << 4) | baixo;
+    if (!this.oito) {
+      if (this.meio < 0) { this.meio = alto; return; }
+      b = (this.meio << 4) | alto; this.meio = -1;
+    }
+    if (rs) this.dado(b); else this.comando(b);
+  }
+  private avancar(d: number) {
+    if (this.noCg) { this.end = (this.end + d) & 63; return; }
+    const n = this.duas ? [0, 0x28, 0x40, 0x68] : [0, 0x50];
+    let e = this.end + d;
+    if (this.duas) e = e === n[1] ? n[2] : e === n[3] ? 0 : e === -1 ? n[3] - 1 : e === n[2] - 1 ? n[1] - 1 : e;
+    else e = (e + n[1]) % n[1];
+    this.end = e;
+  }
+  private dado(b: number) {
+    if (this.noCg) this.cg[this.end] = b & 31;
+    else { this.ram[this.end] = b; if (this.anda) this.desloca += this.soma; }
+    this.avancar(this.soma);
+  }
+  private comando(b: number) {
+    if (b & 0x80) { this.noCg = false; this.end = b & 0x7f; }
+    else if (b & 0x40) { this.noCg = true; this.end = b & 0x3f; }
+    else if (b & 0x20) { this.oito = !!(b & 0x10); this.duas = !!(b & 8); this.meio = -1; }
+    else if (b & 0x10) { const d = b & 4 ? 1 : -1; if (b & 8) this.desloca -= d; else this.avancar(d); }
+    else if (b & 8) { this.ligado = !!(b & 4); this.cursor = !!(b & 2); this.pisca = !!(b & 1); }
+    else if (b & 4) { this.soma = b & 2 ? 1 : -1; this.anda = !!(b & 1); }
+    else if (b) { if (b === 1) { this.ram.fill(32); this.soma = 1; } this.noCg = false; this.end = 0; this.desloca = 0; }
+  }
+  /** Endereço mostrado em cada casa do visor. */
+  posicao(l: number, c: number, colunas: number) {
+    const por = this.duas ? 40 : 80, base = this.duas && l & 1 ? 0x40 : 0, x = c + (l > 1 ? colunas : 0) + this.desloca;
+    return base + (((x % por) + por) % por);
+  }
+  get cursorEm() { return this.noCg ? -1 : this.end; }
+}
+
+export class LcdParalelo implements Modulo {
+  lcd = new Hd44780();
+  aceso = false; contraste = 0;
+  private e = false; private lido = { rs: false, rw: false, d: 0 };
+  private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  passo() {
+    const v = this.l.v, vdd = v('VDD') - v('VSS');
+    this.aceso = v('A') - v('K') > 2.5;
+    // Entre VDD e V0 o cristal precisa de uns 3,5 V a 4,5 V para o texto aparecer.
+    this.contraste = Math.max(0, Math.min(1, v('VDD') - v('V0') - 3.2));
+    if (vdd < LIGADO) { if (this.lcd.ligado) this.lcd.zerar(); this.contraste = 0; return; }
+    const e = v('E') > ALTO;
+    if (this.e && !e && !this.lido.rw) this.lcd.borda(this.lido.rs, this.lido.d >> 4, this.lido.d & 15);
+    // Vale o que estava nos pinos enquanto E ainda estava em 1.
+    if (e) { let d = 0; for (let i = 0; i < 8; i++) if (v(`D${i}`) > ALTO) d |= 1 << i; this.lido = { rs: v('RS') > ALTO, rw: v('RW') > ALTO, d }; }
+    this.e = e;
+  }
+}
+
+/** O mesmo LCD atrás de um PCF8574, a plaquinha I2C comum: P0 RS, P1 RW, P2 E, P3 luz, P4 a P7 dados. */
+export class LcdI2C implements Modulo {
+  lcd = new Hd44780();
+  aceso = false; contraste = 1;
+  private b = 0xff; private l: Ligacao;
+  i2c: EscravoI2C;
+  constructor(l: Ligacao) {
+    this.l = l;
+    this.i2c = {
+      inicio: (end) => this.vivo() && end === Number(l.campos.end),
+      escrever: (b) => { if (this.b & 4 && !(b & 4) && !(b & 2)) this.lcd.borda(!!(b & 1), b >> 4, 0); this.b = b; return true; },
+      ler: () => this.b,
+    };
+  }
+  private vivo() { return this.l.v('VCC') - this.l.v('GND') > LIGADO; }
+  passo() {
+    const on = this.vivo();
+    if (!on && this.lcd.ligado) { this.lcd.zerar(); this.b = 0xff; }
+    this.aceso = on && !!(this.b & 8); this.contraste = on ? 1 : 0;
+  }
+}
+
+// ---- OLED 128 x 64 (SSD1306)
+const COM_ARG: Record<number, number> = { 0x20: 1, 0x21: 2, 0x22: 2, 0x81: 1, 0x8d: 1, 0xa8: 1, 0xd3: 1, 0xd5: 1, 0xd9: 1, 0xda: 1, 0xdb: 1, 0x26: 6, 0x27: 6, 0x29: 5, 0x2a: 5, 0xa3: 2 };
+// shortcut: sem rolagem automática nem deslocamento vertical do painel; nenhum exemplo comum usa.
+export class Oled implements Modulo {
+  ram = new Uint8Array(1024);
+  ligado = false; inverso = false; tudo = false; espelhoX = true; espelhoY = true;
+  private modo = 2; private col = 0; private pag = 0; private c = [0, 127]; private p = [0, 7];
+  private com: number[] = []; private controle = -1;
+  i2c: EscravoI2C;
+  private l: Ligacao;
+  constructor(l: Ligacao) {
+    this.l = l;
+    this.i2c = {
+      inicio: (end) => { this.controle = -1; return this.vivo() && end === Number(l.campos.end); },
+      escrever: (b) => {
+        if (this.controle < 0) { this.controle = b; return true; }
+        if (this.controle & 0x40) this.dado(b); else this.comando(b);
+        if (this.controle & 0x80) this.controle = -1; // Co = 1: vem outro byte de controle
+        return true;
+      },
+      ler: () => (this.ligado ? 0 : 0x40),
+    };
+  }
+  private vivo() { return this.l.v('VCC') - this.l.v('GND') > 2.5; }
+  passo() { if (this.ligado && !this.vivo()) { this.ligado = false; this.ram.fill(0); } }
+  private dado(b: number) {
+    this.ram[this.pag * 128 + this.col] = b;
+    if (this.modo === 1) { if (this.pag++ >= this.p[1]) { this.pag = this.p[0]; this.col = this.col >= this.c[1] ? this.c[0] : this.col + 1; } }
+    else if (this.modo === 0) { if (this.col++ >= this.c[1]) { this.col = this.c[0]; this.pag = this.pag >= this.p[1] ? this.p[0] : this.pag + 1; } }
+    else this.col = (this.col + 1) & 127;
+  }
+  private comando(b: number) {
+    this.com.push(b);
+    const [k, x, y] = this.com;
+    if (this.com.length <= (COM_ARG[k] ?? 0)) return;
+    this.com = [];
+    if (k < 0x10) this.col = (this.col & 0xf0) | k;
+    else if (k < 0x20) this.col = ((k & 7) << 4) | (this.col & 15);
+    else if (k === 0x20) this.modo = x & 3;
+    else if (k === 0x21) { this.c = [x & 127, y & 127]; this.col = this.c[0]; }
+    else if (k === 0x22) { this.p = [x & 7, y & 7]; this.pag = this.p[0]; }
+    else if (k >= 0xb0 && k < 0xb8) this.pag = k & 7;
+    else if ((k & 0xfe) === 0xa0) this.espelhoX = !(k & 1);
+    else if ((k & 0xf0) === 0xc0) this.espelhoY = !(k & 8);
+    else if ((k & 0xfe) === 0xa4) this.tudo = !!(k & 1);
+    else if ((k & 0xfe) === 0xa6) this.inverso = !!(k & 1);
+    else if ((k & 0xfe) === 0xae) this.ligado = !!(k & 1);
+  }
+  ponto(x: number, y: number) {
+    if (this.tudo) return true;
+    const c = this.espelhoX ? 127 - x : x, l = this.espelhoY ? 63 - y : y;
+    return !!((this.ram[(l >> 3) * 128 + c] >> (l & 7)) & 1) !== this.inverso;
+  }
+}
+
+// ---- servo
+/** Pulso de 544 µs a 2400 µs = 0° a 180°, como a biblioteca Servo; anda 60° em 0,1 s. */
+export class Servo implements Modulo {
+  angulo = 90; alvo = 90;
+  private subiu = -1; private ultimo = -1; private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  passo(t: number, h: number) {
+    const v = this.l.v, on = v('+') - v('−') > LIGADO, alto = v('sinal') - v('−') > ALTO;
+    if (alto && this.subiu < 0) this.subiu = t - h;
+    if (!alto && this.subiu >= 0) {
+      const us = (t - h - this.subiu) * 1e6;
+      this.subiu = -1;
+      if (on && us > 400 && us < 2700) { this.alvo = Math.max(0, Math.min(180, ((us - 544) * 180) / 1856)); this.ultimo = t; }
+    }
+    // Sem pulso há 100 ms o motor desliga e fica onde está.
+    const falta = on && this.ultimo >= 0 && t - this.ultimo < 0.1 ? this.alvo - this.angulo : 0;
+    this.angulo += Math.sign(falta) * Math.min(Math.abs(falta), 600 * h);
+    this.l.aciona(0, { r: Math.abs(falta) > 1 ? 33 : 1000 });
+  }
+}
+
+// ---- encoder rotativo
+const FASES = [[1, 1], [0, 1], [0, 0], [1, 0]]; // CLK e DT; no sentido horário CLK muda primeiro
+const QUARTO = 4e-3;
+export class Encoder implements Modulo {
+  /** Quartos de volta entre dois encaixes, contando com o sinal do sentido. */
+  pos = 0;
+  proximo = Infinity;
+  private alvo = 0; private volta = 0; private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  passo(t: number) {
+    // Segurar a seta gira um encaixe a cada 120 ms.
+    const on = Number(this.l.campos.on);
+    if (on >= 2 && this.pos === this.alvo && t >= this.volta) { this.alvo += on === 2 ? 4 : -4; this.volta = t + 0.12; this.proximo = t; }
+    if (on < 2) this.volta = 0;
+    if (t >= this.proximo - 1e-9) { this.pos += Math.sign(this.alvo - this.pos); this.proximo = this.pos === this.alvo ? Infinity : t + QUARTO; }
+    const [c, d] = FASES[this.pos & 3];
+    this.l.aciona(2, { r: c ? ABERTO : FECHADO });
+    this.l.aciona(3, { r: d ? ABERTO : FECHADO });
+  }
+}
+
+// ---- ultrassom HC-SR04
+export class Ultrassom implements Modulo {
+  proximo = Infinity;
+  private subiu = -1; private eco = 0; private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  passo(t: number, h: number) {
+    const v = this.l.v, on = v('VCC') - v('GND') > 4, trig = v('TRIG') > ALTO;
+    if (trig && this.subiu < 0) this.subiu = t - h;
+    if (!trig && this.subiu >= 0) {
+      if (on && !this.eco && this.proximo === Infinity && t - h - this.subiu >= 9.5e-6) this.proximo = t + 250e-6; // 8 ciclos de 40 kHz e a partida
+      this.subiu = -1;
+    }
+    if (t >= this.proximo - 1e-9) {
+      this.eco = this.eco ? 0 : 5;
+      // Ida e volta a 343 m/s, a velocidade do som a 20 °C.
+      this.proximo = this.eco ? t + (2 * Number(this.l.campos.dist)) / 34300 : Infinity;
+    }
+    this.l.aciona(0, { v: on ? this.eco : 0 });
+  }
+}
+
+// ---- temperatura e umidade DHT11 e DHT22
+export class Dht implements Modulo {
+  proximo = Infinity;
+  private desceu = -1; private fila: [number, boolean][] = []; private baixo = false; private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  private bytes() {
+    const { modelo, temp, umid } = this.l.campos, T = Number(temp), U = Number(umid);
+    const t10 = Math.round(Math.abs(T) * 10), b = modelo === 'DHT11' ? [Math.round(U), 0, Math.max(0, Math.round(T)), 0] : [Math.round(U * 10) >> 8, Math.round(U * 10) & 255, (t10 >> 8) | (T < 0 ? 128 : 0), t10 & 255];
+    return [...b, b.reduce((s, x) => s + x) & 255];
+  }
+  passo(t: number, h: number) {
+    if (!this.fila.length) {
+      const alto = this.l.v('DADO') > ALTO;
+      if (!alto && this.desceu < 0) this.desceu = t - h;
+      if (alto && this.desceu >= 0) {
+        // O Arduino segurou a linha em 0 por 1 ms ou mais e soltou: é o pedido.
+        if (t - h - this.desceu > 0.8e-3 && this.l.v('VCC') - this.l.v('GND') > LIGADO) {
+          let k = t + 30e-6;
+          const por = (us: number, baixo: boolean) => { this.fila.push([k, baixo]); k += us * 1e-6; };
+          por(80, true); por(80, false);
+          for (const x of this.bytes()) for (let i = 7; i >= 0; i--) { por(50, true); por((x >> i) & 1 ? 70 : 27, false); }
+          por(50, true); por(0, false);
+          this.proximo = this.fila[0][0];
+        }
+        this.desceu = -1;
+      }
+    } else if (t >= this.proximo - 1e-9) {
+      this.baixo = this.fila.shift()![1];
+      this.proximo = this.fila[0]?.[0] ?? Infinity;
+    }
+    this.l.aciona(1, { r: this.baixo ? 25 : ABERTO });
+  }
+}

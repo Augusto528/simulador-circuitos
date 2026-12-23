@@ -1,10 +1,12 @@
 // Junta o desenho, a conta analógica e o Uno.
 import { ehAtivo } from './ativos.ts';
 import { Circuito, FECHADO, type Elemento, type Vivo } from './mna.ts';
+import type { Modulo } from './modulos.ts';
 import { nomeCurto, TIPOS } from './pecas.ts';
 import { OSC_PADRAO, type Projeto } from './projeto.ts';
 import { Registro } from './registro.ts';
 import { Uno } from './uno.ts';
+import type { EEPROMMemoryBackend } from 'avr8js';
 import { Kit8086 } from './kit8086.ts';
 import type { Programa } from './montador.ts';
 
@@ -51,20 +53,22 @@ export class Simulacao {
   registro: Registro | null = null;
   private canais: { a: number; b: number }[] = [];
   private medidores: { id: string; valor: () => number; rms: boolean; s: number; antes: number; lido: number | null }[] = [];
+  private modulos = new Map<string, Modulo>();
   private ativos: { e: Vivo; nome: string }[] = [];
   private medidoEm = 0;
   private tMedida = 0.1;
   private p: Projeto;
+  private houveEvento = false;
 
   /** `programa`: o .hex do Arduino ou o que o montador do 8086 devolveu. */
-  constructor(p: Projeto, programa?: string | Programa) {
+  constructor(p: Projeto, programa?: string | Programa, eeprom?: EEPROMMemoryBackend) {
     this.p = p;
     const { no, total } = numerarNos(p);
     this.no = no;
     let nos = total;
     const els: Elemento[] = [];
     const uno = p.pecas.find((q) => TIPOS[q.tipo].placa);
-    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
+    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
     const ligados = new Set(p.fios.flatMap((f) => [chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino)]));
 
     for (const q of p.pecas) {
@@ -88,16 +92,37 @@ export class Simulacao {
       if (valor) this.medidores.push({ id: q.id, valor, rms: q.v.modo === 'rms', s: 0, antes: NaN, lido: null });
     }
     this.configurarOsc();
-    this.circ.aoPassar = (h) => this.registrar(h);
+    for (const q of p.pecas) if (TIPOS[q.tipo].modulo) this.modulos.set(q.id, this.ligar(q));
+    const modulos = [...this.modulos.values()].filter((m) => m.passo);
+    this.circ.aoPassar = (h) => { this.registrar(h); for (const m of modulos) m.passo!(this.circ.t, h); };
+    if (this.uno instanceof Uno && uno) {
+      const no2 = (id: string, a: string, b: string) => no.get(chave(id, a)) === no.get(chave(uno.id, b));
+      const noFio = [...this.modulos].flatMap(([id, m]) => (m.i2c && no2(id, 'SDA', 'A4') && no2(id, 'SCL', 'A5') ? [m.i2c] : []));
+      this.uno.i2c = () => noFio;
+    }
     if (this.uno) {
       this.uno.aoMudar = () => {
         // O circuito chega até agora com os níveis antigos; só então os novos entram.
         this.circ.avancar(this.uno!.tempo, this.passoMax);
         this.acionarPinos();
+        if (this.uno instanceof Uno && this.pinosUno.some(({ el }) => { const e = this.circ.els[el]; return e.t === 'P' && e.r > 1e4; })) this.uno.conferirEm(1e-6);
       };
       this.acionarPinos();
     }
   }
+
+  private ligar(q: Projeto['pecas'][number]): Modulo {
+    const { circ } = this, [ini] = this.faixa.get(q.id)!, no = new Map(TIPOS[q.tipo].pinos.map((k) => [k.n, this.no.get(chave(q.id, k.n))!]));
+    return TIPOS[q.tipo].modulo!({
+      campos: q.v, v: (pino) => circ.tensao(no.get(pino)!),
+      aciona: (k, m) => {
+        const e = circ.els[ini + k];
+        if (e.t === 'P' && m.v !== undefined && e.v !== m.v) { e.v = m.v; circ.degrau(); }
+        if ((e.t === 'P' || e.t === 'R') && m.r !== undefined && e.r !== m.r) { e.r = m.r; circ.degrau(); }
+      },
+    });
+  }
+  modulo(id: string) { return this.modulos.get(id); }
 
   private calcularPasso() {
     const fs = this.circ.els.flatMap((e) => (e.t === 'V' && e.ac ? [e.ac.f] : [])), f = Math.max(0, ...fs);
@@ -180,11 +205,17 @@ export class Simulacao {
   rodar(ate: number, parar: () => boolean = () => false) {
     const { circ, uno, passoMax } = this;
     while (ate - circ.t > 1e-12 && !parar()) {
-      const alvo = Math.min(ate, circ.t + passoMax);
+      let alvo = Math.min(ate, circ.t + passoMax);
+      for (const m of this.modulos.values()) if (m.proximo !== undefined && m.proximo < alvo) alvo = m.proximo;
+      // Um módulo acabou de mudar a saída: passo curto, para o Arduino ver a borda no tempo certo.
+      if (alvo <= circ.t) alvo = circ.t + 1e-6;
+      else if (this.houveEvento) alvo = Math.min(alvo, circ.t + 1e-6);
+      this.houveEvento = [...this.modulos.values()].some((m) => m.proximo === alvo);
       if (uno) {
         uno.executarAte(alvo);
-        const pausa = this.kit?.pausada;
-        circ.avancar(pausa ? uno.tempo : Math.max(alvo, uno.tempo), passoMax);
+        const pausa = uno.pausada;
+        // O Uno pode parar antes de `alvo` para conferir as entradas; o circuito não passa na frente dele.
+        circ.avancar(pausa || uno instanceof Uno ? uno.tempo : Math.max(alvo, uno.tempo), passoMax);
         this.lerPinos();
         if (pausa) return;
       } else circ.avancar(alvo, passoMax);
@@ -205,6 +236,7 @@ export class Simulacao {
       const vivo = this.circ.els[ini + i];
       Object.assign(vivo, e, e.t === 'R' && e.bob && vivo.t === 'R' ? { r: vivo.r } : {}); // contato de relé fica como está
     });
+    this.modulos.get(id)?.passo?.(this.circ.t, 0); // as saídas do módulo continuam como estavam
     this.passoMax = this.calcularPasso();
     this.circ.degrau();
   }

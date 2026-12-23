@@ -35,7 +35,7 @@
   <nav role="tablist" id="abas">
     <button role="tab" data-aba="circuito">Circuito</button>
     <button role="tab" data-aba="codigo">Código</button>
-    <button role="tab" data-aba="cpu">CPU</button>
+    <button role="tab" data-aba="cpu">Depurar</button>
     <button role="tab" data-aba="serial">Serial</button>
     <button role="tab" data-aba="osc">Sinais</button>
   </nav>
@@ -79,8 +79,8 @@
       </div>
       <div class="conteudo"></div>
     </div>
-    <div id="painelCodigo" aria-label="Código"><div id="editor"></div><div id="erros" hidden></div></div>
-    <div id="painelCpu" aria-label="Processador 8086">
+    <div id="painelCodigo" aria-label="Código"><div id="arquivos"></div><div id="editor"></div><div id="erros" hidden></div></div>
+    <div id="painelCpu" aria-label="Depuração">
       <div class="modos"><button type="button" id="passo">Passo</button><button type="button" id="porCima">Por cima</button><button type="button" id="continuar" disabled>Continuar</button></div>
       <div class="conteudo">
         <p class="estado" role="status"></p>

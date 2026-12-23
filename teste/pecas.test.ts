@@ -7,7 +7,7 @@ import { TIPOS } from '../src/pecas.ts';
 import { montar as montarAsm } from '../src/montador.ts';
 import { lerProjeto } from '../src/projeto.ts';
 import { Simulacao } from '../src/simulacao.ts';
-import { hexDe, montar, perto } from './util.ts';
+import { firmware, hexDe, montar, perto } from './util.ts';
 
 const VT = 0.02585, IS = 1e-14;
 
@@ -61,7 +61,7 @@ test('exemplos abrem, compilam e rodam sem aviso', async () => {
   for (const e of EXEMPLOS) {
     const p = lerProjeto(JSON.stringify(e.projeto())), placa = p.pecas.some((q) => TIPOS[q.tipo].placa);
     let prog: ConstructorParameters<typeof Simulacao>[1];
-    if (p.pecas.some((q) => q.tipo === 'm8086')) { const r = montarAsm(p.codigo); assert.ok(r.ok, JSON.stringify(r)); prog = r.prog; } else if (placa) prog = await hexDe(p.codigo);
+    if (p.pecas.some((q) => q.tipo === 'm8086')) { const r = montarAsm(p.codigo); assert.ok(r.ok, JSON.stringify(r)); prog = r.prog; } else if (placa) prog = await (await firmware(p.codigo, p.abas)).hex;
     const s = new Simulacao(p, prog);
     s.rodar(0.05); s.medir();
     assert.deepEqual([...s.avisos], [], p.nome);

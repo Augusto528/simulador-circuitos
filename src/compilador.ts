@@ -1,11 +1,47 @@
 // Compila o sketch do Uno no próprio aparelho (avr-gcc em WebAssembly).
-export interface ErroLinha { linha: number; texto: string }
-export type Compilado = { ok: true; hex: string; bytes: number; ms: number; avisos: ErroLinha[] } | { ok: false; erros: ErroLinha[]; bruto: string };
+export interface ErroLinha { linha: number; texto: string; /** Nome da aba; sem ele, o sketch. */ aba?: string }
+export interface Aba { nome: string; codigo: string }
+export const NOME_ABA = /^[A-Za-z_][\w-]*\.(?:h|cpp)$/;
+export type Compilado = { ok: true; hex: string; elf: Uint8Array; bytes: number; ms: number; avisos: ErroLinha[] } | { ok: false; erros: ErroLinha[]; bruto: string };
+
+const apagar = (s: string) => s.replace(/[^\n]/g, ' ');
+
+/**
+ * Um texto só para o compilador: cada #include de uma aba vira o conteúdo dela, e os .cpp entram no fim.
+ * shortcut: tudo num arquivo só, então dois .cpp não podem repetir um nome `static`, e cada .h entra uma vez; compilar em separado se isso atrapalhar.
+ */
+export function juntarAbas(codigo: string, abas: Aba[]): string {
+  const usadas = new Set<string>();
+  const abrir = (texto: string, nome: string): string => {
+    // Só comentários: um #include comentado não vale.
+    const vale = texto.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"/g, (s) => (s[0] === '"' ? s : apagar(s))).split('\n');
+    let n = 0;
+    return texto.split('\n').map((l, i) => {
+      const m = /^\s*#\s*(?:line\s+(\d+)|include\s*["<]([^">]+)[">])/.exec(vale[i]);
+      if (m?.[1]) { n = Number(m[1]) - 1; return l; }
+      n++;
+      const a = m && abas.find((k) => k.nome === m[2]);
+      if (!a) return l;
+      if (usadas.has(a.nome)) return '';
+      usadas.add(a.nome);
+      return `#line 1 "${a.nome}"\n${abrir(a.codigo, a.nome)}\n#line ${n + 1} "${nome}"`;
+    }).join('\n');
+  };
+  const partes = [abrir(prepararSketch(codigo), 'sketch')];
+  for (const a of abas) if (a.nome.endsWith('.cpp') && !usadas.has(a.nome)) { usadas.add(a.nome); partes.push(`#line 1 "${a.nome}"\n${abrir(a.codigo, a.nome)}`); }
+  if (/\b(?:at|de)tachInterrupt\s*\(/.test(partes.join('\n'))) partes.push('#include <interrupcoes.h>');
+  return partes.join('\n');
+}
+
+/** Bibliotecas que o compilador só liga quando pedidas e as que liga sempre, tiradas quando o texto não as usa. */
+const ADAFRUIT = /Adafruit_/, I2C = /Wire\.h|LiquidCrystal_I2C\.h|Adafruit_|VL53L0X\.h|Firmata\.h/;
+const LIGADAS: Record<string, RegExp> = { Firmata: /Firmata\.h/, FirmataMarshaller: /Firmata\.h/, FirmataParser: /Firmata\.h/, Servo: /Servo\.h|Firmata\.h/, DHT: /DHT(?:_U)?\.h/, BMP085: /Adafruit_BMP085\.h/, BusIO: ADAFRUIT, I2CDevice: ADAFRUIT, SPIDevice: ADAFRUIT, Wire: I2C, twi: I2C };
+export const grupos = (texto: string) => [...(/Adafruit_(?:SSD1306|GFX)\.h/.test(texto) ? ['OLED'] : []), ...(/VL53L0X\.h/.test(texto) ? ['TOF'] : []), ...Object.keys(LIGADAS).filter((k) => !LIGADAS[k].test(texto)).map((k) => `sem ${k}`)];
 
 /** Como o Arduino IDE: declara as funções antes da primeira, para poderem ser usadas antes de escritas. */
 export function prepararSketch(codigo: string): string {
   // Apaga comentários, textos e diretivas sem mudar posições.
-  const limpo = codigo.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|^[ \t]*#(?:\\\r?\n|[^\n])*/gm, (s) => s.replace(/[^\n]/g, ' '));
+  const limpo = codigo.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|^[ \t]*#(?:\\\r?\n|[^\n])*/gm, apagar);
   let nivel = 0, raso = '';
   for (const c of limpo) {
     if (c === '}') nivel--;
@@ -28,24 +64,25 @@ export function prepararSketch(codigo: string): string {
 }
 
 export function lerMensagens(texto: string, tipo: 'error' | 'warning'): ErroLinha[] {
-  const re = new RegExp(`sketch:(\\d+):\\d+: (?:fatal )?${tipo}: (.*)`, 'g');
-  return [...texto.matchAll(re)].map((m) => ({ linha: Number(m[1]), texto: m[2] }));
+  const re = new RegExp(`(sketch|[\\w-]+\\.(?:h|cpp)):(\\d+):\\d+: (?:fatal )?${tipo}: (.*)`, 'g');
+  return [...texto.matchAll(re)].map((m) => ({ linha: Number(m[2]), texto: m[3], ...(m[1] !== 'sketch' && { aba: m[1] }) }));
 }
 
 let ultimo: { codigo: string; r: Compilado } | undefined;
 
-export async function compilar(codigo: string): Promise<Compilado> {
+export async function compilar(sketch: string, abas: Aba[] = []): Promise<Compilado> {
+  const codigo = juntarAbas(sketch, abas);
   if (ultimo?.codigo === codigo) return ultimo.r;
   const base = new URL('/avr/', location.href).href;
   const { compile } = await import(/* @vite-ignore */ `${base}index.js`);
   let r: Compilado;
   try {
-    const s = await compile({ source: prepararSketch(codigo), assetsBase: base });
+    const s = await compile({ source: codigo, sensors: grupos(codigo), assetsBase: base });
     const msg = s.stderr.join('\n');
     const erros = lerMensagens(msg, 'error');
     if (erros.length) r = { ok: false, erros, bruto: msg };
     else if (!s.fitsTarget) r = { ok: false, erros: [], bruto: `O programa tem ${s.flashBytes} bytes e o Uno comporta 32.256.` };
-    else r = { ok: true, hex: s.hex, bytes: s.flashBytes, ms: s.timings.totalMs, avisos: lerMensagens(msg, 'warning') };
+    else r = { ok: true, hex: s.hex, elf: s.elf, bytes: s.flashBytes, ms: s.timings.totalMs, avisos: lerMensagens(msg, 'warning') };
   } catch (e) {
     const bruto = String((e as Error)?.message ?? e);
     r = { ok: false, erros: lerMensagens(bruto, 'error'), bruto };

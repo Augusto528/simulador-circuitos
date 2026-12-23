@@ -72,8 +72,8 @@ export class Analise {
       });
       els.forEach((e, i) => {
         const bobinaV = q.tipo === 'voltimetro' || (q.tipo === 'wattimetro' && i === 1);
-        if (bobinaV || (e.t === 'R' && e.r >= 1e9 && !e.bob)) return; // medidor ideal; chave aberta
-        this.ramos.push({ ...e, peca: q.id, nome: nomeCurto(q) + (t.partes ? ` ${t.partes[i]}` : '') });
+        if (bobinaV || ((e.t === 'P' || (e.t === 'R' && !e.bob)) && e.r >= 1e9)) return; // medidor ideal; chave aberta
+        this.ramos.push({ ...(e.t === 'P' ? { t: 'R', a: e.a, b: e.b, r: e.r } : e), peca: q.id, nome: nomeCurto(q) + (t.partes ? ` ${t.partes[i]}` : '') });
       });
       // Do Uno entram só as alimentações; os pinos digitais ficam como entradas.
       if (t.placa) for (const [k, v] of [['5V', 5], ['3V3', 3.3]] as const) {

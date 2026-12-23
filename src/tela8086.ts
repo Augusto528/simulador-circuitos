@@ -1,8 +1,9 @@
-// Painel do 8086: passo a passo, registradores, flags, variáveis, pilha, memória e 8255. Também a cor da linguagem no editor.
+// Painel de depuração. No Uno: onde parou, variáveis e pinos. No 8086: passo a passo, registradores, flags, variáveis, pilha, memória e 8255. Também a cor da linguagem no editor.
 import { StreamLanguage } from '@codemirror/language';
-import { RangeSet, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { type EditorState, RangeSet, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, gutter, GutterMarker } from '@codemirror/view';
 import type { Kit8086 } from './kit8086.ts';
+import type { Uno } from './uno.ts';
 import { doDos } from './montador.ts';
 
 // ---- editor
@@ -50,15 +51,17 @@ export const paradas = StateField.define<RangeSet<GutterMarker>>({
   },
 });
 /** Linhas com ponto de parada. */
-export function linhasParadas(v: EditorView): Set<number> {
-  const r = new Set<number>(), campo = v.state.field(paradas, false);
-  campo?.between(0, v.state.doc.length, (de) => { r.add(v.state.doc.lineAt(de).number); });
+export function linhasParadas(e: EditorState): Set<number> {
+  const r = new Set<number>(), campo = e.field(paradas, false);
+  campo?.between(0, e.doc.length, (de) => { r.add(e.doc.lineAt(de).number); });
   return r;
 }
-export const assembly: Extension = [lingua, linhaAtual, paradas, gutter({
+/** Pontos de parada ao lado do número e a linha onde o programa parou. */
+export const depuravel: Extension = [linhaAtual, paradas, gutter({
   class: 'cm-paradas', markers: (v) => v.state.field(paradas), initialSpacer: () => PONTO,
   domEventHandlers: { click(v, l) { v.dispatch({ effects: trocarParada.of(l.from) }); return true; } },
 })];
+export const assembly: Extension = [lingua, depuravel];
 
 // ---- painel
 const hex = (n: number, d = 4) => n.toString(16).toUpperCase().padStart(d, '0');
@@ -98,6 +101,19 @@ export class Tela8086 {
     this.estado.textContent = kit.fim || (kit.esperando ? 'Esperando uma tecla. Escreva no campo da saída.' : c.parada ? 'Parado em HLT, esperando uma interrupção.' : kit.pausada ? `Parado antes da linha ${kit.linha || '?'}.` : 'Rodando.');
     this.portas.textContent = ['A', 'B', 'C'].map((n, p) => { const e = kit.ppi.entradas(p); return `P${n} ${e === 255 ? 'entrada' : e ? 'metade entrada' : 'saída'} ${hex(kit.ppi.ler(p), 2)}h ${kit.ppi.ler(p).toString(2).padStart(8, '0')}`; }).join('\n');
     this.mem.textContent = this.memoria(kit);
+  }
+
+  /** Uno: linha onde parou, nível dos pinos e variáveis globais. */
+  desenharUno(u: Uno | undefined) {
+    this.raiz.toggleAttribute('data-parado', !u);
+    const l = u?.linha;
+    this.estado.textContent = !u ? 'Toque no número de uma linha para marcar uma parada, ou em Passo para começar pela primeira.'
+      : u.pausada ? (l ? `Parado antes da linha ${l.linha}${l.aba === 'sketch' ? '' : ` de ${l.aba}`}.` : 'Parado dentro de uma função do Arduino.') : 'Rodando.';
+    const pino = (p: string) => { const { v, r } = u!.saida(p); return `${/^\d+$/.test(p) ? `D${p}` : p}`.padEnd(4) + (r > 1e4 ? (v ? 'pull-up' : 'entrada') : v ? 'HIGH' : 'LOW').padEnd(8); };
+    const pinos = [...Array.from({ length: 14 }, (_, i) => String(i)), ...Array.from({ length: 6 }, (_, i) => `A${i}`)];
+    this.portas.textContent = u ? Array.from({ length: 7 }, (_, i) => pinos.filter((_, k) => k % 7 === i).map(pino).join(' ')).join('\n') : '';
+    const v = u?.depuracao?.mostrar((e, n) => new DataView(u.cpu.data.buffer, u.cpu.data.byteOffset + e, n)) ?? [];
+    this.mem.textContent = !u ? '' : v.length ? v.join('\n') : 'O sketch não tem variáveis globais. As locais não aparecem aqui.';
   }
 
   private memoria(k: Kit8086): string {

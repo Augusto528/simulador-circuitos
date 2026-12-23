@@ -76,15 +76,15 @@ main { flex: 1; min-height: 0; display: flex; background: var(--papel); }
 [data-modo=abas] nav button { padding: 0 10px; }
 /* Tela larga: o lado mostra só o que o projeto usa. */
 html:not([data-modo=abas]) nav { display: none; } html:not([data-modo=abas]) #ritmo { margin-left: auto; }
-html:not([data-modo=abas]) :is(main:not([data-canais]) #painelOsc, main:not([data-uno]) :is(#painelCodigo, #painelSerial), main:not([data-asm]) #painelCpu, main:not([data-analise]) #painelAnalise, main[data-analise] #lado > :not(#painelAnalise), main:not([data-canais], [data-uno], [data-analise]) #lado) { display: none; }
+html:not([data-modo=abas]) :is(main:not([data-canais]) #painelOsc, main:not([data-uno]) :is(#painelCodigo, #painelSerial), main:not([data-asm], [data-depurar]) #painelCpu, main:not([data-analise]) #painelAnalise, main[data-analise] #lado > :not(#painelAnalise), main:not([data-canais], [data-uno], [data-analise]) #lado) { display: none; }
 /* Tablet em pé: circuito em cima, painéis embaixo. */
 [data-modo=retrato] main { flex-direction: column; }
 [data-modo=retrato] #lado { flex: 2.4; border-left: 0; border-top: 2px solid var(--borda); }
 [data-modo=retrato] main[data-canais][data-uno]:not([data-analise]) #lado { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1fr); }
 [data-modo=retrato] main[data-canais][data-uno] #painelOsc { grid-row: 1 / 3; border-right: 2px solid var(--borda); }
-[data-modo=retrato] main[data-asm]:not([data-analise]) #lado { display: grid; grid-template: minmax(0, 1fr) 210px / minmax(0, 1.15fr) minmax(0, 1fr); }
-[data-modo=retrato] main[data-asm][data-canais]:not([data-analise]) #lado { grid-template-rows: 300px minmax(0, 1fr) 180px; }
-[data-modo=retrato] main[data-asm] #painelOsc { grid-area: 1 / 1 / 2 / 3; border-right: 0; } [data-modo=retrato] main[data-asm] #painelCpu { grid-row: span 2; border-left: 2px solid var(--borda); }
+[data-modo=retrato] main:is([data-asm], [data-depurar]):not([data-analise]) #lado { display: grid; grid-template: minmax(0, 1fr) 210px / minmax(0, 1.15fr) minmax(0, 1fr); }
+[data-modo=retrato] main:is([data-asm], [data-depurar])[data-canais]:not([data-analise]) #lado { grid-template-rows: 300px minmax(0, 1fr) 180px; }
+[data-modo=retrato] main:is([data-asm], [data-depurar]) #painelOsc { grid-area: 1 / 1 / 2 / 3; border-right: 0; } [data-modo=retrato] main:is([data-asm], [data-depurar]) #painelCpu { grid-row: span 2; border-left: 2px solid var(--borda); }
 @media (max-height: 760px) { [data-modo=retrato] main:has(.cm-focused) #painelCircuito { display: none; } }
 @media (max-width: 560px) {
   header { flex-wrap: wrap; } nav { order: 9; width: 100%; } nav button { flex: 1; } #ritmo { margin-left: auto; } .nome span { max-width: 34vw; font-size: 17px; }
@@ -193,7 +193,10 @@ dialog h2 { margin: 0 0 12px; font-size: 21px; }
 #painelCpu .flags .um { background: var(--acento); border-color: var(--acento); color: var(--papel); } #painelCpu .flags .mudou { box-shadow: 0 0 0 3px var(--amarelo); }
 #painelCpu pre { margin: 8px 0; font: 15px/1.45 'Atkinson Hyperlegible Mono', ui-monospace, monospace; overflow-x: auto; }
 #painelCpu .linha input { width: 130px; }
-main:not([data-asm]) #teclaEnter, header:not([data-asm]) [data-aba=cpu] { display: none; }
+main:not([data-asm]) #teclaEnter, header:not([data-asm], [data-depurar]) [data-aba=cpu], main:not([data-asm]) #painelCpu :is(.regs, .flags, .linha), main[data-asm] #arquivos { display: none; }
+#arquivos { display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; background: var(--painel2); border-bottom: 1px solid var(--borda); }
+#arquivos > * { flex: none; padding: 0 12px; font-size: 15px; } #arquivos input { width: 130px; } #arquivos .dep { margin-left: auto; }
+.lcd { stroke: none; font-family: 'Atkinson Hyperlegible Mono', ui-monospace, monospace; text-anchor: middle; }
 main[data-asm] #saida:empty::before { content: "O que o programa escrever com INT 21h ou INT 10h aparece aqui."; }
 .cm-editor .linhaAtual { background: color-mix(in srgb, var(--amarelo) 45%, transparent) !important; }
 .cm-paradas { width: 24px; cursor: pointer; } .cm-paradas .cm-gutterElement { color: var(--vermelho); text-align: center; font-size: 19px; line-height: 1.35; }

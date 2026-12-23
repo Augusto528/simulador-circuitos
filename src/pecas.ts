@@ -1,5 +1,6 @@
 // Catálogo de peças: pinos, campos editáveis, desenho e o que cada uma vira na conta.
 import { ABERTO, FECHADO, type Elemento } from './mna.ts';
+import { Dht, Encoder, LcdI2C, LcdParalelo, Oled, Servo, Ultrassom, type Hd44780, type Ligacao, type Modulo } from './modulos.ts';
 
 export interface Peca { id: string; tipo: string; x: number; y: number; rot: number; v: Record<string, number | string> }
 export interface Pino { n: string; x: number; y: number }
@@ -10,7 +11,7 @@ export interface Campo {
   se?: (v: Peca['v']) => boolean;
 }
 /** Leituras que o desenho usa durante a simulação. */
-export interface Leitura { tensao: (pino: string) => number; corrente: number; correntes: number[]; led13?: boolean; /** Relé atracado. */ ligado?: boolean }
+export interface Leitura { tensao: (pino: string) => number; corrente: number; correntes: number[]; led13?: boolean; /** Relé atracado. */ ligado?: boolean; modulo?: Modulo }
 export interface Tipo {
   nome: string; grupo: string; pinos: Pino[]; campos: Campo[];
   /** Área de toque: x, y, largura, altura. */
@@ -25,6 +26,10 @@ export interface Tipo {
   emPe?: true;
   /** Tem microcontrolador: roda o código. */
   placa?: true;
+  /** Parte digital: vê os pinos a cada passo e responde por eles. */
+  modulo?: (l: Ligacao) => Modulo;
+  /** Aceita o dedo enquanto roda: o número da tecla naquele ponto, que fica em `v.on` até soltar; 0 se não há nada ali. */
+  aperta?: (x: number, y: number) => number;
 }
 
 const MODO: Campo[] = [{ id: 'modo', rotulo: 'Mostrar', padrao: 'media', opcoes: [['media', 'Média (DC)'], ['rms', 'RMS (AC)']] }];
@@ -104,7 +109,7 @@ const pinosKit: Pino[] = [
   ...['PC7', 'PC6', 'PC5', 'PC4', 'PC3', 'PC2', 'PC1', 'PC0', '', 'NMI', '', 'INTR', '', '5V', 'GND', 'GND2', 'GND3'].map((n, i) => ({ n, x: -160 + 20 * i, y: 60 })),
 ].filter((p) => p.n);
 
-const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia" x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND')}</text>`).join('');
+const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia"${p.n.length > 2 ? ` style="font-size:${p.n.length > 3 && p.n[0] !== 'G' ? 7.5 : 8.8}px"` : ''} x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND')}</text>`).join('');
 
 /** Junção e resistência interna de um LED: 20 mA na tensão direta da cor. */
 const ledEm = (a: number, meio: number, b: number, vf: number): Elemento[] => [
@@ -116,6 +121,37 @@ const SEG: Record<string, string> = {
   a: 'M-11-34H11', b: 'M14-31V-3', c: 'M14 3V31', d: 'M-11 34H11', e: 'M-14 3V31', f: 'M-14-31V-3', g: 'M-11 0H11', ponto: 'M23 34h.1',
 };
 const SEGS = Object.keys(SEG);
+
+// ---- módulos do Arduino
+const fila = (nomes: string[], x: number, y: number): Pino[] => nomes.map((n, i) => ({ n, x: x + 20 * i, y }));
+const NO_LCD: Record<number, string> = { 0x5c: '¥', 0x7e: '→', 0x7f: '←', 0xdf: '°', 0xe0: 'α', 0xe1: 'ä', 0xe2: 'β', 0xe4: 'µ', 0xef: 'ö', 0xf4: 'Ω', 0xf5: 'ü', 0xf6: 'Σ', 0xf7: 'π', 0xfd: '÷', 0xff: '█' };
+/** Visor de 16x2 ou 20x4 com centro em (0, y). */
+function visorLcd(v: Peca['v'], y: number, m?: { lcd: Hd44780; aceso: boolean; contraste: number }): string {
+  const [C, L] = v.tam === '20x4' ? [20, 4] : [16, 2], w = 300 / C, h = L === 4 ? 22 : 34, x0 = -150, y0 = y - (L * h) / 2;
+  let s = `<rect x="-156" y="${y - 50}" width="312" height="100" rx="5" stroke="none" fill="${m?.aceso ? '#2f62d8' : '#24345c'}"/>`;
+  const casas = m?.lcd.ligado ? m.contraste : 0, tinta = m?.aceso ? '#f4f8ff' : '#93a5cf';
+  let letras = '';
+  for (let l = 0; l < L; l++) for (let c = 0; c < C; c++) {
+    const x = x0 + c * w, yy = y0 + l * h;
+    s += `<rect x="${(x + 1).toFixed(2)}" y="${yy + 1}" width="${(w - 2).toFixed(2)}" height="${h - 3}" stroke="none" fill="#0008" opacity=".25"/>`;
+    if (!casas) continue;
+    const em = m!.lcd.posicao(l, c, C), b = m!.lcd.ram[em], px = (w - 3) / 5, py = (h - 6) / 8;
+    if (b < 16) for (let i = 0; i < 8; i++) for (let k = 0; k < 5; k++) { if ((m!.lcd.cg[(b & 7) * 8 + i] >> (4 - k)) & 1) letras += `<rect x="${(x + 1.5 + k * px).toFixed(2)}" y="${(yy + 2 + i * py).toFixed(2)}" width="${px.toFixed(2)}" height="${py.toFixed(2)}"/>`; }
+    else if (b !== 32) letras += `<text x="${(x + w / 2).toFixed(2)}" y="${yy + h * 0.76}">${escapar(NO_LCD[b] ?? (b < 127 ? String.fromCharCode(b) : '▯'))}</text>`;
+    if (em === m!.lcd.cursorEm && (m!.lcd.cursor || m!.lcd.pisca)) letras += `<rect x="${x + 1.5}" y="${m!.lcd.pisca ? yy + 2 : yy + h - 4}" width="${w - 3}" height="${m!.lcd.pisca ? h - 4 : 2.5}" opacity="${m!.lcd.pisca ? 0.5 : 1}"/>`;
+  }
+  return `${s}<g class="lcd" fill="${tinta}" opacity="${casas.toFixed(2)}" style="font-size:${L === 4 ? 21 : 28}px">${letras}</g>`;
+}
+const escapar = (c: string) => (c === '<' ? '&lt;' : c === '&' ? '&amp;' : c);
+const TAM: Campo = { id: 'tam', rotulo: 'Tamanho', padrao: '16x2', opcoes: [['16x2', '16 colunas, 2 linhas'], ['20x4', '20 colunas, 4 linhas']] };
+const pinosLcd = fila(['VSS', 'VDD', 'V0', 'RS', 'RW', 'E', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'A', 'K'], -140, -100);
+const pinosI2C = fila(['GND', 'VCC', 'SDA', 'SCL'], -140, -80);
+const pinosOled = fila(['GND', 'VCC', 'SCL', 'SDA'], -40, -80);
+const pinosSr = fila(['VCC', 'TRIG', 'ECHO', 'GND'], -40, 60);
+const pinosTecla = fila(['L1', 'L2', 'L3', 'L4', 'C1', 'C2', 'C3', 'C4'], -80, 120);
+const pinosEnc = ['GND', '+', 'SW', 'DT', 'CLK'].map((n, i) => `<rect class="furo" x="${-47 + 20 * i}" y="53" width="14" height="14" rx="2"/><text class="serigrafia" style="font-size:8.5px" x="${-40 + 20 * i}" y="47">${n}</text>`).join('');
+const TECLAS = ['123A', '456B', '789C', '*0#D'];
+const placaAzul = (x: number, y: number, w: number, h: number) => `<rect class="placa" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`;
 
 export const TIPOS: Record<string, Tipo> = {
   uno: {
@@ -180,7 +216,7 @@ export const TIPOS: Record<string, Tipo> = {
     rotulo: (v) => `${v.pos} %`,
   },
   botao: {
-    nome: 'Botão', grupo: 'Básicos', sigla: 'B', pinos: dois, caixa: [-28, -30, 56, 44], campos: [],
+    nome: 'Botão', grupo: 'Básicos', sigla: 'B', aperta: () => 1, pinos: dois, caixa: [-28, -30, 56, 44], campos: [],
     desenho: (v) => pernas(20) + `<circle cx="-18" cy="0" r="3"/><circle cx="18" cy="0" r="3"/><path d="M-22 ${v.on ? -3 : -12}H22M0 ${v.on ? -3 : -12}V${v.on ? -17 : -26}M-8 ${v.on ? -17 : -26}H8"/>`,
     elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: v.on ? 0.05 : 1e9 }],
   },
@@ -323,6 +359,77 @@ export const TIPOS: Record<string, Tipo> = {
     nome: 'Buzzer', grupo: 'Sensores e som', sigla: 'BZ', pinos: maisMenos, caixa: [-24, -24, 48, 48], campos: [],
     desenho: (_, l) => pernas(18) + `<circle class="fundo" r="18"/><circle class="cheio" r="4"/><path d="M-32-12h8M-28-16v8"/>${Math.abs(l?.corrente ?? 0) > 1e-3 ? '<path class="som" d="M17-17q7-9 0-18M23-13q14-13 0-28"/>' : ''}`,
     elementos: (_, no) => [{ t: 'R', a: no('+'), b: no('−'), r: 250 }],
+  },
+  lcd: {
+    nome: 'LCD', grupo: 'Módulos do Arduino', sigla: 'LCD', partes: ['lógica', 'luz', 'luz série'], pinos: pinosLcd, caixa: [-166, -84, 332, 160], campos: [TAM],
+    desenho: (v, l) => placaAzul(-168, -110, 336, 188) + furos(pinosLcd) + visorLcd(v, 8, l?.modulo as LcdParalelo | undefined),
+    // Luz de fundo: LED azul com o resistor que já vem na placa.
+    elementos: (_, no) => [{ t: 'R', a: no('VDD'), b: no('VSS'), r: 4000 }, { t: 'D', a: no('A'), b: no('#luz'), is: 1e-28, nvt: 0.0517 }, { t: 'R', a: no('#luz'), b: no('K'), r: 100 }],
+    modulo: (l) => new LcdParalelo(l), rotulo: () => '',
+  },
+  lcdi2c: {
+    nome: 'LCD com I2C', grupo: 'Módulos do Arduino', sigla: 'LCD', pinos: pinosI2C, caixa: [-166, -64, 332, 140],
+    campos: [{ id: 'end', rotulo: 'Endereço', padrao: '39', opcoes: [['39', '0x27'], ['63', '0x3F']] }, TAM],
+    desenho: (v, l) => placaAzul(-168, -90, 336, 168) + furos(pinosI2C) + visorLcd(v, 18, l?.modulo as LcdI2C | undefined),
+    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('GND'), r: 200 }],
+    modulo: (l) => new LcdI2C(l), rotulo: () => '',
+  },
+  oled: {
+    nome: 'OLED 128x64 I2C', grupo: 'Módulos do Arduino', sigla: 'OLED', pinos: pinosOled, caixa: [-110, -64, 220, 140],
+    campos: [{ id: 'end', rotulo: 'Endereço', padrao: '60', opcoes: [['60', '0x3C'], ['61', '0x3D']] }],
+    desenho: (_, l) => {
+      const m = l?.modulo as Oled | undefined;
+      let d = '';
+      if (m?.ligado) for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) if (m.ponto(x, y)) { const de = x; while (x < 128 && m.ponto(x, y)) x++; d += `M${de} ${y + 0.5}h${x - de}`; }
+      return placaAzul(-112, -90, 224, 170) + furos(pinosOled) + `<rect class="visor" x="-104" y="-40" width="208" height="110" rx="4"/><path transform="translate(-99 -34) scale(1.547)" style="stroke:#cfe6ff;stroke-width:1.02;stroke-linecap:butt" d="${d}"/>`;
+    },
+    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('GND'), r: 250 }],
+    modulo: (l) => new Oled(l), rotulo: () => '',
+  },
+  servo: {
+    nome: 'Servo', grupo: 'Módulos do Arduino', sigla: 'SV', caixa: [-44, -30, 98, 60], campos: [],
+    pinos: [{ n: '−', x: -60, y: -20 }, { n: '+', x: -60, y: 0 }, { n: 'sinal', x: -60, y: 20 }],
+    desenho: (_, l) => '<path d="M-60-20H-40M-60 0H-40M-60 20H-40"/><rect x="-40" y="-24" width="84" height="48" rx="5" fill="#2458b8"/><circle class="fundo" cx="24" r="14"/>' +
+      `<path class="fundo" transform="translate(24 0) rotate(${(90 - ((l?.modulo as Servo | undefined)?.angulo ?? 90)).toFixed(1)})" d="M-6 6L-4-40a4 4 0 0 1 8 0L6 6Z"/><circle class="cheio" cx="24" r="2.5"/><text class="letra peq" x="-50" y="-25">−</text><text class="letra peq" x="-50" y="-5">+</text><text class="letra peq" x="-50" y="36">S</text>`,
+    elementos: (_, no) => [{ t: 'R', a: no('+'), b: no('−'), r: 1000 }],
+    modulo: (l) => new Servo(l), rotulo: (_, l) => (l ? `${Math.round((l.modulo as Servo).angulo)}°` : ''),
+  },
+  encoder: {
+    nome: 'Encoder rotativo', grupo: 'Módulos do Arduino', sigla: 'EN', partes: ['CLK alto', 'DT alto', 'CLK', 'DT', 'SW'], caixa: [-44, -50, 88, 88], campos: [], pinos: fila(['GND', '+', 'SW', 'DT', 'CLK'], -40, 60),
+    desenho: (v, l) => {
+      const p = (l?.modulo as Encoder | undefined)?.pos ?? 0;
+      return placaAzul(-54, -54, 108, 124) + pinosEnc + `<circle class="${v.on === 1 ? 'cheio' : 'fundo'}" r="22" cy="-16"/><path style="stroke:${v.on === 1 ? 'var(--papel)' : 'var(--tinta)'}" transform="translate(0 -16) rotate(${(p * 4.5) % 360})" d="M0-19V-8"/>` +
+        `<path style="stroke:#fff" d="M-32-32q-10 16 0 32m-9-3l9 4 2-9M32-32q10 16 0 32m9-3l-9 4-2-9"/>`;
+    },
+    elementos: (v, no) => [{ t: 'R', a: no('+'), b: no('CLK'), r: 1e4 }, { t: 'R', a: no('+'), b: no('DT'), r: 1e4 }, { t: 'R', a: no('CLK'), b: no('GND'), r: ABERTO }, { t: 'R', a: no('DT'), b: no('GND'), r: ABERTO },
+      { t: 'R', a: no('SW'), b: no('GND'), r: v.on === 1 ? FECHADO : ABERTO }],
+    modulo: (l) => new Encoder(l),
+    // Meio aperta; a seta da direita gira no sentido horário e a da esquerda no contrário.
+    aperta: (x) => (x > 22 ? 2 : x < -22 ? 3 : 1),
+  },
+  hcsr04: {
+    nome: 'Ultrassom HC-SR04', grupo: 'Módulos do Arduino', sigla: 'US', caixa: [-84, -40, 168, 80], pinos: pinosSr,
+    campos: [{ id: 'dist', rotulo: 'Distância', padrao: 50, unid: 'cm', min: 2, max: 400, barra: true }],
+    desenho: () => placaAzul(-86, -44, 172, 114) + furos(pinosSr) + '<circle class="fundo" cx="-50" cy="-8" r="26"/><circle class="cheio" cx="-50" cy="-8" r="14"/><circle class="fundo" cx="50" cy="-8" r="26"/><circle class="cheio" cx="50" cy="-8" r="14"/>',
+    elementos: (_, no) => [{ t: 'P', a: no('ECHO'), b: no('GND'), v: 0, r: 100 }, { t: 'R', a: no('VCC'), b: no('GND'), r: 2500 }, { t: 'R', a: no('TRIG'), b: no('GND'), r: 1e5 }],
+    modulo: (l) => new Ultrassom(l), rotulo: (v) => `${v.dist} cm`,
+  },
+  dht: {
+    nome: 'Sensor DHT11 e DHT22', grupo: 'Módulos do Arduino', sigla: 'DHT', caixa: [-34, -44, 68, 84], pinos: fila(['VCC', 'DADO', 'GND'], -20, 60),
+    campos: [
+      { id: 'modelo', rotulo: 'Modelo', padrao: 'DHT22', opcoes: [['DHT22', 'DHT22'], ['DHT11', 'DHT11']] },
+      { id: 'temp', rotulo: 'Temperatura', padrao: 25, unid: '°C', min: -40, max: 80, barra: true }, { id: 'umid', rotulo: 'Umidade', padrao: 60, unid: '%', min: 0, max: 100, barra: true },
+    ],
+    desenho: () => '<path d="M-20 40V60M0 40V60M20 40V60"/><rect class="fundo" x="-32" y="-42" width="64" height="82" rx="5"/><path d="M-20-28H20M-20-16H20M-20-4H20M-20 8H20" stroke-dasharray="5 6"/><text class="letra peq" y="32">DHT</text>',
+    // O resistor para VCC já vem no módulo de três pinos.
+    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('DADO'), r: 1e4 }, { t: 'P', a: no('DADO'), b: no('GND'), v: 0, r: ABERTO }, { t: 'R', a: no('VCC'), b: no('GND'), r: 5000 }],
+    modulo: (l) => new Dht(l), rotulo: (v) => `${v.temp} °C, ${v.umid} %`,
+  },
+  teclado: {
+    nome: 'Teclado 4x4', grupo: 'Módulos do Arduino', sigla: 'TC', caixa: [-90, -100, 180, 190], pinos: pinosTecla, campos: [],
+    desenho: (v) => placaAzul(-92, -102, 184, 232) + furos(pinosTecla) + TECLAS.flatMap((s, l) => [...s].map((c, k) => `<rect class="${v.on === 1 + 4 * l + k ? 'cheio' : 'fundo'}" x="${-83 + 43 * k}" y="${-94 + 45 * l}" width="37" height="39" rx="5"/><text class="letra" ${v.on === 1 + 4 * l + k ? 'style="fill:var(--papel)" ' : ''}x="${-64.5 + 43 * k}" y="${-68 + 45 * l}">${c}</text>`)).join(''),
+    elementos: (v, no) => [1, 2, 3, 4].flatMap((l) => [1, 2, 3, 4].map((c): Elemento => ({ t: 'R', a: no(`L${l}`), b: no(`C${c}`), r: v.on === 4 * (l - 1) + c ? 10 : ABERTO }))),
+    aperta: (x, y) => { const c = Math.floor((x + 86) / 43), l = Math.floor((y + 97) / 45); return c >= 0 && c < 4 && l >= 0 && l < 4 ? 4 * l + c + 1 : 0; },
   },
   fonte: {
     nome: 'Fonte DC', grupo: 'Fontes', sigla: 'E', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: caixa2,

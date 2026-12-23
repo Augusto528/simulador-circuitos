@@ -1,6 +1,7 @@
 // Arduino Uno e Nano (o mesmo ATmega328P): CPU do avr8js e a ligação elétrica dos pinos.
-import { CPU, AVRTimer, AVRIOPort, AVRADC, AVRUSART, avrInstruction, timer0Config, timer1Config, timer2Config,
-  portBConfig, portCConfig, portDConfig, adcConfig, usart0Config, PinState } from 'avr8js';
+import { CPU, AVRTimer, AVRIOPort, AVRADC, AVRUSART, AVRTWI, AVRSPI, AVREEPROM, EEPROMMemoryBackend, avrInstruction, timer0Config, timer1Config, timer2Config,
+  portBConfig, portCConfig, portDConfig, adcConfig, usart0Config, twiConfig, spiConfig, PinState } from 'avr8js';
+import type { Depuracao, LinhaCod } from './depurar.ts';
 
 export const CLOCK = 16e6;
 
@@ -14,6 +15,9 @@ export function lerHex(hex: string): Uint16Array {
   return new Uint16Array(flash.buffer);
 }
 
+/** Peça ligada ao barramento I2C. `inicio` diz se ela responde àquele endereço. */
+export interface EscravoI2C { inicio(endereco: number, escrita: boolean): boolean; escrever(b: number): boolean; ler(): number }
+
 /** A6 e A7 do Nano só leem tensão: não têm porta digital. */
 const soAdc = (pino: string) => pino === 'A6' || pino === 'A7';
 
@@ -26,8 +30,18 @@ export class Uno {
   private b: AVRIOPort; private c: AVRIOPort; private d: AVRIOPort;
   private adc: AVRADC; private usart: AVRUSART;
   private entrada: number[] = [];
+  /** Peças no barramento I2C agora; quem monta o circuito diz quais. */
+  i2c: () => EscravoI2C[] = () => [];
+  private fim = 0;
 
-  constructor(hex: string) {
+  // Depuração
+  depuracao?: Depuracao;
+  pausada = false;
+  linha?: LinhaCod;
+  private paradas = new Set<number>();
+  private passando: { sp: number; linha?: LinhaCod } | null = null;
+
+  constructor(hex: string, eeprom?: EEPROMMemoryBackend) {
     this.cpu = new CPU(lerHex(hex));
     for (const cfg of [timer0Config, timer1Config, timer2Config]) new AVRTimer(this.cpu, cfg);
     this.b = new AVRIOPort(this.cpu, portBConfig);
@@ -35,6 +49,9 @@ export class Uno {
     this.d = new AVRIOPort(this.cpu, portDConfig);
     this.adc = new AVRADC(this.cpu, adcConfig);
     this.usart = new AVRUSART(this.cpu, usart0Config, CLOCK);
+    new AVRSPI(this.cpu, spiConfig, CLOCK);
+    new AVREEPROM(this.cpu, eeprom ?? new EEPROMMemoryBackend(1024));
+    this.ligarI2C();
     this.usart.onByteTransmit = (x) => this.aoEnviar(x);
     this.usart.onRxComplete = () => this.proximo();
     for (const p of [this.b, this.c, this.d]) p.addListener(() => {
@@ -45,10 +62,57 @@ export class Uno {
 
   get tempo() { return this.cpu.cycles / CLOCK; }
 
+  // shortcut: o I2C troca bytes inteiros com as peças, no tempo certo, mas SDA e SCL ficam parados no osciloscópio; mover os pinos quando for estudar o protocolo.
+  private ligarI2C() {
+    const twi = new AVRTWI(this.cpu, twiConfig, CLOCK);
+    let peca: EscravoI2C | undefined;
+    const daqui = (bits: number, f: () => void) => { this.cpu.addClockEvent(f, Math.max(1, Math.round((bits * CLOCK) / twi.sclFrequency))); };
+    twi.eventHandler = {
+      start: () => daqui(1, () => twi.completeStart()),
+      stop: () => { peca = undefined; daqui(1, () => twi.completeStop()); },
+      connectToSlave: (end, escrita) => daqui(9, () => { peca = this.i2c().find((k) => k.inicio(end, escrita)); twi.completeConnect(!!peca); }),
+      writeByte: (b) => daqui(9, () => twi.completeWrite(peca?.escrever(b) ?? false)),
+      readByte: () => daqui(9, () => twi.completeRead(peca?.ler() ?? 0xff)),
+    };
+  }
+
   /** Executa até o instante `t`. É o laço mais quente do app: 16 milhões de ciclos por segundo. */
   executarAte(t: number) {
-    const { cpu } = this, fim = t * CLOCK;
-    while (cpu.cycles < fim) { avrInstruction(cpu); cpu.tick(); }
+    const { cpu } = this;
+    this.fim = t * CLOCK;
+    if (this.passando || this.paradas.size) return this.vigiar();
+    while (cpu.cycles < this.fim) { avrInstruction(cpu); cpu.tick(); }
+  }
+
+  /** Um pino de saída mudou: para logo adiante, para as entradas verem o efeito no circuito. */
+  conferirEm(s: number) { this.fim = Math.min(this.fim, this.cpu.cycles + s * CLOCK); }
+
+  // ---- depuração
+  /** Linhas com ponto de parada; numa linha sem código, vale a próxima da mesma aba que tiver. */
+  parar(em: LinhaCod[]) {
+    this.paradas.clear();
+    const linhas = [...(this.depuracao?.linhas ?? [])];
+    for (const p of em) {
+      const alvo = Math.min(...linhas.flatMap(([, l]) => (l.aba === p.aba && l.linha >= p.linha ? [l.linha] : [])));
+      for (const [end, l] of linhas) if (l.aba === p.aba && l.linha === alvo) this.paradas.add(end);
+    }
+  }
+  get pedidoDePausa() { return !!this.passando && !this.passando.linha; }
+  continuar() { this.pausada = false; this.passando = null; }
+  /** Roda até a próxima linha do sketch; `porCima` não entra nas funções chamadas. */
+  proximaLinha(porCima: boolean) { this.pausada = false; this.passando = { sp: porCima ? this.cpu.SP : 0, linha: this.linha }; }
+
+  private vigiar() {
+    const { cpu } = this, linhas = this.depuracao?.linhas;
+    while (cpu.cycles < this.fim) {
+      avrInstruction(cpu); cpu.tick();
+      const l = linhas?.get(cpu.pc);
+      if (!l) continue;
+      const p = this.passando, nova = l.aba !== p?.linha?.aba || l.linha !== p.linha.linha;
+      if (!this.paradas.has(cpu.pc) && !(p && nova && cpu.SP >= p.sp)) continue;
+      this.linha = l; this.pausada = true; this.passando = null;
+      return;
+    }
   }
 
   private porta(pino: string): [AVRIOPort, number] {

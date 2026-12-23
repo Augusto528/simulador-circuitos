@@ -72,6 +72,7 @@ export class Esquema {
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
     const por = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
     for (const q of this.p.pecas) for (const k of TIPOS[q.tipo].pinos) { const m = pinoNoMundo(q, k); por(m.x - 40, m.y - 40); por(m.x + (q.rot & 1 ? 80 : 40), m.y + 40); }
+    for (const q of this.p.pecas) { const [x, y, a, b] = TIPOS[q.tipo].caixa; for (const [i, j] of [[x, y], [x + a, y + b]]) { const m = pinoNoMundo(q, { n: '', x: i, y: j }); por(m.x - 10, m.y - 32); por(m.x + 10, m.y + 10); } }
     for (const f of this.p.fios) for (const [x, y] of f.dobras) por(x - 20, y - 20), por(x + 20, y + 20);
     if (x0 === Infinity) [x0, y0, x1, y1] = [-200, -150, 200, 150];
     const z = Math.min(1.4, (w - 24) / (x1 - x0), (h - 140) / (y1 - y0));
@@ -118,12 +119,15 @@ export class Esquema {
     }
     return melhor;
   }
+  /** O ponto da tela nas coordenadas do desenho da peça, já desfeito o giro. */
+  private naPeca(q: Peca, x: number, y: number): [number, number] {
+    const m = this.paraMundo(x, y), [c, s] = [[1, 0], [0, 1], [-1, 0], [0, -1]][q.rot], dx = m.x - q.x, dy = m.y - q.y;
+    return [dx * c + dy * s, -dx * s + dy * c];
+  }
   private pecaEm(x: number, y: number): Peca | undefined {
-    const m = this.paraMundo(x, y);
     return this.p.pecas.findLast((q) => {
       const [bx, by, bw, bh] = TIPOS[q.tipo].caixa;
-      const [c, s] = [[1, 0], [0, 1], [-1, 0], [0, -1]][q.rot];
-      const dx = m.x - q.x, dy = m.y - q.y, lx = dx * c + dy * s, ly = -dx * s + dy * c;
+      const [lx, ly] = this.naPeca(q, x, y);
       return lx >= bx && lx <= bx + bw && ly >= by && ly <= by + bh;
     });
   }
@@ -140,7 +144,8 @@ export class Esquema {
     }
     if (this.dedos.size > 2) return;
     const peca = this.pecaEm(q.x, q.y);
-    if (this.sim && peca?.tipo === 'botao') { this.gesto = { t: 'botao', id: peca.id }; peca.v.on = 1; this.aoAcionar(peca.id); return; }
+    const tecla = this.sim && peca && TIPOS[peca.tipo].aperta?.(...this.naPeca(peca, q.x, q.y));
+    if (tecla) { this.gesto = { t: 'botao', id: peca.id }; peca.v.on = tecla; this.aoAcionar(peca.id); return; }
     const pino = this.pinoPerto(q.x, q.y);
     // O corpo da peça ganha do pino, senão peças pequenas não se movem com o zoom afastado.
     if (pino && (!peca || this.fio)) { this.gesto = { t: 'pino', de: pino, alvo: pino }; this.mostrarPino(pino); return; }
@@ -261,7 +266,7 @@ export class Esquema {
     this.gPecas.innerHTML = this.p.pecas.map((q, i) => {
       const t = TIPOS[q.tipo], [x, y, w, h] = t.caixa;
       return `<g class="peca" data-i="${i}" transform="translate(${q.x} ${q.y})"><g class="giro" style="--giro:${q.rot}" transform="rotate(${q.rot * 90})"><rect class="toque" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><g class="corpo"></g>${
-        t.pinos.map((k) => `<circle class="pino" cx="${k.x}" cy="${k.y}" r="${q.tipo === 'no' ? 6 : 5}"/>`).join('')}</g><text class="rotulo${!!(q.rot & 1) !== !!t.emPe ? ` lado" x="${[x + w, -y, -x, y + h][q.rot & 3] + 6}" y="5"` : `" y="${Math.max(36, (t.emPe ? w / 2 + 2 : y + h) + 18)}"`}></text></g>`;
+        t.pinos.map((k) => `<circle class="pino" cx="${k.x}" cy="${k.y}" r="${q.tipo === 'no' ? 6 : 5}"/>`).join('')}</g><text class="rotulo${!!(q.rot & 1) !== !!t.emPe ? ` lado" x="${[x + w, -y, -x, y + h][q.rot & 3] + 6}" y="5"` : `" y="${t.modulo && t.pinos.some((k) => k.y > y + h) ? y - 14 : Math.max(36, (t.emPe ? w / 2 + 2 : y + h) + 18)}"`}></text></g>`;
     }).join('');
     this.p.pecas.forEach((q, i) => {
       const g = this.gPecas.children[i];
@@ -283,7 +288,7 @@ export class Esquema {
     let canais = 0;
     this.p.pecas.forEach((q, i) => {
       const t = TIPOS[q.tipo], g = this.gPecas.children[i];
-      const l: Leitura | undefined = s ? { corrente: s.corrente(q.id), correntes: s.correntes(q.id), led13: s.uno?.led13, ligado: s.ligado(q.id), tensao: (k) => s.tensao(q.id, k) } : undefined;
+      const l: Leitura | undefined = s ? { corrente: s.corrente(q.id), correntes: s.correntes(q.id), led13: s.uno?.led13, ligado: s.ligado(q.id), modulo: s.modulo(q.id), tensao: (k) => s.tensao(q.id, k) } : undefined;
       const corpo = g.querySelector<SVGGElement>('.corpo')!, html = t.desenho(q.v, l);
       if (corpo.dataset.d !== html) { corpo.innerHTML = html; corpo.dataset.d = html; }
       const r = g.querySelector('.rotulo')!;

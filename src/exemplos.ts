@@ -3,12 +3,13 @@ import { exemploBlink, novaPeca, novoProjeto, OSC_PADRAO, type Osc, type Projeto
 
 type P = [tipo: string, x: number, y: number, rot?: number, v?: Record<string, number | string>];
 
-function monta(nome: string, pecas: P[], fios: string[], mais: { codigo?: string; osc?: Partial<Osc> } = {}): Projeto {
+function monta(nome: string, pecas: P[], fios: string[], mais: { codigo?: string; abas?: Projeto['abas']; osc?: Partial<Osc> } = {}): Projeto {
   const p = novoProjeto(nome);
   for (const [tipo, x, y, rot = 0, v] of pecas) { const q = novaPeca(tipo, x, y, p.pecas); q.rot = rot; Object.assign(q.v, v); p.pecas.push(q); }
   const ponta = (s: string) => { const i = s.indexOf('.'); return { peca: s.slice(0, i), pino: s.slice(i + 1) }; };
   p.fios = fios.map((f) => { const [a, b, ...d] = f.split(' '); return { a: ponta(a), b: ponta(b), dobras: d.map((k) => k.split(',').map(Number) as [number, number]) }; });
   if (mais.codigo) p.codigo = mais.codigo;
+  if (mais.abas) p.abas = mais.abas;
   if (mais.osc) p.osc = { ...OSC_PADRAO, ...mais.osc };
   return p;
 }
@@ -59,6 +60,116 @@ void loop() {
     analogWrite(9, k);
     delay(8);
   }
+}
+`;
+
+const TEMPERATURA = `// DHT22 no pino 2 e LCD por I2C. Mude a temperatura tocando no sensor.
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <DHT.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+DHT dht(2, DHT22);
+float temperatura, umidade;
+byte gota[8] = {4, 4, 10, 10, 17, 17, 17, 14};
+
+void setup() {
+  dht.begin();
+  lcd.init();
+  lcd.backlight();
+  lcd.createChar(0, gota);
+}
+
+void loop() {
+  temperatura = dht.readTemperature();
+  umidade = dht.readHumidity();
+  lcd.setCursor(0, 0);
+  lcd.print("Temp. ");
+  lcd.print(temperatura, 1);
+  lcd.print((char)223);
+  lcd.print("C  ");
+  lcd.setCursor(0, 1);
+  lcd.write(byte(0));
+  lcd.print(" ");
+  lcd.print(umidade, 1);
+  lcd.print(" %  ");
+  delay(2000);
+}
+`;
+
+const GIRA = `// O encoder escolhe o ângulo do servo; o botão dele volta para 90 graus
+#include <Servo.h>
+
+Servo servo;
+volatile int angulo = 90;
+
+void gira() {
+  if (digitalRead(3) == HIGH) angulo += 10;
+  else angulo -= 10;
+  angulo = constrain(angulo, 0, 180);
+}
+
+void setup() {
+  pinMode(4, INPUT_PULLUP);
+  servo.attach(9);
+  attachInterrupt(digitalPinToInterrupt(2), gira, FALLING);
+}
+
+void loop() {
+  if (digitalRead(4) == LOW) angulo = 90;
+  servo.write(angulo);
+  delay(15);
+}
+`;
+
+const TRENA = `// Trena com ultrassom e OLED. A medida fica na aba trena.h.
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include "trena.h"
+
+Adafruit_SSD1306 tela(128, 64, &Wire, -1);
+float distancia;
+
+void setup() {
+  prepararTrena();
+  tela.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  tela.setTextColor(WHITE);
+}
+
+void loop() {
+  distancia = medirCm();
+  tela.clearDisplay();
+  tela.setTextSize(1);
+  tela.setCursor(0, 0);
+  tela.print("Distancia");
+  tela.setTextSize(3);
+  tela.setCursor(0, 18);
+  tela.print(distancia, 1);
+  tela.drawRect(0, 54, 128, 10, WHITE);
+  tela.fillRect(0, 54, map(distancia, 0, 400, 0, 128), 10, WHITE);
+  tela.display();
+  delay(200);
+}
+`;
+const TRENA_H = `#pragma once
+#include <Arduino.h>
+
+const int TRIG = 7;
+const int ECO = 6;
+
+void prepararTrena() {
+  pinMode(TRIG, OUTPUT);
+  pinMode(ECO, INPUT);
+}
+
+// O som vai e volta a 343 m/s: 0,0343 cm por microssegundo
+float medirCm() {
+  digitalWrite(TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG, LOW);
+  long duracao = pulseIn(ECO, HIGH);
+  return duracao * 0.0343 / 2;
 }
 `;
 
@@ -212,6 +323,15 @@ export const EXEMPLOS: { sobre: string; projeto: () => Projeto }[] = [
     ['uno1.9 resistor1.a -40,-180', 'resistor1.b nmos1.G', 'nmos1.G resistor2.a 200,-180', 'resistor2.b nmos1.S 200,-20 300,-20', 'nmos1.D motor1.−', 'motor1.+ diodo1.b', 'diodo1.a motor1.− 440,-240 300,-240', 'diodo1.b fonte1.+ 520,-340', 'fonte1.− nmos1.S 520,-20 300,-20', 'uno1.GND2 resistor2.b -20,130 200,130'], { codigo: MOTOR }) },
   { sobre: 'O Arduino liga uma carga de 12 V', projeto: () => monta('Relé com transistor', [['uno', 0, 0], ['resistor', 60, -160, 0, { r: 1000 }], ['npn', 180, -160], ['rele', 300, -260], ['diodo', 200, -260, 3], ['fonte', 460, -180, 1, { v: 12 }], ['resistor', 400, -300, 0, { r: 1000 }], ['led', 500, -300]],
     ['uno1.13 resistor1.a -120,-160', 'resistor1.b npn1.B', 'npn1.C rele1.A2', 'diodo1.a npn1.C', 'diodo1.b rele1.A1', 'uno1.5V rele1.A1 -40,150 -190,150 -190,-300 240,-300', 'npn1.E uno1.GND2 200,130 -20,130', 'rele1.COM fonte1.+', 'rele1.NA resistor2.a', 'resistor2.b led1.a', 'led1.b fonte1.− 560,-300 560,-140', 'fonte1.− npn1.E 460,-100 200,-100']) },
+  { sobre: 'DHT22 e LCD por I2C: toque no sensor e mude a temperatura', projeto: () => monta('Termômetro no LCD', [['uno', 0, 0], ['dht', 120, -260], ['lcdi2c', 240, 300]],
+    ['uno1.2 dht1.DADO 100,-150 120,-150', 'uno1.GND dht1.GND -140,-130 140,-130', 'uno1.5V dht1.VCC -40,130 -200,130 -200,-170 100,-170',
+      'uno1.A4 lcdi2c1.SDA 120,135 140,135', 'uno1.A5 lcdi2c1.SCL 140,115 160,115', 'uno1.GND3 lcdi2c1.GND 0,170 100,170', 'uno1.5V lcdi2c1.VCC -40,190 120,190'], { codigo: TEMPERATURA }) },
+  { sobre: 'Toque nas setas do encoder com ele rodando', projeto: () => monta('Servo com encoder', [['uno', 0, 0], ['encoder', 60, -230], ['servo', 280, -60]],
+    ['uno1.4 encoder1.SW', 'uno1.3 encoder1.DT', 'uno1.2 encoder1.CLK', 'uno1.GND encoder1.GND -140,-140 20,-140', 'uno1.5V encoder1.+ -40,130 -190,130 -190,-155 40,-155',
+      'uno1.9 servo1.sinal -40,-120 180,-120 180,-40', 'uno1.GND2 servo1.− -20,150 200,150 200,-80', 'uno1.5V servo1.+ -40,130 190,130 190,-60'], { codigo: GIRA }) },
+  { sobre: 'HC-SR04 e OLED, com o código em duas abas', projeto: () => monta('Trena ultrassônica', [['uno', 0, 0], ['hcsr04', 20, -230], ['oled', 140, 300]],
+    ['uno1.7 hcsr041.TRIG', 'uno1.6 hcsr041.ECHO', 'uno1.GND hcsr041.GND -140,-130 40,-130', 'uno1.5V hcsr041.VCC -40,130 -190,130 -190,-150 -20,-150',
+      'uno1.A5 oled1.SCL', 'uno1.A4 oled1.SDA 120,150 160,150', 'uno1.GND3 oled1.GND 0,170 100,170', 'uno1.5V oled1.VCC -40,190 120,190'], { codigo: TRENA, abas: [{ nome: 'trena.h', codigo: TRENA_H }] }) },
   { sobre: 'Assembly 8086: toque nas chaves com ele rodando', projeto: () => monta('8086: chaves e LEDs', [['m8086', 0, 0],
     ...[0, 1, 2, 3].map((i): P => ['resistor', -20 - 100 * i, -160, 1, { r: 470 }]), ...[0, 1, 2, 3].map((i): P => ['led', -20 - 100 * i, -240, 3]),
     ...[0, 1, 2, 3].map((i): P => ['chave', 160 + 130 * i, -240, 1]), ...[0, 1, 2, 3].map((i): P => ['resistor', 160 + 130 * i, -160, 1, { r: 10000 }])],

@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { novaPeca, novoProjeto, type Projeto } from '../src/projeto.ts';
-// Compila no Node: o pacote busca os arquivos por fetch, aqui trocado por leitura de disco.
+// Compila no Node, com os arquivos de `npm run preparar`: o pacote busca por fetch, aqui trocado por leitura de disco.
 import { readFile } from 'node:fs/promises';
-import { prepararSketch } from '../src/compilador.ts';
-const P = new URL('../node_modules/@horang-corp/avr-gcc-wasm/', import.meta.url);
+import { grupos, juntarAbas, type Aba } from '../src/compilador.ts';
+const P = new URL('../public/avr/', import.meta.url);
 globalThis.fetch = (async (u: URL | string) => new Response(await readFile(new URL(u)), {
   headers: { 'content-type': String(u).endsWith('.wasm') ? 'application/wasm' : 'text/plain' } })) as typeof fetch;
-export async function hexDe(codigo: string): Promise<string> {
-  const { buildFirmware } = await import(new URL('firmware-builder.js', P).href);
-  return (await buildFirmware({ source: prepararSketch(codigo) })).hex;
+export async function firmware(sketch: string, abas: Aba[] = []): Promise<{ hex: string; elf: Uint8Array; flashBytes: number; stderr: string[] }> {
+  const { buildFirmware } = await import(new URL('firmware-builder.js', P).href), source = juntarAbas(sketch, abas);
+  return buildFirmware({ source, sensors: grupos(source) });
 }
+export const hexDe = async (codigo: string) => (await firmware(codigo)).hex;
 
 export const perto = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} deveria ser ${b} ± ${tol}`);
 export function montar(pecas: [string, Record<string, number | string>?][], fios: string[]): Projeto {

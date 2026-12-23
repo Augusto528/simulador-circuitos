@@ -1,3 +1,4 @@
+import { NOME_ABA, type Aba } from './compilador.ts';
 import { MAX_CANAIS, TIPOS, type Peca } from './pecas.ts';
 
 export interface Ponta { peca: string; pino: string }
@@ -5,7 +6,7 @@ export interface Fio { a: Ponta; b: Ponta; dobras: [number, number][] }
 /** Ajustes do osciloscópio: tempo por divisão, volts por divisão (0 = automático), canal e borda do gatilho. */
 export interface Osc { base: number; vdiv: number; doInicio: boolean; gatilho: number; borda: 1 | -1 }
 export const OSC_PADRAO: Osc = { base: 5e-3, vdiv: 0, doInicio: false, gatilho: 0, borda: 1 };
-export interface Projeto { formato: 'simulador-projeto'; versao: 1; nome: string; codigo: string; pecas: Peca[]; fios: Fio[]; osc?: Osc }
+export interface Projeto { formato: 'simulador-projeto'; versao: 1; nome: string; codigo: string; /** Arquivos .h e .cpp ao lado do sketch. */ abas?: Aba[]; pecas: Peca[]; fios: Fio[]; osc?: Osc }
 
 const BLINK = `// Pisca o LED do pino 13
 void setup() {
@@ -80,10 +81,12 @@ export function lerProjeto(texto: string): Projeto {
   });
   if (pecas.filter((p) => TIPOS[p.tipo].placa).length > 1) erro('Este app aceita uma placa por projeto.');
   if (pecas.filter((p) => p.tipo === 'canal').length > MAX_CANAIS) erro(`O osciloscópio tem ${MAX_CANAIS} canais.`);
+  const abas: Aba[] = (d.abas ?? []).map((a: any) => (typeof a?.nome === 'string' && NOME_ABA.test(a.nome) && typeof a.codigo === 'string' ? { nome: a.nome, codigo: a.codigo } : erro('Há uma aba de código com dados inválidos.')));
+  if (new Set(abas.map((a) => a.nome)).size !== abas.length) erro('Há duas abas de código com o mesmo nome.');
   const o = d.osc, osc: Osc | undefined = o && {
     base: fin(o.base) && o.base >= 1e-5 && o.base <= 1 ? o.base : OSC_PADRAO.base,
     vdiv: fin(o.vdiv) && o.vdiv >= 0 ? o.vdiv : 0,
     doInicio: o.doInicio === true, gatilho: [0, 1, 2, 3].includes(o.gatilho) ? o.gatilho : 0, borda: o.borda === -1 ? -1 : 1,
   };
-  return { formato: 'simulador-projeto', versao: 1, nome: d.nome.slice(0, 80), codigo: d.codigo, pecas, fios, ...(osc && { osc }) };
+  return { formato: 'simulador-projeto', versao: 1, nome: d.nome.slice(0, 80), codigo: d.codigo, ...(abas.length && { abas }), pecas, fios, ...(osc && { osc }) };
 }
