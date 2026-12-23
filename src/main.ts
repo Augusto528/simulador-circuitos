@@ -2,11 +2,14 @@ import { basicSetup, EditorView } from 'codemirror';
 import { cpp } from '@codemirror/lang-cpp';
 import { compilar } from './compilador.ts';
 import { Esquema } from './esquema.ts';
+import { abrirCurva, TEM_CURVA } from './telaCurva.ts';
 import * as guardar from './guardar.ts';
-import { TIPOS } from './pecas.ts';
+import { Osciloscopio } from './osciloscopio.ts';
+import { MAX_CANAIS, TIPOS } from './pecas.ts';
 import { exemploBlink, lerProjeto, novoProjeto, type Projeto } from './projeto.ts';
 import { Simulacao } from './simulacao.ts';
 import { lerValor, mostrarValor } from './valor.ts';
+import { procurarVersao } from './versao.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -16,6 +19,23 @@ let id = '';
 let sim: Simulacao | null = null;
 let compilando = false;
 const esquema = new Esquema(document.querySelector<SVGSVGElement>('#tela')!, $('#dicaPino'));
+const osc = new Osciloscopio($('#painelOsc'));
+
+/** O painel lateral mostra o que o projeto usa: osciloscópio se há canal, código se há Uno. */
+function painel() {
+  const canais = projeto.pecas.filter((q) => q.tipo === 'canal').length;
+  $('main').toggleAttribute('data-canais', canais > 0);
+  $('main').toggleAttribute('data-uno', projeto.pecas.some((q) => q.tipo === 'uno'));
+  osc.configurar(projeto.osc, canais);
+}
+osc.aoAjustar = (o, gravacao) => {
+  projeto.osc = o;
+  agendar();
+  if (!sim || !gravacao) return;
+  if (o.doInicio) { parar(); void rodar(); return; } // o início só existe recomeçando
+  sim.configurarOsc();
+  osc.comecar(sim.registro);
+};
 
 function avisar(t: string) { $('#aviso').textContent = t; $('#aviso').hidden = !t; }
 
@@ -31,6 +51,7 @@ function mudou() {
   const f = foto();
   if (f !== agora) { historico.push(agora); if (historico.length > 100) historico.shift(); agora = f; }
   $<HTMLButtonElement>('#desfazer').disabled = !historico.length;
+  painel();
   agendar();
 }
 function agendar() {
@@ -60,7 +81,7 @@ $('#desfazer').onclick = () => {
   parar();
   agora = f;
   Object.assign(projeto, JSON.parse(f));
-  esquema.abrir(projeto); ficha();
+  esquema.abrir(projeto); ficha(); painel();
   $<HTMLButtonElement>('#desfazer').disabled = !historico.length;
   agendar();
 };
@@ -135,6 +156,7 @@ async function rodar() {
     if (sim.uno) sim.uno.aoEnviar = (b) => { serial = (serial + decod.d.decode(new Uint8Array([b]), { stream: true })).slice(-20000); };
   } catch (e) { sim = null; return avisar(erroDe(e)); }
   esquema.sim = sim;
+  osc.comecar(sim.registro);
   $('#rodar').textContent = 'Parar'; $('#rodar').classList.add('parar');
   esquema.desenhar(); ficha();
   ultimo = performance.now(); janela = { real: ultimo, sim: 0 }; quadro = 0;
@@ -158,6 +180,7 @@ function tique(t: number) {
   if (++quadro % 3 === 0) {
     s.medir();
     esquema.atualizar();
+    osc.desenhar();
     const a = [...s.avisos].join(' ');
     if (a !== avisado) { avisado = a; avisar(a); }
     const pre = $('#saida');
@@ -192,9 +215,10 @@ for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
   for (const [k, t] of Object.entries(TIPOS)) {
     if (t.grupo !== grupo) continue;
     const b = document.createElement('button');
-    b.innerHTML = `<svg viewBox="${k === 'uno' ? '-185 -115 355 230' : '-44 -42 88 72'}"><g class="peca" fill="none" stroke="#1d2b28" stroke-width="2.2">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
+    b.innerHTML = `<svg viewBox="${k === 'uno' ? '-185 -115 355 230' : '-44 -42 88 84'}"><g class="peca" fill="none" stroke="#1d2b28" stroke-width="2.2">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
     b.onclick = () => {
       if (k === 'uno' && projeto.pecas.some((q) => q.tipo === 'uno')) return avisar('Este app aceita um Arduino Uno por projeto.');
+      if (k === 'canal' && projeto.pecas.filter((q) => q.tipo === 'canal').length >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);
       if (sim) parar();
       $('#paleta').hidden = true;
       esquema.adicionar(k);
@@ -233,13 +257,14 @@ function ficha() {
   const t = TIPOS[q.tipo];
   titulo.textContent = t.nome;
   for (const c of t.campos) {
+    if (c.se && !c.se(q.v)) continue;
     const l = document.createElement('label');
     l.append(c.rotulo);
     const aplicar = (v: number | string) => { q.v[c.id] = v; if (sim) sim.atualizar(q.id); esquema.atualizar(); };
     if (c.opcoes) {
       const s = document.createElement('select');
       s.append(...c.opcoes.map(([k, n]) => new Option(n, k, false, q.v[c.id] === k)));
-      s.onchange = () => { aplicar(s.value); mudou(); };
+      s.onchange = () => { aplicar(s.value); mudou(); ficha(); };
       l.append(s);
     } else {
       const i = document.createElement('input');
@@ -248,7 +273,7 @@ function ficha() {
         i.value = mostrarValor(Number(q.v[c.id]), c.unid, 6);
         i.onfocus = () => i.select();
         i.onchange = () => {
-          const v = lerValor(i.value), ruim = v === null || (c.min !== undefined && v < c.min);
+          const v = lerValor(i.value), ruim = v === null || (c.min !== undefined && v < c.min) || (c.max !== undefined && v > c.max);
           i.setAttribute('aria-invalid', String(ruim));
           if (ruim) return avisar(`Não entendi "${i.value}". Escreva algo como 4k7, 220 ou 100n.`);
           avisar(''); aplicar(v); i.value = mostrarValor(v, c.unid, 6); mudou();
@@ -258,6 +283,7 @@ function ficha() {
     }
     f.append(l);
   }
+  if (TEM_CURVA.has(q.tipo)) f.append(botao('Curva I×V', () => abrirCurva($<HTMLDialogElement>('#curva'), q, sim)));
   f.append(botao('Girar', () => esquema.girar()), botao('Apagar', () => { if (sim) parar(); esquema.apagarSel(); }));
 }
 $('#ficha').onsubmit = (e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); };
@@ -276,7 +302,7 @@ function usar(novoId: string, p: Projeto) {
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: p.codigo } });
   trocando = false;
   mostrarErros([], ''); avisar(''); serial = ''; $('#saida').textContent = '';
-  esquema.abrir(p); ficha(); esquema.enquadrar();
+  esquema.abrir(p); ficha(); painel(); esquema.enquadrar();
 }
 async function criar(p: Projeto) {
   await gravar();
@@ -336,6 +362,15 @@ $<HTMLInputElement>('#arquivo').onchange = (e) => void tentar(async () => {
   i.value = '';
   await criar(lerProjeto(texto));
   dlg.close();
+});
+
+// ---- versão nova
+void procurarVersao().then((v) => {
+  if (!v) return;
+  const a = document.querySelector<HTMLAnchorElement>('#versao a')!;
+  a.href = v.url; a.textContent = `Versão ${v.versao} disponível. Toque para baixar.`;
+  document.querySelector<HTMLButtonElement>('#versao button')!.onclick = () => { $('#versao').hidden = true; };
+  $('#versao').hidden = false;
 });
 
 // ---- início

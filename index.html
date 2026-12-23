@@ -14,11 +14,13 @@
     <button role="tab" data-aba="circuito">Circuito</button>
     <button role="tab" data-aba="codigo">Código</button>
     <button role="tab" data-aba="serial">Serial</button>
+    <button role="tab" data-aba="osc">Sinais</button>
   </nav>
   <output id="ritmo"></output>
   <button id="rodar" class="principal">Rodar</button>
 </header>
 <p id="aviso" role="status" hidden></p>
+<p id="versao" hidden><a target="_blank" rel="noopener"></a><button>Agora não</button></p>
 <main data-aba="circuito">
   <section id="painelCircuito" aria-label="Circuito">
     <svg id="tela" role="application" aria-label="Desenho do circuito"><g id="mundo"><g id="fios"></g><g id="pecas"></g><g id="previa"></g></g></svg>
@@ -32,6 +34,19 @@
     <form id="ficha" hidden></form>
   </section>
   <section id="lado">
+    <div id="painelOsc" aria-label="Osciloscópio">
+      <div class="tela"><canvas aria-label="Tela do osciloscópio"></canvas><p class="vazio">Para ver um sinal, coloque um Canal do osciloscópio no circuito: o + no ponto que quer medir e o − na referência.</p></div>
+      <pre class="leituraCursor" hidden></pre>
+      <div class="medidas"></div>
+      <div class="ajustes">
+        <select name="base" aria-label="Tempo por divisão"></select>
+        <select name="vdiv" aria-label="Volts por divisão"></select>
+        <select name="modo" aria-label="Modo"><option value="continuo">Contínuo</option><option value="inicio">Só o início</option></select>
+        <select name="gatilho" aria-label="Gatilho"></select>
+        <button type="button" class="congela">Congelar</button>
+        <button type="button" class="cursores" aria-pressed="false">Cursores</button>
+      </div>
+    </div>
     <div id="painelCodigo" aria-label="Código"><div id="editor"></div><div id="erros" hidden></div></div>
     <div id="painelSerial" aria-label="Monitor serial">
       <pre id="saida" tabindex="0"></pre>
@@ -44,6 +59,12 @@
   <ul id="lista"></ul>
   <div class="linha"><button id="novo" class="principal">Novo</button><button id="abrirArquivo">Abrir arquivo</button><button id="fecharProjetos">Fechar</button></div>
   <input id="arquivo" type="file" hidden>
+</dialog>
+<dialog id="curva">
+  <h2></h2>
+  <canvas aria-label="Curva de corrente por tensão"></canvas>
+  <output></output>
+  <div class="linha"><button class="principal">Fechar</button></div>
 </dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>

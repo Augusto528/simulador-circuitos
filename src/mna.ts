@@ -4,7 +4,7 @@ export type Elemento =
   | { t: 'R'; a: number; b: number; r: number }
   | { t: 'C'; a: number; b: number; c: number }
   | { t: 'L'; a: number; b: number; l: number }
-  | { t: 'V'; a: number; b: number; v: (t: number) => number; quadrada?: boolean }
+  | { t: 'V'; a: number; b: number; v: (t: number) => number; trecho?: (t: number) => number }
   | { t: 'D'; a: number; b: number; is: number; nvt: number };
 
 /** Elemento com estado: tensão e corrente atuais, e a carga (∫i dt) desde a última leitura. */
@@ -16,6 +16,8 @@ const GMIN = 1e-10;
 
 export class Circuito {
   t = 0;
+  /** Chamado ao fim de cada passo, com a duração dele. */
+  aoPassar?: (h: number) => void;
   x: Float64Array;
   els: Vivo[];
   private n: number;
@@ -24,7 +26,7 @@ export class Circuito {
   private z: Float64Array;
   private suave = false; // falso: próximo passo em Euler, para não oscilar depois de um degrau
   private naoLinear: boolean;
-  private ultimoV: number[] = [];
+  private ultimoTrecho: number[] = [];
 
   /** `nos` conta o terra. */
   constructor(nos: number, els: Elemento[]) {
@@ -70,9 +72,13 @@ export class Circuito {
     const { A, z, n } = this;
     const t = this.t + h;
     const fontes = this.els.map((e) => (e.t === 'V' ? e.v(t) : 0));
-    // A virada de uma onda quadrada é um degrau; a senoide, não.
-    if (this.els.some((e, i) => e.t === 'V' && e.quadrada && fontes[i] !== this.ultimoV[i])) this.suave = false;
-    this.ultimoV = fontes;
+    // Onda que salta (quadrada, dente de serra) muda de trecho: é um degrau.
+    this.els.forEach((e, i) => {
+      if (e.t !== 'V' || !e.trecho) return;
+      const n = e.trecho(t);
+      if (n !== this.ultimoTrecho[i]) this.suave = false;
+      this.ultimoTrecho[i] = n;
+    });
     const m = this.suave ? 2 : 1;
     const vd = this.els.map((e) => (e.t === 'D' ? e.v0 : 0));
 
@@ -132,6 +138,7 @@ export class Circuito {
     });
     this.t = t;
     this.suave = true;
+    this.aoPassar?.(h);
   }
 
   private tz(no: number) {

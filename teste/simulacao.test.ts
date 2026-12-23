@@ -1,26 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exemploBlink, lerProjeto, novaPeca, novoProjeto, type Projeto } from '../src/projeto.ts';
+import { exemploBlink, lerProjeto } from '../src/projeto.ts';
 import { Simulacao } from '../src/simulacao.ts';
 import { lerValor, mostrarValor } from '../src/valor.ts';
 import { prepararSketch } from '../src/compilador.ts';
-import { hexDe } from './util.ts';
-
-const perto = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} deveria ser ${b} ± ${tol}`);
-function montar(pecas: [string, Record<string, number | string>?][], fios: string[]): Projeto {
-  const p = novoProjeto('t');
-  for (const [t, v] of pecas) { const q = novaPeca(t, 0, 0, p.pecas); Object.assign(q.v, v); p.pecas.push(q); }
-  p.fios = fios.map((f) => { const [a, b] = f.split(' ').map((s) => { const i = s.indexOf('.'); return { peca: s.slice(0, i), pino: s.slice(i + 1) }; }); return { a, b, dobras: [] }; });
-  return p;
-}
+import { hexDe, montar, perto } from './util.ts';
 
 test('divisor desenhado: voltímetro e amperímetro', () => {
   const p = montar([['fonte', { v: 10 }], ['resistor'], ['resistor'], ['voltimetro'], ['amperimetro']],
     ['fonte1.+ amperimetro1.+', 'amperimetro1.− resistor1.a', 'resistor1.b resistor2.a', 'resistor2.b fonte1.−', 'voltimetro1.+ resistor2.a', 'voltimetro1.− fonte1.−']);
   const s = new Simulacao(p);
   s.rodar(0.01); s.medir();
-  perto(s.tensaoMedia('voltimetro1'), 5, 0.001); // 10 MΩ do voltímetro em paralelo
-  perto(s.corrente('amperimetro1'), 5e-3, 1e-6);
+  perto(s.leitura('voltimetro1'), 5, 0.001); // 10 MΩ do voltímetro em paralelo
+  perto(s.leitura('amperimetro1'), 5e-3, 1e-6);
 });
 
 test('Blink pisca o LED com 1 s e a corrente esperada', async () => {

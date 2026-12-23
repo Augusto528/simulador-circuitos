@@ -1,8 +1,11 @@
-import { TIPOS, type Peca } from './pecas.ts';
+import { MAX_CANAIS, TIPOS, type Peca } from './pecas.ts';
 
 export interface Ponta { peca: string; pino: string }
 export interface Fio { a: Ponta; b: Ponta; dobras: [number, number][] }
-export interface Projeto { formato: 'simulador-projeto'; versao: 1; nome: string; codigo: string; pecas: Peca[]; fios: Fio[] }
+/** Ajustes do osciloscópio: tempo por divisão, volts por divisão (0 = automático), canal e borda do gatilho. */
+export interface Osc { base: number; vdiv: number; doInicio: boolean; gatilho: number; borda: 1 | -1 }
+export const OSC_PADRAO: Osc = { base: 5e-3, vdiv: 0, doInicio: false, gatilho: 0, borda: 1 };
+export interface Projeto { formato: 'simulador-projeto'; versao: 1; nome: string; codigo: string; pecas: Peca[]; fios: Fio[]; osc?: Osc }
 
 const BLINK = `// Pisca o LED do pino 13
 void setup() {
@@ -59,7 +62,7 @@ export function lerProjeto(texto: string): Projeto {
     const v: Peca['v'] = {};
     for (const c of tipo.campos) {
       const x = q.v?.[c.id] ?? c.padrao;
-      const ok = c.opcoes ? c.opcoes.some(([k]) => k === x) : fin(x) && x >= (c.barra ? 0 : c.min ?? -Infinity) && x <= (c.barra ? 100 : Infinity);
+      const ok = c.opcoes ? c.opcoes.some(([k]) => k === x) : fin(x) && x >= (c.barra ? 0 : c.min ?? -Infinity) && x <= (c.barra ? 100 : c.max ?? Infinity);
       if (!ok) erro(`Valor inválido em ${tipo.nome}: ${c.rotulo}.`);
       v[c.id] = x;
     }
@@ -76,5 +79,11 @@ export function lerProjeto(texto: string): Projeto {
     return { a: ponta(f.a), b: ponta(f.b), dobras: f.dobras.map((q: any) => [q[0], q[1]]) };
   });
   if (pecas.filter((p) => p.tipo === 'uno').length > 1) erro('Este app aceita um Arduino Uno por projeto.');
-  return { formato: 'simulador-projeto', versao: 1, nome: d.nome.slice(0, 80), codigo: d.codigo, pecas, fios };
+  if (pecas.filter((p) => p.tipo === 'canal').length > MAX_CANAIS) erro(`O osciloscópio tem ${MAX_CANAIS} canais.`);
+  const o = d.osc, osc: Osc | undefined = o && {
+    base: fin(o.base) && o.base >= 1e-5 && o.base <= 1 ? o.base : OSC_PADRAO.base,
+    vdiv: fin(o.vdiv) && o.vdiv >= 0 ? o.vdiv : 0,
+    doInicio: o.doInicio === true, gatilho: [0, 1, 2, 3].includes(o.gatilho) ? o.gatilho : 0, borda: o.borda === -1 ? -1 : 1,
+  };
+  return { formato: 'simulador-projeto', versao: 1, nome: d.nome.slice(0, 80), codigo: d.codigo, pecas, fios, ...(osc && { osc }) };
 }

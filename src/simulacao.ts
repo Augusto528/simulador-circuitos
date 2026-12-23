@@ -1,7 +1,8 @@
 // Junta o desenho, a conta analógica e o Uno.
 import { Circuito, type Elemento } from './mna.ts';
 import { TIPOS } from './pecas.ts';
-import type { Projeto } from './projeto.ts';
+import { OSC_PADRAO, type Projeto } from './projeto.ts';
+import { Registro } from './registro.ts';
 import { Uno } from './uno.ts';
 
 const PASSO_MAX = 50e-6;
@@ -44,7 +45,11 @@ export class Simulacao {
   private faixa = new Map<string, [number, number]>();
   private pinosUno: { pino: string; no: number; el: number }[] = [];
   private carga = new Map<string, { q: number; t: number; i: number }>();
-  private vmed = new Map<string, number>();
+  registro: Registro | null = null;
+  private canais: { a: number; b: number }[] = [];
+  private medidores: { id: string; valor: () => number; rms: boolean; s: number; antes: number; lido: number | null }[] = [];
+  private medidoEm = 0;
+  private tMedida = 0.1;
   private p: Projeto;
 
   constructor(p: Projeto, hex?: string) {
@@ -71,7 +76,14 @@ export class Simulacao {
       els.push({ t: 'V', a: meio, b: 0, v: () => v }, { t: 'R', a: meio, b: a, r: v ? 0.05 : 1e9 });
     }
     this.circ = new Circuito(nos, els);
-    this.passoMax = this.calcularPasso();
+    for (const q of p.pecas) {
+      if (q.tipo === 'canal') this.canais.push({ a: no.get(chave(q.id, '+'))!, b: no.get(chave(q.id, '−'))! });
+      const e = this.circ.els[this.faixa.get(q.id)![0]], e2 = this.circ.els[this.faixa.get(q.id)![0] + 1];
+      const valor = q.tipo === 'voltimetro' ? () => e.v0 : q.tipo === 'amperimetro' ? () => e.i0 : q.tipo === 'wattimetro' ? () => e.i0 * e2.v0 : null;
+      if (valor) this.medidores.push({ id: q.id, valor, rms: q.v.modo === 'rms', s: 0, antes: NaN, lido: null });
+    }
+    this.configurarOsc();
+    this.circ.aoPassar = (h) => this.registrar(h);
     if (this.uno) {
       this.uno.aoMudar = () => {
         // O circuito chega até agora com os níveis antigos; só então os novos entram.
@@ -83,8 +95,42 @@ export class Simulacao {
   }
 
   private calcularPasso() {
-    const f = Math.max(0, ...this.p.pecas.filter((q) => q.tipo === 'gerador').map((q) => Number(q.v.f)));
-    return Math.min(passoPara(this.circ.els), Math.max(1e-6, 1 / (100 * f)));
+    const fs = this.p.pecas.filter((q) => q.tipo === 'gerador').map((q) => Number(q.v.f)), f = Math.max(0, ...fs);
+    // Mede em períodos inteiros da fonte mais lenta, para o número não tremer.
+    // shortcut: abaixo de 0,5 Hz a janela para em 2 s e o número oscila; usar o osciloscópio nesses casos.
+    const fMin = Math.min(...fs);
+    this.tMedida = fMin < Infinity ? Math.min(2, Math.ceil(0.1 * fMin) / fMin) : 0.1;
+    const tela = this.registro ? this.registro.janela / 400 : Infinity;
+    return Math.min(passoPara(this.circ.els), Math.max(1e-6, Math.min(1 / (100 * f), tela)));
+  }
+
+  /** Aplica os ajustes do osciloscópio do projeto e recomeça a gravação. */
+  configurarOsc() {
+    const o = this.p.osc ?? OSC_PADRAO;
+    this.registro = this.canais.length ? new Registro(this.canais.length, 10 * o.base, o.doInicio) : null;
+    this.passoMax = this.calcularPasso();
+  }
+
+  private registrar(h: number) {
+    const { circ } = this;
+    this.registro?.por(circ.t, this.canais.map((c) => circ.tensao(c.a) - circ.tensao(c.b)));
+    for (const m of this.medidores) {
+      const x = m.valor();
+      if (Number.isNaN(m.antes)) m.antes = x;
+      m.s += h * (m.rms ? (m.antes * m.antes + m.antes * x + x * x) / 3 : (m.antes + x) / 2);
+      m.antes = x;
+    }
+    const dt = circ.t - this.medidoEm;
+    if (dt < this.tMedida - 1e-9) return;
+    for (const m of this.medidores) { m.lido = m.rms ? Math.sqrt(m.s / dt) : m.s / dt; m.s = 0; }
+    this.medidoEm = circ.t;
+  }
+
+  /** Leitura de voltímetro, amperímetro ou wattímetro. Antes do primeiro período completo, a parcial. */
+  leitura(id: string): number {
+    const m = this.medidores.find((k) => k.id === id), dt = this.circ.t - this.medidoEm;
+    if (!m) return 0;
+    return m.lido ?? (dt > 0 ? (m.rms ? Math.sqrt(m.s / dt) : m.s / dt) : 0);
   }
 
   private noDe(id: string, novo: () => number) {
@@ -128,6 +174,12 @@ export class Simulacao {
   /** Aplica valores editados (potenciômetro, botão, resistência) sem reiniciar. */
   atualizar(id: string) {
     const q = this.p.pecas.find((k) => k.id === id)!;
+    const m = this.medidores.find((k) => k.id === id);
+    if (m) {
+      m.rms = q.v.modo === 'rms'; m.lido = null;
+      for (const k of this.medidores) k.s = 0;
+      this.medidoEm = this.circ.t;
+    }
     const [ini] = this.faixa.get(id)!;
     TIPOS[q.tipo].elementos(q.v, this.noDe(id, () => 0)).forEach((e, i) => Object.assign(this.circ.els[ini + i], e));
     this.passoMax = this.calcularPasso();
@@ -136,7 +188,7 @@ export class Simulacao {
 
   tensao(peca: string, pino: string) { return this.circ.tensao(this.no.get(chave(peca, pino)) ?? 0); }
 
-  /** Médias desde a última chamada: é o que um multímetro em DC e o olho enxergam. */
+  /** Corrente média desde a última chamada, que é o brilho que o olho enxerga, e os avisos. */
   medir() {
     for (const q of this.p.pecas) {
       const [ini, fim] = this.faixa.get(q.id)!;
@@ -145,7 +197,6 @@ export class Simulacao {
       const dt = this.circ.t - (antes?.t ?? 0);
       const i = dt > 0 ? (e.q - (antes?.q ?? 0)) / dt : antes?.i ?? 0;
       this.carga.set(q.id, { q: e.q, t: this.circ.t, i });
-      if (q.tipo === 'voltimetro') this.vmed.set(q.id, i * 1e7);
       if (q.tipo === 'led' && i > 0.03) this.avisos.add('Corrente acima de 30 mA num LED: na bancada ele queimaria. Aumente o resistor.');
     }
     for (const { pino, el } of this.pinosUno) {
@@ -153,8 +204,8 @@ export class Simulacao {
     }
   }
 
+  correnteAgora(id: string) { return this.circ.els[this.faixa.get(id)![0]].i0; }
   corrente(id: string) { return this.carga.get(id)?.i ?? 0; }
-  tensaoMedia(id: string) { return this.vmed.get(id) ?? 0; }
 }
 
 /** Passo pequeno o bastante para a oscilação ou onda mais rápida do circuito. */

@@ -2,7 +2,7 @@
 const MULT: Record<string, number> = { p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, m: 1e-3, k: 1e3, K: 1e3, M: 1e6, G: 1e9 };
 
 export function lerValor(texto: string): number | null {
-  const s = texto.trim().replace(',', '.').replace(/\s+/g, '').replace(/(ohms?|Ω|F|H|V|A|Hz)$/i, '');
+  const s = texto.trim().replace(',', '.').replace(/\s+/g, '').replace(/(ohms?|Ω|F|H|V|A|Hz|°|%)$/i, '');
   const meio = /^(\d+)([pnuµmkKMGR])(\d+)$/.exec(s); // 4k7, 2R2
   if (meio) return Number(`${meio[1]}.${meio[3]}`) * (meio[2] === 'R' ? 1 : MULT[meio[2]]);
   const m = /^(-?\d*\.?\d+(?:e-?\d+)?)([pnuµmkKMG]?)$/.exec(s);

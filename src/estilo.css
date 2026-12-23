@@ -32,14 +32,29 @@ main { flex: 1; min-height: 0; display: flex; background: var(--papel); }
 #lado { flex: 2; min-width: 0; display: flex; flex-direction: column; background: #fff; border-left: 1px solid #b9c6b8; }
 #painelCodigo { flex: 3; min-height: 0; display: flex; flex-direction: column; }
 #painelSerial { flex: 1; min-height: 130px; display: flex; flex-direction: column; border-top: 1px solid #b9c6b8; }
-@media (min-width: 900px) { nav { display: none; } #ritmo { margin-left: auto; } }
+@media (min-width: 900px) { main:not([data-canais]) #painelOsc { display: none; } main[data-canais]:not([data-uno]) :is(#painelCodigo, #painelSerial) { display: none; } nav { display: none; } #ritmo { margin-left: auto; } }
 @media (max-width: 899px) {
   main > *, #lado > * { display: none !important; }
   main[data-aba=circuito] #painelCircuito { display: block !important; }
-  main[data-aba=codigo] #lado, main[data-aba=codigo] #painelCodigo, main[data-aba=serial] #lado, main[data-aba=serial] #painelSerial { display: flex !important; flex: 1; border: 0; }
+  main[data-aba=codigo] #lado, main[data-aba=codigo] #painelCodigo, main[data-aba=serial] #lado, main[data-aba=serial] #painelSerial, main[data-aba=osc] #lado, main[data-aba=osc] #painelOsc { display: flex !important; flex: 1; border: 0; }
   nav button { padding: 0 10px; }
 }
 @media (max-width: 520px) { header { flex-wrap: wrap; } nav { order: 9; width: 100%; } nav button { flex: 1; } #ritmo { margin-left: auto; } .nome span { max-width: 44vw; } }
+
+#painelOsc { flex: 4; min-height: 0; display: flex; flex-direction: column; background: var(--casca); color: var(--claro); border-bottom: 1px solid #b9c6b8; }
+#painelOsc .tela { flex: 1; min-height: 120px; position: relative; }
+#painelOsc canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#painelOsc .vazio { position: absolute; inset: 0; margin: auto; height: fit-content; padding: 0 24px; text-align: center; color: #cfe0d8; }
+#painelOsc pre { margin: 0; padding: 6px 10px 0; font: 13px/1.4 system-ui; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+#painelOsc .medidas { padding: 6px 10px; display: grid; gap: 3px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
+#painelOsc .medidas b { color: #0d1f1b; border-radius: 4px; padding: 0 5px; }
+#painelOsc .ajustes { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 8px; }
+#painelOsc .ajustes > * { flex: 1 1 auto; font-size: 14px; padding: 0 8px; color: var(--tinta); }
+#painelOsc [aria-pressed=true] { background: var(--cobre-claro); border-color: var(--cobre); }
+.telinha { fill: #0d1f1b; } .sinal { stroke: var(--canal, #ffd23f); }
+#versao { margin: 0; padding: 4px 16px; background: var(--cobre-claro); display: flex; align-items: center; gap: 12px; } #versao a { flex: 1; color: #7a3210; font-weight: 600; padding: 11px 0; }
+#curva canvas { width: 100%; height: min(340px, 48vh); display: block; border-radius: 8px; touch-action: none; }
+#curva output { display: block; min-height: 24px; margin: 8px 0; font-variant-numeric: tabular-nums; }
 
 #editor { flex: 1; min-height: 0; overflow: hidden; }
 .cm-editor { height: 100%; font-size: 15px; }
@@ -75,7 +90,7 @@ input, select { font: inherit; min-height: 44px; padding: 0 10px; border: 1px so
 #previa path { fill: none; stroke: var(--cobre); stroke-width: 2.6; stroke-dasharray: 7 5; }
 #dicaPino { position: absolute; transform: translate(-50%, -190%); background: var(--casca); color: #fff; padding: 6px 12px; border-radius: 8px; font-weight: 600; pointer-events: none; white-space: nowrap; }
 #ferramentas { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; }
-#paleta { position: absolute; left: 10px; top: 62px; right: 10px; max-width: 540px; max-height: calc(100% - 72px); overflow: auto; background: var(--claro); border: 1px solid #b9c6b8; border-radius: 12px; padding: 4px 12px 12px; }
+#paleta { position: absolute; z-index: 1; left: 10px; top: 62px; right: 10px; max-width: 540px; max-height: calc(100% - 72px); overflow: auto; background: var(--claro); border: 1px solid #b9c6b8; border-radius: 12px; padding: 4px 12px 12px; }
 #paleta h3 { font-size: 13px; margin: 10px 0 6px; color: var(--suave); }
 #paleta div { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
 #paleta button { height: 84px; padding: 4px; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }

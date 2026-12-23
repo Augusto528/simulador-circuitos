@@ -1,4 +1,5 @@
 // Desenho do circuito em SVG, feito para o dedo.
+import { CORES_CANAL } from './grafico.ts';
 import { TIPOS, pinoNoMundo, type Leitura, type Peca } from './pecas.ts';
 import { novaPeca, type Fio, type Ponta, type Projeto } from './projeto.ts';
 import type { Simulacao } from './simulacao.ts';
@@ -292,15 +293,18 @@ export class Esquema {
   /** Redesenha só o que muda enquanto roda. */
   atualizar() {
     const s = this.sim;
+    let canais = 0;
     this.p.pecas.forEach((q, i) => {
       const t = TIPOS[q.tipo], g = this.gPecas.children[i];
       const l: Leitura | undefined = s ? { corrente: s.corrente(q.id), led13: s.uno?.led13, tensao: (k) => s.tensao(q.id, k) } : undefined;
       const corpo = g.querySelector<SVGGElement>('.corpo')!, html = t.desenho(q.v, l);
       if (corpo.dataset.d !== html) { corpo.innerHTML = html; corpo.dataset.d = html; }
       const r = g.querySelector('.rotulo')!;
-      const medido = s && (q.tipo === 'voltimetro' ? mostrarValor(s.tensaoMedia(q.id), 'V', 4) : q.tipo === 'amperimetro' ? mostrarValor(s.corrente(q.id), 'A', 4) : '');
+      const medido = s && (UNIDADE[q.tipo] ? mostrarValor(s.leitura(q.id), UNIDADE[q.tipo], 4) + (q.v.modo === 'rms' ? ' RMS' : '') : '');
       const c = t.campos[0];
-      r.textContent = medido || t.rotulo?.(q.v) || (c && !c.opcoes ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
+      const canal = q.tipo === 'canal' ? `C${++canais}` : '';
+      if (canal) r.closest<SVGGElement>('g')!.style.setProperty('--canal', CORES_CANAL[canais - 1]);
+      r.textContent = medido || canal || t.rotulo?.(q.v) || (c && !c.opcoes ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
       r.classList.toggle('leitura', !!medido);
     });
     this.p.fios.forEach((f, i) => {
@@ -308,6 +312,8 @@ export class Esquema {
     });
   }
 }
+
+const UNIDADE: Record<string, string> = { voltimetro: 'V', amperimetro: 'A', wattimetro: 'W' };
 
 /** 0 V cinza-tinta, positivo vai ao vermelho, negativo ao azul; satura em 5 V. */
 function corTensao(v: number) {

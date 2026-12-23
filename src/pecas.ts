@@ -5,7 +5,9 @@ export interface Peca { id: string; tipo: string; x: number; y: number; rot: num
 export interface Pino { n: string; x: number; y: number }
 export interface Campo {
   id: string; rotulo: string; padrao: number | string; unid?: string;
-  min?: number; opcoes?: [string, string][]; barra?: boolean;
+  min?: number; opcoes?: [string, string][]; barra?: boolean; max?: number;
+  /** Só aparece quando faz sentido. */
+  se?: (v: Peca['v']) => boolean;
 }
 /** Leituras que o desenho usa durante a simulação. */
 export interface Leitura { tensao: (pino: string) => number; corrente: number; led13?: boolean }
@@ -19,6 +21,9 @@ export interface Tipo {
   rotulo?: (v: Peca['v'], l?: Leitura) => string;
 }
 
+const MODO: Campo[] = [{ id: 'modo', rotulo: 'Mostrar', padrao: 'media', opcoes: [['media', 'Média (DC)'], ['rms', 'RMS (AC)']] }];
+export const MAX_CANAIS = 4;
+
 const num = (v: number | string) => Number(v);
 const dois: Pino[] = [{ n: 'a', x: -40, y: 0 }, { n: 'b', x: 40, y: 0 }];
 const caixa2: Tipo['caixa'] = [-32, -18, 64, 36];
@@ -30,6 +35,9 @@ const CORES: Record<string, { rgb: string; vf: number; nome: string }> = {
   verde: { rgb: '#2fa84f', vf: 2.1, nome: 'Verde' },
   azul: { rgb: '#2f7de0', vf: 3.1, nome: 'Azul' },
   branco: { rgb: '#cfd8e6', vf: 3.1, nome: 'Branco' },
+};
+const FORMAS: Record<string, string> = {
+  seno: 'M-10 0q5-14 10 0t10 0', quadrada: 'M-10 0V-7H0V7H10V0', triangular: 'M-10 0L-5-8L5 8L10 0', serra: 'M-10 7L0-7V7L10-7V7',
 };
 const NVT_LED = 2 * 0.02585;
 const R_LED = 5;
@@ -123,15 +131,26 @@ export const TIPOS: Record<string, Tipo> = {
   gerador: {
     nome: 'Gerador de sinal', grupo: 'Fontes', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48],
     campos: [
-      { id: 'onda', rotulo: 'Onda', padrao: 'seno', opcoes: [['seno', 'Senoidal'], ['quadrada', 'Quadrada']] },
+      { id: 'onda', rotulo: 'Onda', padrao: 'seno', opcoes: [['seno', 'Senoidal'], ['quadrada', 'Quadrada'], ['triangular', 'Triangular'], ['serra', 'Dente de serra']] },
       { id: 'amp', rotulo: 'Amplitude', padrao: 5, unid: 'V' },
       { id: 'f', rotulo: 'Frequência', padrao: 60, unid: 'Hz', min: 1e-3 },
       { id: 'dc', rotulo: 'Deslocamento', padrao: 0, unid: 'V' },
+      { id: 'fase', rotulo: 'Fase', padrao: 0, unid: '°' },
+      { id: 'ciclo', rotulo: 'Ciclo alto', padrao: 50, unid: '%', min: 0, max: 100, se: (v) => v.onda === 'quadrada' },
     ],
-    desenho: (v) => pernas(18) + `<circle r="18"/><path d="${v.onda === 'quadrada' ? 'M-10 0V-7H0V7H10V0' : 'M-10 0q5-14 10 0t10 0'}"/><path d="M-32-12h8M-28-16v8"/>`,
+    desenho: (v) => pernas(18) + `<circle r="18"/><path d="${FORMAS[v.onda] ?? FORMAS.seno}"/><path d="M-32-12h8M-28-16v8"/>`,
     elementos: (v, no) => {
-      const a = num(v.amp), w = 2 * Math.PI * num(v.f), dc = num(v.dc), q = v.onda === 'quadrada';
-      return [{ t: 'V', a: no('+'), b: no('−'), quadrada: q, v: q ? (t) => dc + ((t * num(v.f)) % 1 < 0.5 ? a : -a) : (t) => dc + a * Math.sin(w * t) }];
+      const a = num(v.amp), f = num(v.f), dc = num(v.dc), alto = num(v.ciclo) / 100;
+      const x = (t: number) => t * f + num(v.fase) / 360; // em períodos
+      const frac = (n: number) => n - Math.floor(n);
+      const onda: Record<string, { v: (t: number) => number; trecho?: (t: number) => number }> = {
+        seno: { v: (t) => Math.sin(2 * Math.PI * x(t)) },
+        quadrada: { v: (t) => (frac(x(t)) < alto ? 1 : -1), trecho: (t) => (frac(x(t)) < alto ? 1 : 0) },
+        triangular: { v: (t) => 1 - 4 * Math.abs(frac(x(t) + 0.25) - 0.5) },
+        serra: { v: (t) => 2 * frac(x(t) + 0.5) - 1, trecho: (t) => Math.floor(x(t) + 0.5) },
+      };
+      const o = onda[v.onda] ?? onda.seno;
+      return [{ t: 'V', a: no('+'), b: no('−'), v: (t) => dc + a * o.v(t), trecho: o.trecho }];
     },
   },
   terra: {
@@ -143,14 +162,28 @@ export const TIPOS: Record<string, Tipo> = {
     desenho: () => '<circle class="cheio" r="4"/>', elementos: () => [],
   },
   voltimetro: {
-    nome: 'Voltímetro', grupo: 'Medição', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48], campos: [],
+    nome: 'Voltímetro', grupo: 'Medição', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48], campos: MODO,
     desenho: () => pernas(18) + '<circle r="18"/><text class="letra" y="6">V</text><path d="M-32-12h8M-28-16v8"/>',
     elementos: (_, no) => [{ t: 'R', a: no('+'), b: no('−'), r: 1e7 }],
   },
   amperimetro: {
-    nome: 'Amperímetro', grupo: 'Medição', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48], campos: [],
+    nome: 'Amperímetro', grupo: 'Medição', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48], campos: MODO,
     desenho: () => pernas(18) + '<circle r="18"/><text class="letra" y="6">A</text><path d="M-32-12h8M-28-16v8"/>',
     elementos: (_, no) => [{ t: 'V', a: no('+'), b: no('−'), v: () => 0 }],
+  },
+  wattimetro: {
+    nome: 'Wattímetro', grupo: 'Medição', caixa: [-24, -24, 48, 48], campos: [],
+    // Corrente entra por I+ e sai por I−; a tensão é lida entre V+ e V−.
+    pinos: [{ n: 'I+', x: -40, y: 0 }, { n: 'I−', x: 40, y: 0 }, { n: 'V+', x: 0, y: -40 }, { n: 'V−', x: 0, y: 40 }],
+    desenho: () => pernas(18) + '<circle r="18"/><path d="M0-40V-18M0 18V40M-32-12h8M-28-16v8M8-32h8M12-36v8"/><text class="letra" y="6">W</text>',
+    elementos: (_, no) => [{ t: 'V', a: no('I+'), b: no('I−'), v: () => 0 }, { t: 'R', a: no('V+'), b: no('V−'), r: 1e7 }],
+  },
+  canal: {
+    nome: 'Canal do osciloscópio', grupo: 'Medição', caixa: [-20, -18, 40, 36], campos: [],
+    // Não carrega o circuito. Com o − solto, mede em relação ao terra.
+    pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }],
+    desenho: () => pernas(16) + '<rect class="telinha" x="-16" y="-14" width="32" height="28" rx="4"/><path class="sinal" d="M-10 0q5-14 10 0t10 0"/><path d="M-32-12h8M-28-16v8"/>',
+    elementos: () => [],
   },
 };
 
