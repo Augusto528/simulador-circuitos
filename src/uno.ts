@@ -1,4 +1,4 @@
-// Arduino Uno: CPU do avr8js e a ligação elétrica dos pinos.
+// Arduino Uno e Nano (o mesmo ATmega328P): CPU do avr8js e a ligação elétrica dos pinos.
 import { CPU, AVRTimer, AVRIOPort, AVRADC, AVRUSART, avrInstruction, timer0Config, timer1Config, timer2Config,
   portBConfig, portCConfig, portDConfig, adcConfig, usart0Config, PinState } from 'avr8js';
 
@@ -13,6 +13,9 @@ export function lerHex(hex: string): Uint16Array {
   }
   return new Uint16Array(flash.buffer);
 }
+
+/** A6 e A7 do Nano só leem tensão: não têm porta digital. */
+const soAdc = (pino: string) => pino === 'A6' || pino === 'A7';
 
 export class Uno {
   cpu: CPU;
@@ -56,6 +59,7 @@ export class Uno {
 
   /** Equivalente do pino: tensão e resistência. ~25 Ω na saída e ~35 kΩ no pull-up (datasheet do ATmega328P). */
   saida(pino: string): { v: number; r: number } {
+    if (soAdc(pino)) return { v: 0, r: 1e9 };
     const [p, i] = this.porta(pino);
     const s = p.pinState(i);
     if (s === PinState.High) return { v: 5, r: 25 };
@@ -65,10 +69,11 @@ export class Uno {
 
   /** Níveis lógicos: baixo até 0,3·VCC, alto a partir de 0,6·VCC; no meio, mantém o anterior. */
   ler(pino: string, v: number) {
+    if (pino[0] === 'A') this.adc.channelValues[Number(pino[1])] = Math.min(5, Math.max(0, v));
+    if (soAdc(pino)) return;
     const [p, i] = this.porta(pino);
     if (v >= 3) p.setPin(i, true);
     else if (v <= 1.5) p.setPin(i, false);
-    if (p === this.c) this.adc.channelValues[i] = Math.min(5, Math.max(0, v));
   }
 
   receber(bytes: Uint8Array) {

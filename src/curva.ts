@@ -2,7 +2,7 @@
 import { Circuito } from './mna.ts';
 import { TIPOS, type Peca } from './pecas.ts';
 
-export const TEM_CURVA = new Set(['resistor', 'led', 'diodo']);
+export const TEM_CURVA = new Set(['resistor', 'led', 'diodo', 'zener']);
 const I_MAX = 0.05; // 50 mA: depois disso um diodo real pequeno já estaria no limite
 const PASSOS = 400;
 

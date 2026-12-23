@@ -1,0 +1,246 @@
+// Painel de análise: tensões e fasores, Bode, Thévenin e equações. As contas ficam em analise.ts.
+import { Analise, modulo, mostrarCx, mostrarRet, sobre, vezes, cx, type Cx, type Sistema } from './analise.ts';
+import { bode, faixaAutomatica, type Bode } from './bode.ts';
+import { CORES, linha, preparar } from './grafico.ts';
+import { nomeCurto, TIPOS, type Peca } from './pecas.ts';
+import type { Projeto } from './projeto.ts';
+import { lerValor, mostrarValor } from './valor.ts';
+
+type Modo = 'fasores' | 'bode' | 'thevenin' | 'equacoes';
+type Marca = { x: number; y: number; texto: string };
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, texto = '', classe = '', ...filhos: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (texto) e.textContent = texto;
+  if (classe) e.className = classe;
+  e.append(...filhos);
+  return e;
+}
+const freq = (f: number) => (f ? mostrarValor(f, 'Hz', 6) : 'Contínua (CC)');
+
+export class TelaAnalise {
+  aberta = false;
+  private modo: Modo = 'fasores';
+  private f = -1;
+  private rms = false;
+  private escolhas: Record<string, string> = {};
+  private faixa: [string, string] = ['', ''];
+  private fora = new Set<string>(); // fasores escondidos
+  private p!: Projeto;
+  private corpo: HTMLElement; private botoes: HTMLButtonElement[]; private marcar: (m: Marca[]) => void;
+
+  constructor(raiz: HTMLElement, marcar: (m: Marca[]) => void) {
+    this.marcar = marcar;
+    this.corpo = raiz.querySelector('.conteudo')!;
+    this.botoes = [...raiz.querySelectorAll<HTMLButtonElement>('.modos button')];
+    for (const b of this.botoes) b.onclick = () => { this.modo = b.dataset.modo as Modo; this.mostrar(this.p); };
+  }
+
+  mostrar(p: Projeto) {
+    this.p = p;
+    if (!this.aberta) { this.marcar([]); return; }
+    for (const b of this.botoes) b.setAttribute('aria-pressed', String(b.dataset.modo === this.modo));
+    this.corpo.replaceChildren();
+    let marcas: Marca[] = [];
+    try {
+      const a = new Analise(p);
+      if (!a.ramos.some((e) => e.t === 'V' || e.t === 'I')) throw new Error('Desenhe um circuito com pelo menos uma fonte.');
+      const fs = a.frequencias();
+      if (!fs.includes(this.f)) this.f = fs.at(-1)!;
+      marcas = a.marcas(this.f);
+      const topo = h('div', '', 'linha');
+      this.corpo.append(topo);
+      if (this.modo !== 'bode') topo.append(this.lista('Frequência', fs.map((f) => [String(f), freq(f)]), String(this.f), (v) => { this.f = Number(v); }));
+      this[this.modo](a, topo);
+      const notas = [
+        fs.length > 1 && this.modo !== 'bode' ? 'Cada frequência é resolvida sozinha (superposição).' : '',
+        a.temDiodo && (this.modo === 'bode' || this.f) ? 'LED e diodo entram como a resistência dinâmica no ponto de operação: vale para sinais pequenos.' : '',
+        this.modo !== 'bode' && this.f && p.pecas.some((q) => q.tipo === 'gerador' && q.v.onda !== 'seno') ? 'De onda não senoidal entra só a fundamental.' : '',
+        p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'Do Arduino entram só 5V e 3V3; os pinos digitais contam como desligados.' : '',
+        this.modo !== 'bode' ? 'Voltímetros, wattímetros e canais não carregam o circuito nesta conta.' : '',
+      ].filter(Boolean);
+      this.corpo.append(h('p', notas.join(' '), 'nota'));
+    } catch (e) { this.corpo.append(h('p', e instanceof Error ? e.message : String(e))); }
+    this.marcar(marcas);
+  }
+
+  private lista(rotulo: string, itens: [string, string][], atual: string, mudar: (v: string) => void) {
+    const s = h('select');
+    s.append(...itens.map(([v, t]) => new Option(t, v, false, v === atual)));
+    s.onchange = () => { mudar(s.value); this.mostrar(this.p); };
+    return h('label', '', '', rotulo, s);
+  }
+  private escolha(chave: string, rotulo: string, pecas: Peca[]) {
+    const q = pecas.find((k) => k.id === this.escolhas[chave]) ?? pecas[0];
+    return { q, campo: this.lista(rotulo, pecas.map((k) => [k.id, `${nomeCurto(k)} (${TIPOS[k.tipo].nome})`]), q?.id ?? '', (v) => { this.escolhas[chave] = v; }) };
+  }
+
+  // ---- tensões, correntes e fasores
+  private fasores(a: Analise, topo: HTMLElement) {
+    const f = this.f, linhas = a.linhas(f), k = f && this.rms ? Math.SQRT1_2 : 1;
+    if (f) topo.append(this.lista('Valores', [['pico', 'De pico'], ['rms', 'RMS']], this.rms ? 'rms' : 'pico', (v) => { this.rms = v === 'rms'; }));
+    const cor = (i: number) => CORES[i % CORES.length], esc = (v: Cx) => cx(v.re * k, v.im * k);
+    if (f) {
+      const cv = h('canvas');
+      cv.setAttribute('aria-label', 'Diagrama fasorial');
+      this.corpo.append(cv, h('p', 'Traço cheio: tensão. Tracejado: corrente. Cada um na sua escala. Ângulo zero = seno sem fase.', 'nota'));
+      diagrama(cv, linhas.flatMap((l, i) => (this.fora.has(l.nome) ? [] : [{ nome: l.nome, cor: cor(i), v: l.v, i: l.i }])));
+    }
+    const t = h('table');
+    t.append(h('tr', '', '', ...['Peça', 'Tensão', 'Corrente', ...(f ? ['P', 'Q'] : ['Potência'])].map((x) => h('th', x))));
+    linhas.forEach((l, i) => {
+      // Potência complexa S = V·I*/2 com valores de pico; positiva = consome.
+      const s = l.i && vezes(l.v, cx(l.i.re, -l.i.im)), meio = f ? 0.5 : 1, zero = s ? modulo(s) * 1e-9 : 0;
+      const pot = (x: number, u: string) => mostrarValor(Math.abs(x) <= zero ? 0 : x * meio, u, 4);
+      const nome = f ? h('button', '', '', h('i'), l.nome) : h('b', l.nome);
+      if (nome instanceof HTMLButtonElement) {
+        const fora = this.fora.has(l.nome);
+        nome.setAttribute('aria-pressed', String(!fora));
+        if (!fora) nome.style.setProperty('--cor', cor(i));
+        nome.onclick = () => { if (!this.fora.delete(l.nome)) this.fora.add(l.nome); this.mostrar(this.p); };
+      }
+      t.append(h('tr', '', '', h('td', '', '', nome), ...[mostrarCx(esc(l.v), 'V', f), l.i ? mostrarCx(esc(l.i), 'A', f) : '', ...(s ? [pot(s.re, 'W'), ...(f ? [pot(s.im, 'var')] : [])] : [''])].map((x) => h('td', x))));
+    });
+    this.corpo.append(h('div', '', 'rola', t), h('p', 'Corrente positiva entra pelo primeiro pino da peça (+ nas fontes). Potência negativa: a peça fornece.', 'nota'));
+  }
+
+  // ---- Bode
+  private bode(a: Analise, topo: HTMLElement) {
+    const ent = this.escolha('entrada', 'Entrada', this.p.pecas.filter((q) => ['gerador', 'fonte'].includes(q.tipo)).sort((x, y) => Number(y.tipo === 'gerador') - Number(x.tipo === 'gerador')));
+    const sai = this.escolha('saida', 'Saída', this.p.pecas.filter((q) => ['canal', 'voltimetro'].includes(q.tipo)));
+    if (!ent.q) throw new Error('O Bode precisa de um gerador de sinal ou de uma fonte como entrada.');
+    if (!sai.q) throw new Error('Coloque um Canal do osciloscópio ou um Voltímetro no ponto de saída: o Bode mostra essa tensão dividida pela da entrada.');
+    const H = a.ganho(a.ramos.findIndex((e) => e.peca === ent.q.id), ...a.porta(sai.q));
+    const auto = faixaAutomatica(H), lidos = this.faixa.map((t) => (t ? lerValor(t) : null));
+    let [de, ate] = [lidos[0] ?? auto[0], lidos[1] ?? auto[1]];
+    if (!(de > 0 && ate > de * 1.01)) [de, ate] = auto;
+    const campo = (i: 0 | 1, rotulo: string, v: number) => {
+      const e = h('input'); e.value = mostrarValor(v, 'Hz', 6); e.onfocus = () => e.select();
+      e.onchange = () => { this.faixa[i] = e.value.trim(); this.mostrar(this.p); };
+      return h('label', '', '', rotulo, e);
+    };
+    topo.append(ent.campo, sai.campo, campo(0, 'De', de), campo(1, 'Até', ate));
+    const b = bode(H, de, ate), cv = h('canvas'), leitura = h('p', 'Deslize o dedo no gráfico para ler um ponto.');
+    cv.style.height = '380px'; cv.setAttribute('aria-label', 'Diagrama de Bode');
+    this.corpo.append(cv, leitura);
+    desenharBode(cv, b, leitura);
+    const L = this.corpo;
+    if (b.pico.db < -250) { L.append(h('p', 'A saída não depende desta entrada.')); return; }
+    L.append(h('p', `Ganho máximo: ${num(b.pico.db)} dB (${vezesDe(b.pico.db)} vezes) em ${mostrarValor(b.pico.f, 'Hz', 4)}.`));
+    L.append(h('p', b.cortes.length ? `Corte de −3 dB em ${b.cortes.map((c) => mostrarValor(c, 'Hz', 4)).join(' e ')}.` : 'Nenhum corte de −3 dB nesta faixa.'));
+    if (b.cortes.length === 2 && b.pico.f > b.cortes[0] && b.pico.f < b.cortes[1]) L.append(h('p', `Banda de ${mostrarValor(b.cortes[1] - b.cortes[0], 'Hz', 4)}, Q = ${mostrarValor(b.pico.f / (b.cortes[1] - b.cortes[0]), '', 4)}.`));
+  }
+
+  // ---- Thévenin e Norton
+  private thevenin(_: Analise, topo: HTMLElement) {
+    const ordem = (q: Peca) => (q.tipo === 'canal' ? 0 : q.tipo === 'resistor' ? 1 : 2); // o que costuma ser a carga vem antes
+    const c = this.escolha('carga', 'Visto por', this.p.pecas.filter((q) => TIPOS[q.tipo].pinos.length === 2).sort((x, y) => ordem(x) - ordem(y)));
+    if (!c.q) throw new Error('Escolha a carga: qualquer peça de dois pinos, ou um Canal do osciloscópio nos dois pontos.');
+    topo.append(c.campo);
+    const a = new Analise(this.p, c.q.id), f = this.f, t = a.thevenin(...a.porta(c.q), f), L = this.corpo;
+    L.append(h('p', c.q.tipo === 'canal' ? 'Entre os dois pinos do canal, o circuito equivale a:' : `Retirando ${nomeCurto(c.q)}, o que sobra equivale, entre os dois pinos, a:`));
+    if (!t.z) { L.append(h('p', `Não há caminho entre os dois pontos: impedância infinita. Tensão em aberto: ${mostrarCx(t.v, 'V', f)}.`)); return; }
+    const z = f ? 'Z' : 'R', nulo = modulo(t.z) < 1e-6;
+    L.append(h('h3', 'Thévenin'), h('p', `Vth = ${mostrarCx(t.v, 'V', f)}`, 'grande'), h('p', `${z}th = ${nulo ? '0 Ω' : mostrarRet(t.z, 'Ω')}`, 'grande'));
+    if (f && !nulo) L.append(h('p', `Em módulo e ângulo: ${mostrarCx(t.z, 'Ω', f)}`));
+    L.append(h('h3', 'Norton'));
+    if (nulo) { L.append(h('p', 'Não existe: com impedância zero, a porta é uma fonte de tensão ideal.')); return; }
+    L.append(h('p', `In = ${mostrarCx(sobre(t.v, t.z), 'A', f)}`, 'grande'), h('p', `${z}n = ${mostrarRet(t.z, 'Ω')}`, 'grande'), h('h3', 'Máxima transferência de potência'));
+    const casada = cx(t.z.re, -t.z.im), pmax = modulo(t.v) ** 2 / ((f ? 8 : 4) * t.z.re);
+    L.append(h('p', t.z.re < 1e-9 * modulo(t.z) ? 'Sem parte resistiva, não há limite.' : `Carga de ${mostrarRet(casada, 'Ω')}, que recebe ${mostrarValor(pmax, 'W', 4)}.`));
+    if (a.temDiodo) L.append(h('p', 'Há diodo no circuito: o equivalente vale perto da tensão em aberto, não para qualquer carga.', 'nota'));
+  }
+
+  // ---- equações
+  private equacoes(a: Analise) {
+    const f = this.f, L = this.corpo;
+    const bloco = (titulo: string, montar: () => Sistema) => {
+      L.append(h('h3', titulo));
+      try {
+        const s = montar();
+        for (const q of s.equacoes) L.append(h('div', '', 'eq', h('small', q.titulo), q.texto, ...(q.numeros ? [h('span', q.numeros)] : [])));
+        L.append(h('p', '', '', h('b', 'Solução: '), s.incognitas.map((n, i) => `${n} = ${mostrarCx(s.valores[i], s.unidades[i], f)}`).join(';  ') || 'não há malha fechada.'));
+      } catch (e) { L.append(h('p', e instanceof Error ? e.message : String(e))); }
+    };
+    L.append(h('p', `Os números azuis no desenho são os nós; o 0 é o terra.${f ? ' Fasores em valores de pico.' : ''}`));
+    bloco('Lei dos nós', () => a.nodais(f));
+    L.append(h('p', 'I(E1) é a corrente que entra pelo + da fonte: sai negativa quando ela fornece.', 'nota'));
+    bloco('Lei das malhas', () => a.malhas(f));
+    L.append(h('p', 'Correntes de malha no sentido horário.', 'nota'));
+    if (a.temDiodo && !f) L.append(h('p', 'Com diodo o sistema não é linear: a solução foi achada por tentativas (Newton).', 'nota'));
+    L.append(h('h3', 'Onde'), ...a.legenda(f).map((t) => h('div', t)));
+  }
+}
+
+const num = (x: number) => (Math.abs(x) < 5e-4 ? '0' : String(Number(x.toFixed(2)))).replace('.', ',').replace('-', '−');
+
+const vezesDe = (db: number) => String(Number((10 ** (db / 20)).toPrecision(3))).replace('.', ',');
+
+/** Desenha agora e de novo quando o tamanho mudar (girar o aparelho, abrir a aba). */
+function aoVer(cv: HTMLCanvasElement, f: () => void) { new ResizeObserver(f).observe(cv); }
+
+function diagrama(cv: HTMLCanvasElement, fs: { nome: string; cor: string; v: Cx; i?: Cx }[]) {
+  aoVer(cv, () => {
+    const p = preparar(cv);
+    if (!p) return;
+    const { g, w, h: alt } = p, R = Math.min(w, alt) / 2 - 26, X = w / 2, Y = alt / 2;
+    g.strokeStyle = '#1f3850';
+    for (const r of [0.5, 1]) { g.beginPath(); g.arc(X, Y, R * r, 0, 7); g.stroke(); }
+    linha(g, X - R - 12, Y, X + R + 12, Y, '#4a6a88'); linha(g, X, Y - R - 12, X, Y + R + 12, '#4a6a88');
+    for (const chave of ['v', 'i'] as const) {
+      const maior = Math.max(...fs.map((l) => modulo(l[chave] ?? cx(0))));
+      if (!(maior > 1e-12)) continue;
+      for (const l of fs) {
+        const z = l[chave];
+        if (!z || modulo(z) < maior * 1e-3) continue;
+        const k = (chave === 'v' ? R : R * 0.72) / maior, x = X + z.re * k, y = Y - z.im * k, ang = Math.atan2(y - Y, x - X);
+        g.setLineDash(chave === 'i' ? [6, 5] : []); g.lineWidth = 2.5;
+        linha(g, X, Y, x, y, l.cor);
+        g.setLineDash([]); g.fillStyle = l.cor;
+        g.beginPath(); g.moveTo(x, y); for (const d of [2.7, -2.7]) g.lineTo(x + 11 * Math.cos(ang + d), y + 11 * Math.sin(ang + d)); g.fill();
+        g.textAlign = Math.cos(ang) < -0.3 ? 'right' : 'left';
+        g.fillText(`${chave === 'v' ? 'V' : 'I'} ${l.nome}`, x + 7 * Math.cos(ang), y + 14 * Math.sin(ang) + 4);
+      }
+    }
+    g.textAlign = 'left';
+  });
+}
+
+function desenharBode(cv: HTMLCanvasElement, b: Bode, leitura: HTMLElement) {
+  const lim = (v: number[], passos: number[], folga: number) => {
+    const lo = Math.min(...v), hi = Math.max(...v), p = passos.find((k) => (hi - lo + folga) / k <= 6) ?? passos.at(-1)!;
+    return { lo: Math.floor((lo - folga / 2) / p) * p, hi: Math.ceil((hi + folga / 2) / p) * p, p };
+  };
+  const topo = b.pico.db, M = lim(b.pontos.map((q) => Math.max(q.db, topo - 160)), [1, 2, 5, 10, 20, 40], 2), F = lim(b.pontos.map((q) => q.fase), [5, 15, 30, 45, 90, 180, 360], 4);
+  const E = 46, desenhar = (dedo?: number) => {
+    const p = preparar(cv);
+    if (!p) return;
+    const { g, w, h: alt } = p, L = w - E - 8, meio = alt * 0.52, base = alt - 20, k = Math.log(b.ate / b.de);
+    const X = (f: number) => E + (Math.log(f / b.de) / k) * L;
+    for (let d = Math.floor(Math.log10(b.de)); d <= Math.ceil(Math.log10(b.ate)); d++) for (let m = 1; m < 10; m++) {
+      const f = m * 10 ** d, x = X(f);
+      if (f < b.de * 0.999 || f > b.ate * 1.001) continue;
+      linha(g, x, 6, x, base, m === 1 ? '#4a6a88' : '#182c40');
+      if (m === 1 && L / (k / Math.LN10) > 26) { g.fillStyle = '#dceaf7'; g.textAlign = x > w - 24 ? 'right' : 'center'; g.fillText(mostrarValor(f, '').replace(' ', ''), x > w - 24 ? w - 4 : x, alt - 6); }
+    }
+    const faixa = (e: typeof M, y0: number, y1: number, unid: string, val: (q: Bode['pontos'][0]) => number, cor: string) => {
+      const Y = (v: number) => y1 - ((v - e.lo) / (e.hi - e.lo)) * (y1 - y0);
+      g.textAlign = 'right';
+      for (let v = e.lo; v <= e.hi + 1e-9; v += e.p) { g.lineWidth = 1; linha(g, E, Y(v), w - 8, Y(v), v === 0 ? '#86a5c2' : '#1f3850'); g.fillStyle = '#c3d8ee'; g.fillText(`${String(v).replace('-', '−')}${unid}`, E - 4, Math.max(12, Y(v) + 4)); }
+      g.strokeStyle = cor; g.lineWidth = 2.5; g.lineJoin = 'round';
+      g.save(); g.beginPath(); g.rect(E, y0 - 3, L, y1 - y0 + 6); g.clip();
+      g.beginPath(); for (const q of b.pontos) g.lineTo(X(q.f), Y(val(q))); g.stroke(); g.restore();
+      return Y;
+    };
+    const YM = faixa(M, 8, meio - 8, '', (q) => q.db, CORES[0]), YF = faixa(F, meio + 8, base, '°', (q) => q.fase, CORES[1]);
+    g.textAlign = 'left'; g.fillStyle = CORES[0]; g.fillText('dB', E + 6, 20); g.fillStyle = CORES[1]; g.fillText('fase', E + 6, meio + 20);
+    g.setLineDash([4, 4]); g.lineWidth = 1; for (const c of b.cortes) linha(g, X(c), 8, X(c), meio - 8, '#ff7aa2'); g.setLineDash([]);
+    if (dedo === undefined) return;
+    const f = b.de * Math.exp(Math.min(1, Math.max(0, (dedo - E) / L)) * k), q = b.pontos.reduce((a, c) => (Math.abs(Math.log(c.f / f)) < Math.abs(Math.log(a.f / f)) ? c : a));
+    linha(g, X(q.f), 6, X(q.f), base, '#ffffff');
+    for (const [y, cor] of [[YM(q.db), CORES[0]], [YF(q.fase), CORES[1]]] as const) { g.fillStyle = cor; g.beginPath(); g.arc(X(q.f), y, 5, 0, 7); g.fill(); }
+    leitura.textContent = `${mostrarValor(q.f, 'Hz', 4)}: ${num(q.db)} dB (${vezesDe(q.db)} vezes), fase ${num(q.fase)}°`;
+  };
+  cv.onpointerdown = cv.onpointermove = (e) => { if (e.buttons) desenhar(e.clientX - cv.getBoundingClientRect().left); };
+  aoVer(cv, () => desenhar());
+}

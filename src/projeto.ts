@@ -62,7 +62,7 @@ export function lerProjeto(texto: string): Projeto {
     const v: Peca['v'] = {};
     for (const c of tipo.campos) {
       const x = q.v?.[c.id] ?? c.padrao;
-      const ok = c.opcoes ? c.opcoes.some(([k]) => k === x) : fin(x) && x >= (c.barra ? 0 : c.min ?? -Infinity) && x <= (c.barra ? 100 : c.max ?? Infinity);
+      const ok = c.opcoes ? c.opcoes.some(([k]) => k === x) : fin(x) && x >= (c.min ?? (c.barra ? 0 : -Infinity)) && x <= (c.max ?? (c.barra ? 100 : Infinity));
       if (!ok) erro(`Valor inválido em ${tipo.nome}: ${c.rotulo}.`);
       v[c.id] = x;
     }
@@ -78,7 +78,7 @@ export function lerProjeto(texto: string): Projeto {
     if (!Array.isArray(f?.dobras) || !f.dobras.every((q: any) => Array.isArray(q) && fin(q[0]) && fin(q[1]))) erro('Há um fio com dados inválidos.');
     return { a: ponta(f.a), b: ponta(f.b), dobras: f.dobras.map((q: any) => [q[0], q[1]]) };
   });
-  if (pecas.filter((p) => p.tipo === 'uno').length > 1) erro('Este app aceita um Arduino Uno por projeto.');
+  if (pecas.filter((p) => TIPOS[p.tipo].placa).length > 1) erro('Este app aceita um Arduino por projeto.');
   if (pecas.filter((p) => p.tipo === 'canal').length > MAX_CANAIS) erro(`O osciloscópio tem ${MAX_CANAIS} canais.`);
   const o = d.osc, osc: Osc | undefined = o && {
     base: fin(o.base) && o.base >= 1e-5 && o.base <= 1 ? o.base : OSC_PADRAO.base,

@@ -1,6 +1,6 @@
 // Desenho do circuito em SVG, feito para o dedo.
 import { CORES_CANAL } from './grafico.ts';
-import { TIPOS, pinoNoMundo, type Leitura, type Peca } from './pecas.ts';
+import { nomeCurto, TIPOS, pinoNoMundo, type Leitura, type Peca } from './pecas.ts';
 import { novaPeca, type Fio, type Ponta, type Projeto } from './projeto.ts';
 import type { Simulacao } from './simulacao.ts';
 import { mostrarValor } from './valor.ts';
@@ -40,6 +40,9 @@ export class Esquema {
     svg.addEventListener('pointermove', (e) => this.move(e));
     svg.addEventListener('pointerup', (e) => this.sobe(e, true));
     svg.addEventListener('pointercancel', (e) => this.sobe(e, false));
+    // Painel que abre ou aparelho que gira muda a largura; o teclado só muda a altura.
+    let largura = 0;
+    new ResizeObserver(() => { const w = svg.clientWidth; if (w && this.p && largura && w !== largura) this.enquadrar(); largura = w || largura; }).observe(svg);
     svg.addEventListener('wheel', (e) => { e.preventDefault(); const q = this.local(e); this.zoom(q.x, q.y, Math.exp(-e.deltaY / 400)); }, { passive: false });
   }
 
@@ -68,7 +71,7 @@ export class Esquema {
     if (!w || !h) return;
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
     const por = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
-    for (const q of this.p.pecas) for (const k of TIPOS[q.tipo].pinos) { const m = pinoNoMundo(q, k); por(m.x - 40, m.y - 40); por(m.x + 40, m.y + 40); }
+    for (const q of this.p.pecas) for (const k of TIPOS[q.tipo].pinos) { const m = pinoNoMundo(q, k); por(m.x - 40, m.y - 40); por(m.x + (q.rot & 1 ? 80 : 40), m.y + 40); }
     for (const f of this.p.fios) for (const [x, y] of f.dobras) por(x - 20, y - 20), por(x + 20, y + 20);
     if (x0 === Infinity) [x0, y0, x1, y1] = [-200, -150, 200, 150];
     const z = Math.min(1.4, (w - 24) / (x1 - x0), (h - 140) / (y1 - y0));
@@ -105,10 +108,7 @@ export class Esquema {
   selecionar(s: Sel) { this.sel = s; this.desenhar(); this.aoSelecionar(); }
 
   // ---- achar o que está sob o dedo
-  private pos(p: Ponta) {
-    const q = this.p.pecas.find((k) => k.id === p.peca)!;
-    return pinoNoMundo(q, TIPOS[q.tipo].pinos.find((k) => k.n === p.pino)!);
-  }
+  private pos(p: Ponta) { return posDe(this.p.pecas, p); }
   private pinoPerto(x: number, y: number): Ponta | null {
     const m = this.paraMundo(x, y);
     let melhor: Ponta | null = null, d = Math.min(ALCANCE / this.vista.z, 45);
@@ -244,29 +244,11 @@ export class Esquema {
   }
 
   // ---- desenho
-  private caminho(f: Pick<Fio, 'dobras'> & { a: { x: number; y: number }; b: { x: number; y: number } }) {
-    const pts = [[f.a.x, f.a.y], ...f.dobras, [f.b.x, f.b.y]];
-    let d = `M${f.a.x} ${f.a.y}`;
-    for (let i = 1; i < pts.length; i++) {
-      const [x0, y0] = pts[i - 1], [x, y] = pts[i];
-      // Trecho inclinado ganha um cotovelo, do lado que não passa por cima de peça.
-      if (x !== x0 && y !== y0) d += this.cruza(x0, y0, x0, y) || this.cruza(x0, y, x, y) ? (this.cruza(x0, y0, x, y0) || this.cruza(x, y0, x, y) ? `V${y}` : `H${x}`) : `V${y}`;
-      d += `L${x} ${y}`;
-    }
-    return d;
-  }
-  /** O trecho reto passa pelo corpo de alguma peça? */
-  private cruza(x0: number, y0: number, x1: number, y1: number) {
-    return this.p.pecas.some((q) => {
-      const [bx, by, bw, bh] = TIPOS[q.tipo].caixa;
-      const p = pinoNoMundo(q, { n: '', x: bx, y: by }), r = pinoNoMundo(q, { n: '', x: bx + bw, y: by + bh });
-      return Math.max(x0, x1) > Math.min(p.x, r.x) && Math.min(x0, x1) < Math.max(p.x, r.x) && Math.max(y0, y1) > Math.min(p.y, r.y) && Math.min(y0, y1) < Math.max(p.y, r.y);
-    });
-  }
+  private caminho(f: Trajeto) { return caminho(this.p.pecas, f); }
   private desenharPrevia(ate?: { x: number; y: number }) {
     if (!this.fio) { this.previa.innerHTML = ''; return; }
     const d = this.fio.dobras, a = this.pos(this.fio.de), fim = ate ?? (d.length ? { x: d[d.length - 1][0], y: d[d.length - 1][1] } : a);
-    this.previa.innerHTML = `<path d="${this.caminho({ a, b: fim, dobras: d })}"/><circle cx="${a.x}" cy="${a.y}" r="7" fill="#c4622d"/><circle cx="${fim.x}" cy="${fim.y}" r="4" fill="#c4622d"/>`;
+    this.previa.innerHTML = `<path d="${this.caminho({ a, b: fim, dobras: d })}"/><circle cx="${a.x}" cy="${a.y}" r="7"/><circle cx="${fim.x}" cy="${fim.y}" r="4"/>`;
   }
 
   desenhar() {
@@ -278,8 +260,8 @@ export class Esquema {
     }).join('');
     this.gPecas.innerHTML = this.p.pecas.map((q, i) => {
       const t = TIPOS[q.tipo], [x, y, w, h] = t.caixa;
-      return `<g class="peca" data-i="${i}" transform="translate(${q.x} ${q.y})"><g transform="rotate(${q.rot * 90})"><rect class="toque" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><g class="corpo"></g>${
-        t.pinos.map((k) => `<circle class="pino" cx="${k.x}" cy="${k.y}" r="${q.tipo === 'no' ? 5 : 4}"/>`).join('')}</g><text class="rotulo" y="${q.rot & 1 ? 58 : Math.max(34, y + h + 16)}"></text></g>`;
+      return `<g class="peca" data-i="${i}" transform="translate(${q.x} ${q.y})"><g class="giro" style="--giro:${q.rot}" transform="rotate(${q.rot * 90})"><rect class="toque" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><g class="corpo"></g>${
+        t.pinos.map((k) => `<circle class="pino" cx="${k.x}" cy="${k.y}" r="${q.tipo === 'no' ? 6 : 5}"/>`).join('')}</g><text class="rotulo${q.rot & 1 ? ` lado" x="${(q.rot === 1 ? -y : y + h) + 6}" y="5"` : `" y="${Math.max(36, y + h + 18)}"`}></text></g>`;
     }).join('');
     this.p.pecas.forEach((q, i) => {
       const g = this.gPecas.children[i];
@@ -290,34 +272,74 @@ export class Esquema {
     this.atualizar();
   }
 
+  /** Números dos nós, enquanto a análise está aberta. */
+  marcar(marcas: { x: number; y: number; texto: string }[]) {
+    document.querySelector('#marcas')!.innerHTML = marcas.map((m) => `<g transform="translate(${m.x} ${m.y - 17})"><circle r="10"/><text y="4.5">${Number(m.texto)}</text></g>`).join('');
+  }
+
   /** Redesenha só o que muda enquanto roda. */
   atualizar() {
     const s = this.sim;
     let canais = 0;
     this.p.pecas.forEach((q, i) => {
       const t = TIPOS[q.tipo], g = this.gPecas.children[i];
-      const l: Leitura | undefined = s ? { corrente: s.corrente(q.id), led13: s.uno?.led13, tensao: (k) => s.tensao(q.id, k) } : undefined;
+      const l: Leitura | undefined = s ? { corrente: s.corrente(q.id), correntes: s.correntes(q.id), led13: s.uno?.led13, tensao: (k) => s.tensao(q.id, k) } : undefined;
       const corpo = g.querySelector<SVGGElement>('.corpo')!, html = t.desenho(q.v, l);
       if (corpo.dataset.d !== html) { corpo.innerHTML = html; corpo.dataset.d = html; }
       const r = g.querySelector('.rotulo')!;
       const medido = s && (UNIDADE[q.tipo] ? mostrarValor(s.leitura(q.id), UNIDADE[q.tipo], 4) + (q.v.modo === 'rms' ? ' RMS' : '') : '');
       const c = t.campos[0];
-      const canal = q.tipo === 'canal' ? `C${++canais}` : '';
+      const canal = q.tipo === 'canal' ? `CH${++canais}` : '';
       if (canal) r.closest<SVGGElement>('g')!.style.setProperty('--canal', CORES_CANAL[canais - 1]);
-      r.textContent = medido || canal || t.rotulo?.(q.v) || (c && !c.opcoes ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
+      const valor = t.rotulo?.(q.v) || (c && !c.opcoes && !medido ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
+      r.textContent = medido || canal || `${nomeCurto(q)} ${valor}`.trim();
       r.classList.toggle('leitura', !!medido);
     });
     this.p.fios.forEach((f, i) => {
-      (this.gFios.children[2 * i] as SVGElement).style.stroke = s ? corTensao(s.tensao(f.a.peca, f.a.pino)) : '';
+      const cor = s ? corTensao(s.tensao(f.a.peca, f.a.pino)) : '', el = this.gFios.children[2 * i] as SVGElement;
+      if (el.dataset.cor !== cor) { el.style.stroke = cor; el.dataset.cor = cor; }
     });
   }
 }
 
 const UNIDADE: Record<string, string> = { voltimetro: 'V', amperimetro: 'A', wattimetro: 'W' };
 
-/** 0 V cinza-tinta, positivo vai ao vermelho, negativo ao azul; satura em 5 V. */
+/** 0 V neutro, positivo vai ao vermelho, negativo ao azul; satura em 5 V. */
 function corTensao(v: number) {
-  const k = Math.min(1, Math.abs(v) / 5), [r, g, b] = v >= 0 ? [214, 48, 32] : [38, 92, 214];
-  const m = (a: number, z: number) => Math.round(a + (z - a) * k);
-  return `rgb(${m(70, r)} ${m(84, g)} ${m(80, b)})`;
+  const pct = Math.round(Math.min(1, Math.abs(v) / 5) * 100);
+  return `color-mix(in srgb, ${v >= 0 ? 'var(--quente)' : 'var(--frio)'} ${pct}%, var(--neutro))`;
+}
+
+type Trajeto = Pick<Fio, 'dobras'> & { a: { x: number; y: number }; b: { x: number; y: number } };
+function caminho(pecas: Peca[], f: Trajeto) {
+  const pts = [[f.a.x, f.a.y], ...f.dobras, [f.b.x, f.b.y]];
+  let d = `M${f.a.x} ${f.a.y}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x, y] = pts[i];
+    // Trecho inclinado ganha um cotovelo, do lado que não passa por cima de peça.
+    if (x !== x0 && y !== y0) d += cruza(pecas, x0, y0, x0, y) || cruza(pecas, x0, y, x, y) ? (cruza(pecas, x0, y0, x, y0) || cruza(pecas, x, y0, x, y) ? `V${y}` : `H${x}`) : `V${y}`;
+    d += `L${x} ${y}`;
+  }
+  return d;
+}
+/** O trecho reto passa pelo corpo de alguma peça? */
+function cruza(pecas: Peca[], x0: number, y0: number, x1: number, y1: number) {
+  return pecas.some((q) => {
+    const [bx, by, bw, bh] = TIPOS[q.tipo].caixa;
+    const p = pinoNoMundo(q, { n: '', x: bx, y: by }), r = pinoNoMundo(q, { n: '', x: bx + bw, y: by + bh });
+    return Math.max(x0, x1) > Math.min(p.x, r.x) && Math.min(x0, x1) < Math.max(p.x, r.x) && Math.max(y0, y1) > Math.min(p.y, r.y) && Math.min(y0, y1) < Math.max(p.y, r.y);
+  });
+}
+
+const posDe = (pecas: Peca[], p: Ponta) => { const q = pecas.find((k) => k.id === p.peca)!; return pinoNoMundo(q, TIPOS[q.tipo].pinos.find((k) => k.n === p.pino)!); };
+
+/** Desenho parado do projeto, para a tela inicial. Usa só valores já validados do arquivo. */
+export function miniatura(p: Projeto): string {
+  const xs: number[] = [], ys: number[] = [];
+  for (const q of p.pecas) for (const k of TIPOS[q.tipo].pinos) { const m = pinoNoMundo(q, k); xs.push(m.x); ys.push(m.y); }
+  for (const f of p.fios) for (const [x, y] of f.dobras) { xs.push(x); ys.push(y); }
+  const x = Math.min(...xs) - 34, y = Math.min(...ys) - 34;
+  return `<svg viewBox="${x} ${y} ${Math.max(...xs) + 34 - x} ${Math.max(...ys) + 34 - y}" aria-hidden="true">${
+    p.fios.map((f) => `<path class="fio" d="${caminho(p.pecas, { a: posDe(p.pecas, f.a), b: posDe(p.pecas, f.b), dobras: f.dobras })}"/>`).join('')}${
+    p.pecas.map((q) => `<g class="peca giro" style="--giro:${q.rot}" transform="translate(${q.x} ${q.y}) rotate(${q.rot * 90})">${TIPOS[q.tipo].desenho(q.v)}</g>`).join('')}</svg>`;
 }

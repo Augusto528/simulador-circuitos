@@ -1,12 +1,19 @@
+import './tema.ts';
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { basicSetup, EditorView } from 'codemirror';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { cpp } from '@codemirror/lang-cpp';
+import { TelaAnalise } from './telaAnalise.ts';
 import { compilar } from './compilador.ts';
 import { Esquema } from './esquema.ts';
 import { abrirCurva, TEM_CURVA } from './telaCurva.ts';
 import * as guardar from './guardar.ts';
+import { ligarInicio, mostrarProjetos, type AcoesInicio } from './inicio.ts';
 import { Osciloscopio } from './osciloscopio.ts';
 import { MAX_CANAIS, TIPOS } from './pecas.ts';
-import { exemploBlink, lerProjeto, novoProjeto, type Projeto } from './projeto.ts';
+import { lerProjeto, novoProjeto, type Projeto } from './projeto.ts';
 import { Simulacao } from './simulacao.ts';
 import { lerValor, mostrarValor } from './valor.ts';
 import { procurarVersao } from './versao.ts';
@@ -20,13 +27,16 @@ let sim: Simulacao | null = null;
 let compilando = false;
 const esquema = new Esquema(document.querySelector<SVGSVGElement>('#tela')!, $('#dicaPino'));
 const osc = new Osciloscopio($('#painelOsc'));
+const analise = new TelaAnalise($('#painelAnalise'), (m) => esquema.marcar(m));
 
 /** O painel lateral mostra o que o projeto usa: osciloscópio se há canal, código se há Uno. */
 function painel() {
   const canais = projeto.pecas.filter((q) => q.tipo === 'canal').length;
   $('main').toggleAttribute('data-canais', canais > 0);
-  $('main').toggleAttribute('data-uno', projeto.pecas.some((q) => q.tipo === 'uno'));
+  $('main').toggleAttribute('data-uno', projeto.pecas.some((q) => TIPOS[q.tipo].placa));
+  $('#convite').hidden = projeto.pecas.length > 0;
   osc.configurar(projeto.osc, canais);
+  analise.mostrar(projeto);
 }
 osc.aoAjustar = (o, gravacao) => {
   projeto.osc = o;
@@ -87,10 +97,15 @@ $('#desfazer').onclick = () => {
 };
 
 // ---- código
+const cores = syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.keyword, tags.processingInstruction], color: 'var(--c-chave)', fontWeight: '700' }, { tag: tags.typeName, color: 'var(--c-tipo)' },
+  { tag: [tags.string, tags.character], color: 'var(--c-texto)' }, { tag: [tags.number, tags.bool], color: 'var(--c-num)' },
+  { tag: tags.comment, color: 'var(--c-nota)' }, { tag: tags.function(tags.variableName), color: 'var(--c-nome)' },
+]));
 let trocando = false;
 const editor = new EditorView({
   parent: $('#editor'),
-  extensions: [basicSetup, cpp(), EditorView.updateListener.of((u) => {
+  extensions: [basicSetup, cpp(), cores, EditorView.updateListener.of((u) => {
     if (u.docChanged && !trocando) { projeto.codigo = u.state.doc.toString(); agendar(); }
   })],
 });
@@ -118,6 +133,14 @@ function aba(a: string) {
 }
 $('#abas').onclick = (e) => { const a = (e.target as HTMLElement).dataset.aba; if (a) aba(a); };
 aba('circuito');
+$('#analisar').onclick = () => {
+  const abre = !analise.aberta;
+  analise.aberta = abre;
+  $('main').toggleAttribute('data-analise', abre);
+  $('#analisar').setAttribute('aria-pressed', String(abre));
+  analise.mostrar(projeto);
+  if (abre && document.documentElement.dataset.modo === 'abas') aba('analise');
+};
 
 // ---- simulação
 let serial = '';
@@ -137,7 +160,7 @@ async function rodar() {
   esquema.cancelarFio();
   const alvo = projeto;
   let hex: string | undefined;
-  if (projeto.pecas.some((q) => q.tipo === 'uno')) {
+  if (projeto.pecas.some((q) => TIPOS[q.tipo].placa)) {
     compilando = true;
     $('#rodar').textContent = 'Compilando…';
     $<HTMLButtonElement>('#rodar').disabled = true;
@@ -215,9 +238,9 @@ for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
   for (const [k, t] of Object.entries(TIPOS)) {
     if (t.grupo !== grupo) continue;
     const b = document.createElement('button');
-    b.innerHTML = `<svg viewBox="${k === 'uno' ? '-185 -115 355 230' : '-44 -42 88 84'}"><g class="peca" fill="none" stroke="#1d2b28" stroke-width="2.2">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
+    b.innerHTML = `<svg viewBox="${t.placa ? '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
     b.onclick = () => {
-      if (k === 'uno' && projeto.pecas.some((q) => q.tipo === 'uno')) return avisar('Este app aceita um Arduino Uno por projeto.');
+      if (t.placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita um Arduino por projeto.');
       if (k === 'canal' && projeto.pecas.filter((q) => q.tipo === 'canal').length >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);
       if (sim) parar();
       $('#paleta').hidden = true;
@@ -268,7 +291,7 @@ function ficha() {
       l.append(s);
     } else {
       const i = document.createElement('input');
-      if (c.barra) { i.type = 'range'; i.min = '0'; i.max = '100'; i.value = String(q.v[c.id]); i.oninput = () => aplicar(Number(i.value)); i.onchange = mudou; }
+      if (c.barra) { i.type = 'range'; i.min = String(c.min ?? 0); i.max = String(c.max ?? 100); i.value = String(q.v[c.id]); i.oninput = () => aplicar(Number(i.value)); i.onchange = mudou; }
       else {
         i.value = mostrarValor(Number(q.v[c.id]), c.unid, 6);
         i.onfocus = () => i.select();
@@ -290,11 +313,10 @@ $('#ficha').onsubmit = (e) => { e.preventDefault(); (document.activeElement as H
 esquema.aoSelecionar = ficha;
 esquema.aoMudar = mudou;
 
-// ---- projetos
+// ---- projetos e tela inicial
 function usar(novoId: string, p: Projeto) {
   if (sim) parar();
   id = novoId; projeto = p;
-  localStorage.setItem('ultimo', id);
   $('#nome').textContent = p.nome;
   $('#salvo').textContent = 'Salvo neste aparelho';
   historico = []; agora = foto(); $<HTMLButtonElement>('#desfazer').disabled = true;
@@ -302,6 +324,11 @@ function usar(novoId: string, p: Projeto) {
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: p.codigo } });
   trocando = false;
   mostrarErros([], ''); avisar(''); serial = ''; $('#saida').textContent = '';
+  if (analise.aberta) $('#analisar').click();
+  $('#paleta').hidden = true;
+  for (const e of ['header', 'main']) $(e).hidden = false;
+  $('#inicio').hidden = true;
+  aba('circuito');
   esquema.abrir(p); ficha(); painel(); esquema.enquadrar();
 }
 async function criar(p: Projeto) {
@@ -310,50 +337,25 @@ async function criar(p: Projeto) {
   await guardar.salvar(novo, p);
   usar(novo, p);
 }
-const dlg = $<HTMLDialogElement>('#projetos');
-async function mostrarLista() {
+async function inicio() {
+  if (sim) parar();
   await gravar();
-  const itens = await guardar.listar();
-  $('#lista').replaceChildren(...itens.map((it) => {
-    const li = document.createElement('li');
-    const abre = botao(it.nome, () => void tentar(async () => { usar(it.id, await guardar.carregar(it.id)); dlg.close(); }));
-    abre.className = it.id === id ? 'abre atual' : 'abre';
-    const apagar = botao('Apagar', () => void tentar(async () => {
-      if (apagar.textContent === 'Apagar') { apagar.textContent = 'Apagar mesmo?'; return; }
-      if (it.id === id) { parar(); pendente = false; clearTimeout(relogio); }
-      await guardar.apagar(it.id);
-      if (it.id === id) {
-        const resto = (await guardar.listar())[0];
-        if (resto) usar(resto.id, await guardar.carregar(resto.id)); else await criar(novoProjeto('Meu projeto'));
-      }
-      await mostrarLista();
-    }));
-    const renomear = botao('Renomear', () => {
-      const i = document.createElement('input');
-      i.value = it.nome; i.maxLength = 80; i.style.flex = '1'; i.setAttribute('aria-label', 'Nome do projeto');
-      abre.replaceWith(i); i.focus(); i.select();
-      i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
-      i.onblur = () => void tentar(async () => {
-        const nome = i.value.trim();
-        if (nome && nome !== it.nome) {
-          const p = it.id === id ? projeto : await guardar.carregar(it.id);
-          p.nome = nome;
-          await guardar.salvar(it.id, p);
-          if (it.id === id) $('#nome').textContent = nome;
-        }
-        await mostrarLista();
-      });
-    });
-    li.append(abre, renomear, botao('Exportar', () => void tentar(async () => guardar.exportar(await guardar.carregar(it.id)))), apagar);
-    return li;
-  }));
+  if (pendente) return; // não conseguiu salvar: fica no projeto, com o aviso
+  await mostrarProjetos(acoes);
+  for (const e of ['header', 'main']) $(e).hidden = true;
+  $('#inicio').hidden = false;
+  $('#inicio').scrollTop = 0;
 }
 async function tentar(f: () => Promise<unknown>) {
-  try { await f(); } catch (e) { dlg.close(); avisar(erroDe(e)); }
+  try { avisar(''); await f(); } catch (e) { avisar(erroDe(e)); }
 }
-$('#abrirProjetos').onclick = () => void tentar(async () => { await mostrarLista(); dlg.showModal(); });
-$('#fecharProjetos').onclick = () => dlg.close();
-$('#novo').onclick = () => void tentar(async () => { await criar(novoProjeto(`Projeto de ${new Date().toLocaleDateString('pt-BR')}`)); dlg.close(); });
+const acoes: AcoesInicio = {
+  criar, tentar, apagar: guardar.apagar,
+  abrir: async (k) => usar(k, await guardar.carregar(k)),
+  renomear: async (k, nome) => { const p = await guardar.carregar(k); p.nome = nome; await guardar.salvar(k, p); },
+};
+ligarInicio(acoes);
+$('#irInicio').onclick = () => void tentar(inicio);
 $('#abrirArquivo').onclick = () => $('#arquivo').click();
 $<HTMLInputElement>('#arquivo').onchange = (e) => void tentar(async () => {
   const i = e.target as HTMLInputElement, a = i.files?.[0];
@@ -361,7 +363,12 @@ $<HTMLInputElement>('#arquivo').onchange = (e) => void tentar(async () => {
   const texto = await a.text();
   i.value = '';
   await criar(lerProjeto(texto));
-  dlg.close();
+});
+if (Capacitor.isNativePlatform()) void App.addListener('backButton', () => {
+  const d = document.querySelector<HTMLDialogElement>('dialog[open]');
+  if (d) d.close();
+  else if ($('#inicio').hidden) void tentar(inicio);
+  else void App.minimizeApp();
 });
 
 // ---- versão nova
@@ -374,11 +381,4 @@ void procurarVersao().then((v) => {
 });
 
 // ---- início
-void (async () => {
-  const itens = await guardar.listar();
-  const quer = localStorage.getItem('ultimo');
-  for (const it of [...itens.filter((k) => k.id === quer), ...itens]) {
-    try { usar(it.id, await guardar.carregar(it.id)); return; } catch { /* tenta o próximo; o ilegível fica na lista */ }
-  }
-  await criar(exemploBlink());
-})().catch((e) => avisar(`Não consegui abrir os projetos: ${erroDe(e)}`));
+void inicio().catch((e) => avisar(`Não consegui abrir os projetos: ${erroDe(e)}`));

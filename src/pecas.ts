@@ -10,7 +10,7 @@ export interface Campo {
   se?: (v: Peca['v']) => boolean;
 }
 /** Leituras que o desenho usa durante a simulação. */
-export interface Leitura { tensao: (pino: string) => number; corrente: number; led13?: boolean }
+export interface Leitura { tensao: (pino: string) => number; corrente: number; correntes: number[]; led13?: boolean }
 export interface Tipo {
   nome: string; grupo: string; pinos: Pino[]; campos: Campo[];
   /** Área de toque: x, y, largura, altura. */
@@ -19,12 +19,17 @@ export interface Tipo {
   /** O primeiro elemento é o que fornece a corrente mostrada. */
   elementos: (v: Peca['v'], no: (pino: string) => number) => Elemento[];
   rotulo?: (v: Peca['v'], l?: Leitura) => string;
+  /** Letra do nome curto (R1, C2) e, se há mais de um elemento, o nome de cada um. */
+  sigla?: string; partes?: string[];
+  /** Tem microcontrolador: roda o código. */
+  placa?: true;
 }
 
 const MODO: Campo[] = [{ id: 'modo', rotulo: 'Mostrar', padrao: 'media', opcoes: [['media', 'Média (DC)'], ['rms', 'RMS (AC)']] }];
 export const MAX_CANAIS = 4;
 
 const num = (v: number | string) => Number(v);
+const maisMenos: Pino[] = [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }];
 const dois: Pino[] = [{ n: 'a', x: -40, y: 0 }, { n: 'b', x: 40, y: 0 }];
 const caixa2: Tipo['caixa'] = [-32, -18, 64, 36];
 const pernas = (x: number) => `<path d="M-40 0H${-x}M${x} 0H40"/>`;
@@ -32,7 +37,7 @@ const pernas = (x: number) => `<path d="M-40 0H${-x}M${x} 0H40"/>`;
 const CORES: Record<string, { rgb: string; vf: number; nome: string }> = {
   vermelho: { rgb: '#e0322b', vf: 1.9, nome: 'Vermelho' },
   amarelo: { rgb: '#e8b10c', vf: 2.0, nome: 'Amarelo' },
-  verde: { rgb: '#2fa84f', vf: 2.1, nome: 'Verde' },
+  verde: { rgb: '#1fae4c', vf: 2.1, nome: 'Verde' },
   azul: { rgb: '#2f7de0', vf: 3.1, nome: 'Azul' },
   branco: { rgb: '#cfd8e6', vf: 3.1, nome: 'Branco' },
 };
@@ -47,37 +52,62 @@ const pinosUno: Pino[] = [
   ...['3V3', '5V', 'GND2', 'GND3', '', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'].map((n, i) => ({ n, x: -60 + 20 * i, y: 100 })).filter((p) => p.n),
 ];
 
+const pinosNano: Pino[] = [
+  ...['13', '3V3', '', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', '5V', '', 'GND', ''].map((n, i) => ({ n, x: -140 + 20 * i, y: -50 })),
+  ...['12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', 'GND2', '', '0', '1'].map((n, i) => ({ n, x: -140 + 20 * i, y: 50 })),
+].filter((p) => p.n);
+
+const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia" x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND')}</text>`).join('');
+
+/** Junção e resistência interna de um LED: 20 mA na tensão direta da cor. */
+const ledEm = (a: number, meio: number, b: number, vf: number): Elemento[] => [
+  { t: 'D', a, b: meio, is: 0.02 / (Math.exp((vf - 0.02 * R_LED) / NVT_LED) - 1), nvt: NVT_LED },
+  { t: 'R', a: meio, b, r: R_LED },
+];
+const brilhoDe = (i = 0) => Math.min(1, Math.sqrt(Math.max(0, i) / 0.02));
+const SEG: Record<string, string> = {
+  a: 'M-11-34H11', b: 'M14-31V-3', c: 'M14 3V31', d: 'M-11 34H11', e: 'M-14 3V31', f: 'M-14-31V-3', g: 'M-11 0H11', ponto: 'M23 34h.1',
+};
+const SEGS = Object.keys(SEG);
+
 export const TIPOS: Record<string, Tipo> = {
   uno: {
-    nome: 'Arduino Uno', grupo: 'Placas', pinos: pinosUno, campos: [], caixa: [-160, -84, 320, 168],
+    nome: 'Arduino Uno', grupo: 'Placas', placa: true, pinos: pinosUno, campos: [], caixa: [-160, -84, 320, 168],
     desenho: (_, l) =>
       `<rect class="placa" x="-160" y="-108" width="320" height="216" rx="12"/>
        <rect class="usb" x="-174" y="-62" width="52" height="46" rx="3"/><rect class="chip" x="-10" y="24" width="140" height="32" rx="3"/>
        <text class="serigrafia grande" x="60" y="-12">UNO</text><text class="serigrafia" x="60" y="6">ATmega328P</text>
-       <circle cx="-90" cy="-52" r="5" fill="${l?.led13 ? '#ffb02e' : '#35524b'}"/><text class="serigrafia" x="-78" y="-48" style="text-anchor:start">L (13)</text>` +
-      pinosUno.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia" x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND')}</text>`).join(''),
+       <circle cx="-90" cy="-52" r="5" stroke="none" fill="${l?.led13 ? '#ffb02e' : '#35524b'}"/><text class="serigrafia" x="-78" y="-48" style="text-anchor:start">L (13)</text>` +
+      furos(pinosUno),
+    elementos: () => [],
+  },
+  nano: {
+    nome: 'Arduino Nano', grupo: 'Placas', placa: true, pinos: pinosNano, campos: [], caixa: [-160, -34, 320, 68],
+    desenho: (_, l) =>
+      `<rect class="placa" x="-160" y="-58" width="320" height="116" rx="8"/><rect class="usb" x="-172" y="-16" width="40" height="32" rx="3"/><rect class="chip" x="-26" y="-18" width="36" height="36" rx="3"/>
+       <text class="serigrafia grande" style="font-size:20px" x="80" y="7">NANO</text><circle cx="-90" cy="0" r="5" stroke="none" fill="${l?.led13 ? '#ffb02e' : '#35524b'}"/><text class="serigrafia" x="-78" y="4" style="text-anchor:start">L (13)</text>` + furos(pinosNano),
     elementos: () => [],
   },
   resistor: {
-    nome: 'Resistor', grupo: 'Básicos', pinos: dois, caixa: caixa2,
+    nome: 'Resistor', grupo: 'Básicos', sigla: 'R', pinos: dois, caixa: caixa2,
     campos: [{ id: 'r', rotulo: 'Resistência', padrao: 1000, unid: 'Ω', min: 1e-3 }],
     desenho: () => pernas(24) + '<path d="M-24 0l4-9 8 18 8-18 8 18 8-18 8 18 4-9"/>',
     elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: num(v.r) }],
   },
   capacitor: {
-    nome: 'Capacitor', grupo: 'Básicos', pinos: dois, caixa: caixa2,
+    nome: 'Capacitor', grupo: 'Básicos', sigla: 'C', pinos: dois, caixa: caixa2,
     campos: [{ id: 'c', rotulo: 'Capacitância', padrao: 1e-6, unid: 'F', min: 1e-13 }],
     desenho: () => pernas(5) + '<path d="M-5-14V14M5-14V14"/>',
     elementos: (v, no) => [{ t: 'C', a: no('a'), b: no('b'), c: num(v.c) }],
   },
   indutor: {
-    nome: 'Indutor', grupo: 'Básicos', pinos: dois, caixa: caixa2,
+    nome: 'Indutor', grupo: 'Básicos', sigla: 'L', pinos: dois, caixa: caixa2,
     campos: [{ id: 'l', rotulo: 'Indutância', padrao: 1e-3, unid: 'H', min: 1e-10 }],
     desenho: () => pernas(24) + '<path d="M-24 0a6 7 0 0 1 12 0a6 7 0 0 1 12 0a6 7 0 0 1 12 0a6 7 0 0 1 12 0"/>',
     elementos: (v, no) => [{ t: 'L', a: no('a'), b: no('b'), l: num(v.l) }],
   },
   pot: {
-    nome: 'Potenciômetro', grupo: 'Básicos', pinos: [...dois, { n: 'cursor', x: 0, y: -40 }], caixa: [-32, -26, 64, 44],
+    nome: 'Potenciômetro', grupo: 'Básicos', sigla: 'P', partes: ['lado a', 'lado b'], pinos: [...dois, { n: 'cursor', x: 0, y: -40 }], caixa: [-32, -26, 64, 44],
     campos: [
       { id: 'r', rotulo: 'Resistência', padrao: 10000, unid: 'Ω', min: 1 },
       { id: 'pos', rotulo: 'Posição', padrao: 50, unid: '%', barra: true },
@@ -91,17 +121,17 @@ export const TIPOS: Record<string, Tipo> = {
     rotulo: (v) => `${v.pos} %`,
   },
   botao: {
-    nome: 'Botão', grupo: 'Básicos', pinos: dois, caixa: [-28, -30, 56, 44], campos: [],
+    nome: 'Botão', grupo: 'Básicos', sigla: 'B', pinos: dois, caixa: [-28, -30, 56, 44], campos: [],
     desenho: (v) => pernas(20) + `<circle cx="-18" cy="0" r="3"/><circle cx="18" cy="0" r="3"/><path d="M-22 ${v.on ? -3 : -12}H22M0 ${v.on ? -3 : -12}V${v.on ? -17 : -26}M-8 ${v.on ? -17 : -26}H8"/>`,
     elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: v.on ? 0.05 : 1e9 }],
   },
   chave: {
-    nome: 'Chave', grupo: 'Básicos', pinos: dois, caixa: [-28, -26, 56, 40], campos: [],
+    nome: 'Chave', grupo: 'Básicos', sigla: 'S', pinos: dois, caixa: [-28, -26, 56, 40], campos: [],
     desenho: (v) => pernas(20) + `<circle cx="-18" cy="0" r="3"/><circle cx="18" cy="0" r="3"/><path d="M-16-2L${v.on ? '16-2' : '12-20'}"/>`,
     elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: v.on ? 0.05 : 1e9 }],
   },
   led: {
-    nome: 'LED', grupo: 'Semicondutores', pinos: dois, caixa: [-28, -28, 56, 46],
+    nome: 'LED', grupo: 'Semicondutores', sigla: 'LED', partes: ['junção', 'série'], pinos: dois, caixa: [-28, -28, 56, 46],
     campos: [{ id: 'cor', rotulo: 'Cor', padrao: 'vermelho', opcoes: Object.entries(CORES).map(([k, c]) => [k, c.nome]) }],
     desenho: (v, l) => {
       const c = CORES[v.cor] ?? CORES.vermelho;
@@ -110,26 +140,88 @@ export const TIPOS: Record<string, Tipo> = {
         `<path d="M-11-11V11L11 0Z" fill="${c.rgb}" fill-opacity="${(0.25 + 0.75 * brilho).toFixed(3)}"/><path d="M11-11V11M2-15l7-9m-4 1l4-1 0 4M10-13l7-9m-4 1l4-1 0 4"/>`;
     },
     elementos: (v, no) => {
-      const vf = (CORES[v.cor] ?? CORES.vermelho).vf;
-      return [
-        { t: 'D', a: no('a'), b: no('#meio'), is: 0.02 / (Math.exp((vf - 0.02 * R_LED) / NVT_LED) - 1), nvt: NVT_LED },
-        { t: 'R', a: no('#meio'), b: no('b'), r: R_LED },
-      ];
+      return ledEm(no('a'), no('#meio'), no('b'), (CORES[v.cor] ?? CORES.vermelho).vf);
     },
   },
   diodo: {
-    nome: 'Diodo', grupo: 'Semicondutores', pinos: dois, caixa: caixa2, campos: [],
+    nome: 'Diodo', grupo: 'Semicondutores', sigla: 'D', pinos: dois, caixa: caixa2, campos: [],
     desenho: () => pernas(11) + '<path d="M-11-11V11L11 0Z"/><path d="M11-11V11"/>',
     elementos: (_, no) => [{ t: 'D', a: no('a'), b: no('b'), is: 1e-14, nvt: 0.02585 }],
   },
+  zener: {
+    nome: 'Diodo zener', grupo: 'Semicondutores', sigla: 'DZ', partes: ['direto', 'ruptura', 'Vz'], pinos: dois, caixa: caixa2,
+    campos: [{ id: 'vz', rotulo: 'Tensão zener', padrao: 5.1, unid: 'V', min: 1 }],
+    desenho: () => pernas(11) + '<path class="cheio" d="M-11-11V11L11 0Z"/><path d="M5-15L11-11V11L17 15"/>',
+    // Vz é a tensão com 5 mA de corrente reversa.
+    elementos: (v, no) => {
+      const nvt = 0.02585, is = 1e-14, vz = num(v.vz) - nvt * Math.log(5e-3 / is);
+      return [{ t: 'D', a: no('a'), b: no('b'), is, nvt }, { t: 'D', a: no('b'), b: no('#meio'), is, nvt }, { t: 'V', a: no('#meio'), b: no('a'), v: () => vz }];
+    },
+  },
+  rgb: {
+    nome: 'LED RGB', grupo: 'Semicondutores', sigla: 'RGB', partes: ['R', 'R série', 'G', 'G série', 'B', 'B série'], caixa: [-26, -46, 52, 92], campos: [],
+    pinos: [{ n: 'R', x: -40, y: -40 }, { n: 'G', x: -40, y: 0 }, { n: 'B', x: -40, y: 40 }, { n: 'K', x: 40, y: 0 }],
+    desenho: (_, l) => {
+      const [r, g, b] = [0, 2, 4].map((k) => brilhoDe(l?.correntes[k])), m = Math.max(r, g, b);
+      const cor = m > 0.01 ? `rgb(${[r, g, b].map((x) => Math.round(40 + 215 * x)).join(' ')})` : '#d5dbe0';
+      return `<circle class="halo" r="34" fill="${cor}" opacity="${(0.45 * m).toFixed(3)}"/><path d="M-40-40H-24L-14-14M-40 0H-20M-40 40H-24L-14 14M20 0H40"/><circle r="20" fill="${cor}"/>` +
+        '<text class="letra peq" x="-33" y="-45">R</text><text class="letra peq" x="-33" y="-5">G</text><text class="letra peq" x="-33" y="35">B</text><text class="letra peq" x="31" y="-6">K</text>';
+    },
+    elementos: (_, no) => [['R', 1.9], ['G', 3], ['B', 3]].flatMap(([k, vf]) => ledEm(no(String(k)), no(`#${k}`), no('K'), Number(vf))),
+  },
+  display7: {
+    nome: 'Display 7 segmentos', grupo: 'Semicondutores', sigla: 'DS', partes: SEGS.flatMap((k) => [k, `${k} série`]), caixa: [-34, -58, 68, 116],
+    campos: [{ id: 'comum', rotulo: 'Comum', padrao: 'K', opcoes: [['K', 'Catodo'], ['A', 'Anodo']] }],
+    pinos: [...SEGS.map((n, i) => ({ n, x: i < 4 ? -60 : 60, y: -60 + 40 * (i % 4) })), { n: 'comum', x: 0, y: 80 }],
+    desenho: (_, l) => `<rect class="visor" x="-34" y="-58" width="68" height="116" rx="6"/><path d="M0 58V80"/>` +
+      SEGS.map((k, i) => {
+        const y = -60 + 40 * (i % 4), s = i < 4 ? -1 : 1, b = brilhoDe(l?.correntes[2 * i]);
+        return `<path d="M${s * 60} ${y}L${s * 34} ${Math.max(-52, Math.min(52, y))}"/><path d="${SEG[k]}" style="stroke:#ff3b30;stroke-width:6;opacity:${(0.16 + 0.84 * b).toFixed(3)}"/><text class="letra peq" x="${s * 50}" y="${y - 6}">${k === 'ponto' ? '.' : k}</text>`;
+      }).join(''),
+    elementos: (v, no) => SEGS.flatMap((k) => (v.comum === 'A' ? ledEm(no('comum'), no(`#${k}`), no(k), 1.9) : ledEm(no(k), no(`#${k}`), no('comum'), 1.9))),
+  },
+  ldr: {
+    nome: 'Sensor de luz (LDR)', grupo: 'Sensores e som', sigla: 'LDR', pinos: dois, caixa: [-32, -34, 64, 54],
+    campos: [{ id: 'luz', rotulo: 'Luz', padrao: 50, unid: '%', barra: true }],
+    desenho: () => pernas(22) + '<rect x="-22" y="-9" width="44" height="18"/><path d="M-20-30l9 13m-6-1l6 1-1-6M-6-30l9 13m-6-1l6 1-1-6"/>',
+    // 0 % = escuro, 1 MΩ; 100 % = claro, 1 kΩ. Entre eles, reta em escala logarítmica.
+    elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: 10 ** (6 - (3 * num(v.luz)) / 100) }],
+    rotulo: (v) => `luz ${v.luz} %`,
+  },
+  ntc: {
+    nome: 'Termistor NTC', grupo: 'Sensores e som', sigla: 'NTC', pinos: dois, caixa: caixa2,
+    campos: [{ id: 'temp', rotulo: 'Temperatura', padrao: 25, unid: '°C', min: -40, max: 125, barra: true }, { id: 'r25', rotulo: 'Resistência a 25 °C', padrao: 10000, unid: 'Ω', min: 1 }],
+    desenho: () => pernas(22) + '<rect x="-22" y="-9" width="44" height="18"/><path d="M-26 16H-16L16-16"/>',
+    // Equação do beta, com B = 3950 K.
+    elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: num(v.r25) * Math.exp(3950 * (1 / (num(v.temp) + 273.15) - 1 / 298.15)) }],
+  },
+  lm35: {
+    nome: 'Sensor LM35', grupo: 'Sensores e som', sigla: 'LM', partes: ['saída', 'consumo'], caixa: [-26, -24, 52, 44],
+    pinos: [{ n: 'VS', x: -40, y: 0 }, { n: 'OUT', x: 0, y: 40 }, { n: 'GND', x: 40, y: 0 }],
+    campos: [{ id: 'temp', rotulo: 'Temperatura', padrao: 25, unid: '°C', min: 0, max: 150, barra: true }],
+    desenho: () => pernas(24) + '<path d="M0 18V40"/><rect class="fundo" x="-24" y="-20" width="48" height="38" rx="5"/><text class="letra peq" y="4">LM35</text><text class="letra peq" x="-33" y="-6">+</text><text class="letra peq" x="33" y="-6">−</text>',
+    // shortcut: 10 mV/°C ideal mesmo sem alimentação; modelar a alimentação quando houver fonte controlada (0.4).
+    elementos: (v, no) => [{ t: 'V', a: no('OUT'), b: no('GND'), v: () => 0.01 * num(v.temp) }, { t: 'R', a: no('VS'), b: no('GND'), r: 83e3 }],
+  },
+  buzzer: {
+    nome: 'Buzzer', grupo: 'Sensores e som', sigla: 'BZ', pinos: maisMenos, caixa: [-24, -24, 48, 48], campos: [],
+    desenho: (_, l) => pernas(18) + `<circle class="fundo" r="18"/><circle class="cheio" r="4"/><path d="M-32-12h8M-28-16v8"/>${Math.abs(l?.corrente ?? 0) > 1e-3 ? '<path class="som" d="M17-17q7-9 0-18M23-13q14-13 0-28"/>' : ''}`,
+    elementos: (_, no) => [{ t: 'R', a: no('+'), b: no('−'), r: 250 }],
+  },
   fonte: {
-    nome: 'Fonte DC', grupo: 'Fontes', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: caixa2,
+    nome: 'Fonte DC', grupo: 'Fontes', sigla: 'E', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: caixa2,
     campos: [{ id: 'v', rotulo: 'Tensão', padrao: 5, unid: 'V' }],
     desenho: () => pernas(5) + '<path d="M-5-16V16M5-8V8M-20-14h8M-16-18v8"/>',
     elementos: (v, no) => [{ t: 'V', a: no('+'), b: no('−'), v: () => num(v.v) }],
   },
+  corrente: {
+    nome: 'Fonte de corrente', grupo: 'Fontes', sigla: 'IF', pinos: [{ n: 'sai', x: -40, y: 0 }, { n: 'entra', x: 40, y: 0 }], caixa: [-24, -24, 48, 48],
+    campos: [{ id: 'i', rotulo: 'Corrente', padrao: 1e-3, unid: 'A' }],
+    desenho: () => pernas(18) + '<circle class="fundo" r="18"/><path d="M11 0H-10M-4-6l-6 6 6 6"/>',
+    elementos: (v, no) => [{ t: 'I', a: no('entra'), b: no('sai'), i: num(v.i) }],
+  },
   gerador: {
-    nome: 'Gerador de sinal', grupo: 'Fontes', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48],
+    nome: 'Gerador de sinal', grupo: 'Fontes', sigla: 'G', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48],
     campos: [
       { id: 'onda', rotulo: 'Onda', padrao: 'seno', opcoes: [['seno', 'Senoidal'], ['quadrada', 'Quadrada'], ['triangular', 'Triangular'], ['serra', 'Dente de serra']] },
       { id: 'amp', rotulo: 'Amplitude', padrao: 5, unid: 'V' },
@@ -138,7 +230,7 @@ export const TIPOS: Record<string, Tipo> = {
       { id: 'fase', rotulo: 'Fase', padrao: 0, unid: '°' },
       { id: 'ciclo', rotulo: 'Ciclo alto', padrao: 50, unid: '%', min: 0, max: 100, se: (v) => v.onda === 'quadrada' },
     ],
-    desenho: (v) => pernas(18) + `<circle r="18"/><path d="${FORMAS[v.onda] ?? FORMAS.seno}"/><path d="M-32-12h8M-28-16v8"/>`,
+    desenho: (v) => pernas(18) + `<circle class="fundo" r="18"/><path d="${FORMAS[v.onda] ?? FORMAS.seno}"/><path d="M-32-12h8M-28-16v8"/>`,
     elementos: (v, no) => {
       const a = num(v.amp), f = num(v.f), dc = num(v.dc), alto = num(v.ciclo) / 100;
       const x = (t: number) => t * f + num(v.fase) / 360; // em períodos
@@ -150,8 +242,28 @@ export const TIPOS: Record<string, Tipo> = {
         serra: { v: (t) => 2 * frac(x(t) + 0.5) - 1, trecho: (t) => Math.floor(x(t) + 0.5) },
       };
       const o = onda[v.onda] ?? onda.seno;
-      return [{ t: 'V', a: no('+'), b: no('−'), v: (t) => dc + a * o.v(t), trecho: o.trecho }];
+      // Fundamental de cada onda pela série de Fourier: amplitude relativa e fase.
+      const [k, fi] = ({ quadrada: [(4 / Math.PI) * Math.sin(Math.PI * alto), Math.PI / 2 - Math.PI * alto], triangular: [8 / Math.PI ** 2, 0], serra: [2 / Math.PI, 0] } as Record<string, number[]>)[v.onda] ?? [1, 0];
+      return [{
+        t: 'V', a: no('+'), b: no('−'), v: (t) => dc + a * o.v(t), trecho: o.trecho,
+        cc: dc + (v.onda === 'quadrada' ? a * (2 * alto - 1) : 0), ac: { amp: a * k, fase: (num(v.fase) * Math.PI) / 180 + fi, f },
+      }];
     },
+  },
+  trifasica: {
+    nome: 'Fonte trifásica', grupo: 'Fontes', sigla: 'T', partes: ['A', 'B', 'C'], caixa: [-24, -46, 48, 106],
+    pinos: [{ n: 'N', x: -40, y: 0 }, { n: 'A', x: 40, y: -40 }, { n: 'B', x: 40, y: 0 }, { n: 'C', x: 40, y: 40 }],
+    campos: [
+      { id: 'u', rotulo: 'Tensão de linha (RMS)', padrao: 220, unid: 'V', min: 0 },
+      { id: 'f', rotulo: 'Frequência', padrao: 60, unid: 'Hz', min: 1e-3 },
+      { id: 'seq', rotulo: 'Sequência', padrao: 'abc', opcoes: [['abc', 'ABC'], ['acb', 'ACB']] },
+    ],
+    desenho: () => '<path d="M-40 0H-20M20 0H40M12-16L24-40H40M12 16L24 40H40"/><circle class="fundo" r="20"/><path d="M0 0V-11M0 0L-9 7M0 0L9 7"/><text class="letra peq" x="32" y="-26">A</text><text class="letra peq" x="32" y="14">B</text><text class="letra peq" x="32" y="54">C</text><text class="letra peq" x="-32" y="14">N</text>',
+    // Estrela com neutro: tensão de fase = linha/√3, defasadas de 120°.
+    elementos: (v, no) => ['A', 'B', 'C'].map((k, i) => {
+      const amp = num(v.u) * Math.sqrt(2 / 3), f = num(v.f), fase = ((v.seq === 'acb' ? 1 : -1) * i * 2 * Math.PI) / 3;
+      return { t: 'V', a: no(k), b: no('N'), v: (t) => amp * Math.sin(2 * Math.PI * f * t + fase), cc: 0, ac: { amp, fase, f } };
+    }),
   },
   terra: {
     nome: 'Terra', grupo: 'Fontes', pinos: [{ n: 'terra', x: 0, y: -20 }], caixa: [-16, -12, 32, 30], campos: [],
@@ -162,30 +274,33 @@ export const TIPOS: Record<string, Tipo> = {
     desenho: () => '<circle class="cheio" r="4"/>', elementos: () => [],
   },
   voltimetro: {
-    nome: 'Voltímetro', grupo: 'Medição', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48], campos: MODO,
-    desenho: () => pernas(18) + '<circle r="18"/><text class="letra" y="6">V</text><path d="M-32-12h8M-28-16v8"/>',
+    nome: 'Voltímetro', grupo: 'Medição', sigla: 'V', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48], campos: MODO,
+    desenho: () => pernas(18) + '<circle class="fundo" r="18"/><text class="letra" y="6">V</text><path d="M-32-12h8M-28-16v8"/>',
     elementos: (_, no) => [{ t: 'R', a: no('+'), b: no('−'), r: 1e7 }],
   },
   amperimetro: {
-    nome: 'Amperímetro', grupo: 'Medição', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48], campos: MODO,
-    desenho: () => pernas(18) + '<circle r="18"/><text class="letra" y="6">A</text><path d="M-32-12h8M-28-16v8"/>',
+    nome: 'Amperímetro', grupo: 'Medição', sigla: 'A', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48], campos: MODO,
+    desenho: () => pernas(18) + '<circle class="fundo" r="18"/><text class="letra" y="6">A</text><path d="M-32-12h8M-28-16v8"/>',
     elementos: (_, no) => [{ t: 'V', a: no('+'), b: no('−'), v: () => 0 }],
   },
   wattimetro: {
-    nome: 'Wattímetro', grupo: 'Medição', caixa: [-24, -24, 48, 48], campos: [],
+    nome: 'Wattímetro', grupo: 'Medição', sigla: 'W', caixa: [-24, -24, 48, 48], campos: [],
     // Corrente entra por I+ e sai por I−; a tensão é lida entre V+ e V−.
     pinos: [{ n: 'I+', x: -40, y: 0 }, { n: 'I−', x: 40, y: 0 }, { n: 'V+', x: 0, y: -40 }, { n: 'V−', x: 0, y: 40 }],
-    desenho: () => pernas(18) + '<circle r="18"/><path d="M0-40V-18M0 18V40M-32-12h8M-28-16v8M8-32h8M12-36v8"/><text class="letra" y="6">W</text>',
+    desenho: () => pernas(18) + '<circle class="fundo" r="18"/><path d="M0-40V-18M0 18V40M-32-12h8M-28-16v8M8-32h8M12-36v8"/><text class="letra" y="6">W</text>',
     elementos: (_, no) => [{ t: 'V', a: no('I+'), b: no('I−'), v: () => 0 }, { t: 'R', a: no('V+'), b: no('V−'), r: 1e7 }],
   },
   canal: {
-    nome: 'Canal do osciloscópio', grupo: 'Medição', caixa: [-20, -18, 40, 36], campos: [],
+    nome: 'Canal do osciloscópio', grupo: 'Medição', sigla: 'CH', caixa: [-20, -18, 40, 36], campos: [],
     // Não carrega o circuito. Com o − solto, mede em relação ao terra.
     pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }],
     desenho: () => pernas(16) + '<rect class="telinha" x="-16" y="-14" width="32" height="28" rx="4"/><path class="sinal" d="M-10 0q5-14 10 0t10 0"/><path d="M-32-12h8M-28-16v8"/>',
     elementos: () => [],
   },
 };
+
+/** Nome curto da peça, como no papel: R1, C2. */
+export const nomeCurto = (p: Peca) => TIPOS[p.tipo].sigla ? TIPOS[p.tipo].sigla + (/\d+$/.exec(p.id)?.[0] ?? '') : '';
 
 export function pinoNoMundo(p: Peca, pino: Pino): { x: number; y: number } {
   const [c, s] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot & 3];

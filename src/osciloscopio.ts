@@ -65,7 +65,7 @@ export class Osciloscopio {
     this.o = { ...OSC_PADRAO, ...o };
     if (canais !== this.canais) { this.vivo = null; this.congelar(false); }
     this.canais = canais;
-    this.sel.gatilho.replaceChildren(...Array.from({ length: Math.max(1, canais) }, (_, c) => [new Option(`Gatilho C${c + 1} subindo`, `${c} 1`), new Option(`Gatilho C${c + 1} descendo`, `${c} -1`)]).flat());
+    this.sel.gatilho.replaceChildren(...Array.from({ length: Math.max(1, canais) }, (_, c) => [new Option(`Gatilho CH${c + 1} subindo`, `${c} 1`), new Option(`Gatilho CH${c + 1} descendo`, `${c} -1`)]).flat());
     if (this.o.gatilho >= canais) this.o.gatilho = 0;
     this.mostrarAjustes();
     this.desenhar();
@@ -105,7 +105,7 @@ export class Osciloscopio {
     const X = (t: number) => ((t - t0) / T) * w, Y = (v: number) => h / 2 - ((v - this.centro) / this.volts / NY) * h;
 
     const zero = Y(0);
-    if (zero > 0 && zero < h) { g.setLineDash([4, 4]); linha(g, 0, zero, w, zero, '#6d8f85'); g.setLineDash([]); g.fillStyle = '#a9c1b8'; g.fillText('0 V', 4, zero - 4); }
+    if (zero > 0 && zero < h) { g.setLineDash([4, 4]); linha(g, 0, zero, w, zero, '#86a5c2'); g.setLineDash([]); g.fillStyle = '#c3d8ee'; g.fillText('0 V', 4, zero - 4); }
     g.lineWidth = 2;
     g.lineJoin = 'round';
     for (let c = 0; c < canais; c++) {
@@ -120,7 +120,7 @@ export class Osciloscopio {
       }
       g.stroke();
     }
-    g.fillStyle = '#a9c1b8';
+    g.fillStyle = '#c3d8ee';
     g.textAlign = 'right';
     g.fillText(`${mostrarValor(this.volts, 'V')}/div   ${mostrarValor(this.o.base, 's')}/div`, w - 6, h - 6);
     g.textAlign = 'left';
@@ -128,15 +128,15 @@ export class Osciloscopio {
     this.medidas.replaceChildren(...Array.from({ length: canais }, (_, c) => {
       const m = reg.medir(c, t0, t1), el = document.createElement('span');
       const b = document.createElement('b');
-      b.textContent = `C${c + 1}`; b.style.background = CORES_CANAL[c];
+      b.textContent = `CH${c + 1}`; b.style.background = CORES_CANAL[c];
       el.append(b, m ? ` Vpp ${mostrarValor(m.max - m.min, 'V')}   máx ${mostrarValor(m.max, 'V')}   mín ${mostrarValor(m.min, 'V')}   média ${mostrarValor(limpa(m.media, m), 'V')}   RMS ${mostrarValor(m.rms, 'V', 4)}${m.freq ? `   f ${mostrarValor(m.freq, 'Hz', 4)}` : ''}`.replace(/(\S) (?=\S)/g, '$1\u00a0') : ' …');
       return el;
     }));
 
     if (this.cursores) {
       const [a, b] = this.cursores.map((f) => t0 + f * T);
-      this.cursores.forEach((f, k) => { linha(g, f * w, 0, f * w, h, '#f4f7f1'); g.fillStyle = '#f4f7f1'; g.fillText('AB'[k], Math.min(w - 12, f * w + 4), 14); });
-      const vs = (t: number) => Array.from({ length: canais }, (_, c) => { const v = reg.valorEm(c, t); return `C${c + 1} ${v === null ? '—' : mostrarValor(v, 'V', 4)}`; }).join('  ');
+      this.cursores.forEach((f, k) => { linha(g, f * w, 0, f * w, h, '#ffffff'); g.fillStyle = '#ffffff'; g.fillText('AB'[k], Math.min(w - 12, f * w + 4), 14); });
+      const vs = (t: number) => Array.from({ length: canais }, (_, c) => { const v = reg.valorEm(c, t); return `CH${c + 1} ${v === null ? '—' : mostrarValor(v, 'V', 4)}`; }).join('  ');
       const dt = Math.abs(b - a);
       this.leitura.textContent = `A: ${mostrarValor(a, 's', 4)}  ${vs(a)}\nB: ${mostrarValor(b, 's', 4)}  ${vs(b)}\nΔt ${mostrarValor(dt, 's', 4)}${dt > 0 ? `   1/Δt ${mostrarValor(1 / dt, 'Hz', 4)}` : ''}`;
     }

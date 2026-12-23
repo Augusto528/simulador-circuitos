@@ -3,13 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#16302b">
+<meta name="theme-color" content="#0f3057">
 <title>Simulador</title>
 <link rel="stylesheet" href="/src/estilo.css">
 </head>
 <body>
-<header>
-  <button id="abrirProjetos" class="nome" aria-label="Projetos"><span id="nome"></span><small id="salvo"></small></button>
+<p id="aviso" role="status" hidden></p>
+<p id="versao" hidden><a target="_blank" rel="noopener"></a><button>Agora não</button></p>
+<section id="inicio">
+  <div class="topo"><div>
+    <h1>Simulador de circuitos</h1>
+    <label>Tema <select id="tema"><option value="auto">Do aparelho</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
+  </div>
+  <div id="comecar">
+    <button id="emBranco">Circuito em branco<small>Monte do zero, peça por peça</small></button>
+    <button data-placa="uno" data-nome="Projeto Uno">Arduino Uno<small>Placa, código e serial</small></button>
+    <button data-placa="nano" data-nome="Projeto Nano">Arduino Nano<small>Placa, código e serial</small></button>
+    <button id="abrirArquivo">Abrir arquivo<small>Projeto exportado, do Drive ou do aparelho</small></button>
+  </div></div>
+  <h2>Meus projetos</h2>
+  <p id="semProjetos" hidden>O que você criar fica guardado neste aparelho e aparece aqui.</p>
+  <ul id="lista" class="grade"></ul>
+  <h2>Exemplos para abrir e mudar</h2>
+  <div id="exemplos" class="grade"></div>
+  <input id="arquivo" type="file" hidden>
+</section>
+<header hidden>
+  <button id="irInicio" aria-label="Início"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11L12 4l9 7M6 9.5V20h12V9.5"/></svg><span>Início</span></button>
+  <div class="nome"><span id="nome"></span><small id="salvo"></small></div>
   <nav role="tablist" id="abas">
     <button role="tab" data-aba="circuito">Circuito</button>
     <button role="tab" data-aba="codigo">Código</button>
@@ -17,18 +38,18 @@
     <button role="tab" data-aba="osc">Sinais</button>
   </nav>
   <output id="ritmo"></output>
-  <button id="rodar" class="principal">Rodar</button>
+  <button id="rodar" >Rodar</button>
 </header>
-<p id="aviso" role="status" hidden></p>
-<p id="versao" hidden><a target="_blank" rel="noopener"></a><button>Agora não</button></p>
-<main data-aba="circuito">
+<main data-aba="circuito" hidden>
   <section id="painelCircuito" aria-label="Circuito">
-    <svg id="tela" role="application" aria-label="Desenho do circuito"><g id="mundo"><g id="fios"></g><g id="pecas"></g><g id="previa"></g></g></svg>
+    <svg id="tela" role="application" aria-label="Desenho do circuito"><g id="mundo"><g id="fios"></g><g id="pecas"></g><g id="previa"></g><g id="marcas"></g></g></svg>
+    <p id="convite" hidden>Toque em <b>Componentes</b> para pôr a primeira peça. Depois toque em dois pinos para ligar um fio.</p>
     <div id="dicaPino" hidden></div>
     <div id="ferramentas">
-      <button id="mais">Componentes</button>
-      <button id="desfazer" aria-label="Desfazer">Desfazer</button>
-      <button id="enquadrar">Enquadrar</button>
+      <button id="mais"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>Componentes</button>
+      <button id="desfazer"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg>Desfazer</button>
+      <button id="enquadrar"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Enquadrar</button>
+      <button id="analisar" aria-pressed="false"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 16c3 0 3-9 6-9s3 6 7 6"/></svg>Análise</button>
     </div>
     <div id="paleta" hidden></div>
     <form id="ficha" hidden></form>
@@ -47,6 +68,15 @@
         <button type="button" class="cursores" aria-pressed="false">Cursores</button>
       </div>
     </div>
+    <div id="painelAnalise" aria-label="Análise do circuito">
+      <div class="modos">
+        <button type="button" data-modo="fasores">Tensões</button>
+        <button type="button" data-modo="bode">Bode</button>
+        <button type="button" data-modo="thevenin">Thévenin</button>
+        <button type="button" data-modo="equacoes">Equações</button>
+      </div>
+      <div class="conteudo"></div>
+    </div>
     <div id="painelCodigo" aria-label="Código"><div id="editor"></div><div id="erros" hidden></div></div>
     <div id="painelSerial" aria-label="Monitor serial">
       <pre id="saida" tabindex="0"></pre>
@@ -54,17 +84,11 @@
     </div>
   </section>
 </main>
-<dialog id="projetos">
-  <h2>Projetos</h2>
-  <ul id="lista"></ul>
-  <div class="linha"><button id="novo" class="principal">Novo</button><button id="abrirArquivo">Abrir arquivo</button><button id="fecharProjetos">Fechar</button></div>
-  <input id="arquivo" type="file" hidden>
-</dialog>
 <dialog id="curva">
   <h2></h2>
   <canvas aria-label="Curva de corrente por tensão"></canvas>
   <output></output>
-  <div class="linha"><button class="principal">Fechar</button></div>
+  <div class="linha"><button >Fechar</button></div>
 </dialog>
 <script type="module" src="/src/main.ts"></script>
 </body>

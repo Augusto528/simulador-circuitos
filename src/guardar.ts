@@ -8,15 +8,15 @@ const PASTA = 'projetos';
 const em = { directory: Directory.Data, encoding: Encoding.UTF8 };
 const caminho = (id: string) => `${PASTA}/${id}.json`;
 
-export interface Item { id: string; nome: string; mexido: number }
+export interface Item { id: string; nome: string; mexido: number; projeto: Projeto | null }
 
 export async function listar(): Promise<Item[]> {
   const { files } = await Filesystem.readdir({ path: PASTA, directory: Directory.Data }).catch(() => ({ files: [] }));
   const itens = await Promise.all(files.filter((f) => f.name.endsWith('.json')).map(async (f) => {
     const id = f.name.slice(0, -5);
     // Arquivo ilegível continua na lista, para a pessoa saber que existe.
-    const nome = await carregar(id).then((p) => p.nome, () => `${id} (não consegui ler)`);
-    return { id, nome, mexido: f.mtime };
+    const projeto = await carregar(id).catch(() => null);
+    return { id, nome: projeto?.nome ?? `${id} (não consegui ler)`, mexido: f.mtime, projeto };
   }));
   return itens.sort((a, b) => b.mexido - a.mexido);
 }

@@ -4,7 +4,10 @@ export type Elemento =
   | { t: 'R'; a: number; b: number; r: number }
   | { t: 'C'; a: number; b: number; c: number }
   | { t: 'L'; a: number; b: number; l: number }
-  | { t: 'V'; a: number; b: number; v: (t: number) => number; trecho?: (t: number) => number }
+  | { t: 'V'; a: number; b: number; v: (t: number) => number; trecho?: (t: number) => number;
+      /** Para a análise: parte contínua (sem ela, v(0)) e senoide fundamental, com fase em radianos sobre o seno. */
+      cc?: number; ac?: { amp: number; fase: number; f: number } }
+  | { t: 'I'; a: number; b: number; i: number }
   | { t: 'D'; a: number; b: number; is: number; nvt: number };
 
 /** Elemento com estado: tensão e corrente atuais, e a carga (∫i dt) desde a última leitura. */
@@ -97,7 +100,8 @@ export class Circuito {
           const g = h / (m * e.l);
           this.g(a, b, g);
           this.i(a, b, e.i0 + (m === 2 ? g * e.v0 : 0));
-        } else if (e.t === 'D') {
+        } else if (e.t === 'I') this.i(a, b, e.i);
+        else if (e.t === 'D') {
           const ex = Math.exp(vd[j] / e.nvt);
           const g = (e.is / e.nvt) * ex + GMIN;
           this.g(a, b, g);
@@ -131,7 +135,7 @@ export class Circuito {
       else if (e.t === 'C') i = ((m * e.c) / h) * (v - e.v0) - (m === 2 ? e.i0 : 0);
       else if (e.t === 'L') i = e.i0 + (h / (m * e.l)) * (v + (m === 2 ? e.v0 : 0));
       else if (e.t === 'D') i = e.is * (Math.exp(vd[j] / e.nvt) - 1);
-      else i = this.x[e.k];
+      else i = e.t === 'I' ? e.i : this.x[e.k];
       e.v0 = v;
       e.i0 = i;
       e.q += i * h;
@@ -176,7 +180,7 @@ export class Circuito {
 }
 
 /** Evita que a exponencial do diodo estoure entre duas voltas do Newton. */
-function limitar(novo: number, velho: number, vt: number, vcrit: number): number {
+export function limitar(novo: number, velho: number, vt: number, vcrit: number): number {
   if (novo > vcrit && Math.abs(novo - velho) > 2 * vt) {
     if (velho > 0) {
       const arg = 1 + (novo - velho) / vt;

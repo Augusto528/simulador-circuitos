@@ -19,12 +19,12 @@ export function numerarNos(p: Projeto): { no: Map<string, number>; total: number
   let temTerra = false;
   for (const q of p.pecas) {
     if (q.tipo === 'terra') { unir(chave(q.id, 'terra'), 'terra'); temTerra = true; }
-    if (q.tipo === 'uno') { for (const g of ['GND', 'GND2', 'GND3']) unir(chave(q.id, g), 'terra'); temTerra = true; }
+    if (TIPOS[q.tipo].placa) { for (const { n: g } of TIPOS[q.tipo].pinos) if (g.startsWith('GND')) unir(chave(q.id, g), 'terra'); temTerra = true; }
   }
   // Sem terra desenhado, o negativo da primeira fonte vira a referência.
   if (!temTerra) {
-    const f = p.pecas.find((q) => q.tipo === 'fonte' || q.tipo === 'gerador');
-    if (f) unir(chave(f.id, '−'), 'terra');
+    const f = p.pecas.find((q) => ['fonte', 'gerador', 'trifasica'].includes(q.tipo));
+    if (f) unir(chave(f.id, f.tipo === 'trifasica' ? 'N' : '−'), 'terra');
   }
   const num = new Map<string, number>([[raiz('terra'), 0]]);
   const no = new Map<string, number>();
@@ -44,7 +44,7 @@ export class Simulacao {
   private no: Map<string, number>;
   private faixa = new Map<string, [number, number]>();
   private pinosUno: { pino: string; no: number; el: number }[] = [];
-  private carga = new Map<string, { q: number; t: number; i: number }>();
+  private carga = new Map<string, { q: number[]; t: number; i: number[] }>();
   registro: Registro | null = null;
   private canais: { a: number; b: number }[] = [];
   private medidores: { id: string; valor: () => number; rms: boolean; s: number; antes: number; lido: number | null }[] = [];
@@ -58,7 +58,7 @@ export class Simulacao {
     this.no = no;
     let nos = total;
     const els: Elemento[] = [];
-    const uno = p.pecas.find((q) => q.tipo === 'uno');
+    const uno = p.pecas.find((q) => TIPOS[q.tipo].placa);
     if (uno && hex) this.uno = new Uno(hex);
     const ligados = new Set(p.fios.flatMap((f) => [chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino)]));
 
@@ -67,7 +67,7 @@ export class Simulacao {
       els.push(...TIPOS[q.tipo].elementos(q.v, this.noDe(q.id, () => nos++)));
       this.faixa.set(q.id, [ini, els.length]);
     }
-    if (uno) for (const { n } of TIPOS.uno.pinos) {
+    if (uno) for (const { n } of TIPOS[uno.tipo].pinos) {
       if (!ligados.has(chave(uno.id, n)) || n.startsWith('GND')) continue;
       const a = no.get(chave(uno.id, n))!;
       const meio = nos++;
@@ -95,7 +95,7 @@ export class Simulacao {
   }
 
   private calcularPasso() {
-    const fs = this.p.pecas.filter((q) => q.tipo === 'gerador').map((q) => Number(q.v.f)), f = Math.max(0, ...fs);
+    const fs = this.circ.els.flatMap((e) => (e.t === 'V' && e.ac ? [e.ac.f] : [])), f = Math.max(0, ...fs);
     // Mede em períodos inteiros da fonte mais lenta, para o número não tremer.
     // shortcut: abaixo de 0,5 Hz a janela para em 2 s e o número oscila; usar o osciloscópio nesses casos.
     const fMin = Math.min(...fs);
@@ -193,19 +193,20 @@ export class Simulacao {
     for (const q of this.p.pecas) {
       const [ini, fim] = this.faixa.get(q.id)!;
       if (ini === fim) continue;
-      const e = this.circ.els[ini], antes = this.carga.get(q.id);
-      const dt = this.circ.t - (antes?.t ?? 0);
-      const i = dt > 0 ? (e.q - (antes?.q ?? 0)) / dt : antes?.i ?? 0;
-      this.carga.set(q.id, { q: e.q, t: this.circ.t, i });
-      if (q.tipo === 'led' && i > 0.03) this.avisos.add('Corrente acima de 30 mA num LED: na bancada ele queimaria. Aumente o resistor.');
+      const els = this.circ.els.slice(ini, fim), antes = this.carga.get(q.id), dt = this.circ.t - (antes?.t ?? 0);
+      const i = els.map((e, k) => (dt > 0 ? (e.q - (antes?.q[k] ?? 0)) / dt : antes?.i[k] ?? 0));
+      this.carga.set(q.id, { q: els.map((e) => e.q), t: this.circ.t, i });
+      if (['led', 'rgb', 'display7'].includes(q.tipo) && i.some((x) => x > 0.03)) this.avisos.add('Corrente acima de 30 mA num LED: na bancada ele queimaria. Aumente o resistor.');
     }
     for (const { pino, el } of this.pinosUno) {
-      if (Math.abs(this.circ.els[el + 1].i0) > 0.04) this.avisos.add(`Pino ${pino} do Uno passou de 40 mA, o limite do ATmega328P.`);
+      if (Math.abs(this.circ.els[el + 1].i0) > 0.04) this.avisos.add(`Pino ${pino} do Arduino passou de 40 mA, o limite do ATmega328P.`);
     }
   }
 
   correnteAgora(id: string) { return this.circ.els[this.faixa.get(id)![0]].i0; }
-  corrente(id: string) { return this.carga.get(id)?.i ?? 0; }
+  corrente(id: string) { return this.correntes(id)[0] ?? 0; }
+  /** Corrente média de cada elemento da peça. */
+  correntes(id: string) { return this.carga.get(id)?.i ?? []; }
 }
 
 /** Passo pequeno o bastante para a oscilação ou onda mais rápida do circuito. */
