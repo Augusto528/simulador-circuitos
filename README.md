@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ## Versões
 
+- **1.2** (23/12/2026): eletrônica de potência: transformador ideal, real e com tap, indutores acoplados, SCR e TRIAC, com disparo pela porta ou por ângulo; wattímetro também mostra potência aparente e fator de potência; 23 lições e 55 exercícios de Conversão de Energia, Eletrônica de Potência I e Eletrônica Básica II; cinco disciplinas do 8º e 9º períodos em Estudos; o aviso de versão nova também aparece ao voltar para o app, não só ao abri-lo, e o osciloscópio não congela quando o sinal para de mudar.
 - **1.1** (23/12/2026): controle: malha fechada com P, PI, PID ou C(s) digitado, lugar das raízes, Nyquist, margens, Routh, erros em regime, Ziegler-Nichols, controle digital com programa para o Uno e realimentação de estados; somador, ganho e bloco H(s) na bancada; 13 lições de Sistemas Dinâmicos e Sistemas Realimentados.
 - **1.0** (23/12/2026): componentes em JSON: o app monta o pedido para colar num chat (Gemini, GPT, Claude), confere a resposta, roda o circuito de teste que vem junto e guarda a peça; tudo sem internet e sem executar código de fora.
 - **0.9** (23/12/2026): sinais: função de transferência do circuito ou digitada, com polos, zeros, resposta ao degrau e ao impulso; espectro e distorção harmônica no osciloscópio; projeto de filtros Butterworth, Chebyshev e FIR, que vira rede LC ou programa para o Uno; 14 lições de Sinais e Sistemas e de Filtros.
@@ -49,6 +50,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/analise.ts`, `src/bode.ts`, `src/telaAnalise.ts` | fasores, Bode, Thévenin, equações; tela deles |
 | `src/inicio.ts`, `src/exemplos.ts`, `src/tema.ts` | tela inicial, circuitos prontos, tema e disposição |
 | `src/componente.ts`, `src/expressao.ts`, `src/pedido.ts`, `src/testeComponente.ts`, `src/telaComponente.ts` | componentes em JSON: conferência, contas, pedido para o chat, circuito de teste, janela |
+| `src/licoesPotencia.ts`, `src/licoesEletronica2.ts` | lições de Conversão de Energia, Eletrônica de Potência I e Eletrônica Básica II |
 | `src/controle.ts`, `src/telaControle.ts`, `src/licoesControle.ts` | malha fechada, lugar das raízes, Nyquist, PID, estados; tela Controle; lições |
 | `src/polinomio.ts`, `src/filtros.ts`, `src/espectro.ts`, `src/telaSinais.ts` | polos, zeros e resposta no tempo; projeto de filtros; FFT e harmônicas; telas H(s) e Filtros |
 | `src/licoes.ts`, `src/licoesSinais.ts`, `src/ementas.ts`, `src/corrigir.ts`, `src/telaEstudos.ts` | lições (para criar uma, acrescente uma entrada e a conferência em `teste/licoes.test.ts`), ementas do PPC, correção, tela |

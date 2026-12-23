@@ -550,13 +550,20 @@ if (Capacitor.isNativePlatform()) void App.addListener('backButton', () => {
 });
 
 // ---- versão nova
-void procurarVersao().then((v) => {
-  if (!v) return;
+let procurouEm = -Infinity, dispensada = '';
+async function verVersao() {
+  if (Date.now() - procurouEm < 600_000) return; // o GitHub aceita 60 perguntas por hora de cada rede
+  procurouEm = Date.now();
+  const v = await procurarVersao();
+  if (!v || v.versao === dispensada) return;
   const a = document.querySelector<HTMLAnchorElement>('#versao a')!;
   a.href = v.url; a.textContent = `Versão ${v.versao} disponível. Toque para baixar.`;
-  document.querySelector<HTMLButtonElement>('#versao button')!.onclick = () => { $('#versao').hidden = true; };
+  document.querySelector<HTMLButtonElement>('#versao button')!.onclick = () => { dispensada = v.versao; $('#versao').hidden = true; };
   $('#versao').hidden = false;
-});
+}
+void verVersao();
+// O Android guarda o app aberto por dias: sem isto o aviso só viria depois de fechá-lo por completo.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) void verVersao(); });
 
 // ---- início
 void inicio().catch((e) => avisar(`Não consegui abrir os projetos: ${erroDe(e)}`));

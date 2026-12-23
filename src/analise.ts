@@ -92,7 +92,7 @@ export class Analise {
       });
       els.forEach((e, i) => {
         const bobinaV = q.tipo === 'voltimetro' || (q.tipo === 'wattimetro' && i === 1);
-        if (bobinaV || (e.t === 'R' && e.r >= 1e9 && !e.bob)) return; // medidor ideal; chave aberta
+        if (bobinaV || (e.t === 'R' && e.r >= 1e9 && !e.bob) || (e.t === 'D' && e.porta)) return; // medidor ideal; chave aberta; tiristor sem disparo
         if (e.t !== 'P') this.ramos.push({ ...e, peca: q.id, nome: nomeCurto(q) + (t.partes ? ` ${t.partes[i]}` : '') });
       });
       // Do Uno entram só as alimentações; os pinos digitais ficam como entradas.

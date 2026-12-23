@@ -12,7 +12,9 @@ export type Elemento = (
       /** Para a análise: parte contínua (sem ela, v(0)) e senoide fundamental, com fase em radianos sobre o seno. */
       cc?: number; ac?: { amp: number; fase: number; f: number } }
   | { t: 'I'; a: number; b: number; i: number }
-  | { t: 'D'; a: number; b: number; is: number; nvt: number }
+  | { t: 'D'; a: number; b: number; is: number; nvt: number;
+      /** Tiristor: só conduz depois de disparado, por corrente ≥ `liga` no elemento `em` posições adiante ou por `pulso`; apaga abaixo de `solta`. */
+      porta?: { em: number; liga: number; solta: number; pulso?: (t: number) => boolean } }
   /** Pino de placa: tensão `v` atrás de `r`, de a para b, sem gastar nó nem linha na matriz. */
   | { t: 'P'; a: number; b: number; v: number; r: number }
   | Ativo
@@ -27,6 +29,7 @@ export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s:
 export class ErroCircuito extends Error {}
 
 const GMIN = 1e-10;
+const apagado = (e: Vivo) => e.t === 'D' && !!e.porta && !e.y;
 export const [FECHADO, ABERTO] = [0.05, 1e9];
 
 export class Circuito {
@@ -89,6 +92,18 @@ export class Circuito {
     for (const [l, sl] of [[a, 1], [b, -1]]) for (const [k, sk] of [[c, 1], [d, -1]]) if (l && k) A[(l - 1) * n + k - 1] += sl * sk * g;
   }
 
+  /** Dispara e apaga os tiristores; `y` = 1 enquanto conduzem. */
+  private disparos() {
+    this.els.forEach((e, j) => {
+      if (e.t !== 'D' || !e.porta) return;
+      const p = e.porta, sinal = !!p.pulso?.(this.t) || Math.abs(this.els[j + p.em].i0) >= p.liga;
+      if (e.y ? sinal || e.i0 >= p.solta : !sinal || e.v0 <= 0) return;
+      e.y = e.y ? 0 : 1;
+      e.v0 = 0; // o Newton recomeça da junção sem tensão
+      this.suave = false;
+    });
+  }
+
   /** Abre e fecha os contatos de relé conforme a corrente da bobina. */
   private contatos() {
     this.els.forEach((e, j) => {
@@ -133,6 +148,7 @@ export class Circuito {
           this.i(a, b, e.i0 + (m === 2 ? g * e.v0 : 0));
         } else if (e.t === 'I') this.i(a, b, e.i);
         else if (e.t === 'P') { this.g(a, b, 1 / e.r); this.i(a, b, -e.v / e.r); }
+        else if (apagado(e)) this.g(a, b, GMIN);
         else if (e.t === 'D') {
           const ex = Math.exp(vd[j] / e.nvt);
           const g = (e.is / e.nvt) * ex + GMIN;
@@ -164,7 +180,7 @@ export class Circuito {
           const p = avancar(e, est[j], this.tz(e.c) - this.tz(e.d), this.tz(e.a) - this.tz(e.b), tr[j]!);
           est[j] = p.s; if (!p.ok) ok = false;
         }
-        if (e.t !== 'D') return;
+        if (e.t !== 'D' || apagado(e)) return;
         const novo = this.tz(e.a) - this.tz(e.b);
         const lim = limitar(novo, vd[j], e.nvt, e.nvt * Math.log(e.nvt / (Math.SQRT2 * e.is)));
         if (Math.abs(novo - vd[j]) > 1e-7 + 1e-6 * Math.abs(novo)) ok = false;
@@ -181,6 +197,7 @@ export class Circuito {
       else if (e.t === 'P') i = (v - e.v) / e.r;
       else if (e.t === 'C') i = ((m * e.c) / h) * (v - e.v0) - (m === 2 ? e.i0 : 0);
       else if (e.t === 'L') i = e.i0 + (h / (m * e.l)) * (v + (m === 2 ? e.v0 : 0));
+      else if (apagado(e)) i = GMIN * v;
       else if (e.t === 'D') i = e.is * (Math.exp(vd[j] / e.nvt) - 1);
       else if (ehAtivo(e)) {
         e.s = est[j];
@@ -195,6 +212,7 @@ export class Circuito {
     this.t = t;
     this.suave = true;
     this.contatos();
+    this.disparos();
     this.aoPassar?.(h);
   }
 

@@ -2,6 +2,8 @@
 // Escrita das contas: V_2 é índice, x^2 ou x^{…} é expoente, [a//b] é fração. Parágrafo que começa com "=" é fórmula.
 import { EXEMPLOS, monta, type P } from './exemplos.ts';
 import { CONTROLE } from './licoesControle.ts';
+import { ELETRONICA2 } from './licoesEletronica2.ts';
+import { POTENCIA } from './licoesPotencia.ts';
 import { SINAIS } from './licoesSinais.ts';
 import type { Projeto } from './projeto.ts';
 
@@ -466,6 +468,8 @@ export const LICOES: Record<string, Licao[]> = {
   ],
   ...SINAIS,
   ...CONTROLE,
+  ...POTENCIA,
+  ...ELETRONICA2,
 };
 
 function exemploBlinkLicao(): Projeto { return EXEMPLOS[0].projeto(); }

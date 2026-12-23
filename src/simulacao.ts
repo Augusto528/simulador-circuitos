@@ -52,7 +52,7 @@ export class Simulacao {
   private carga = new Map<string, { q: number[]; t: number; i: number[] }>();
   registro: Registro | null = null;
   private canais: { a: number; b: number }[] = [];
-  private medidores: { id: string; valor: () => number; rms: boolean; s: number; antes: number; lido: number | null }[] = [];
+  private medidores: { id: string; valor: () => number; rms: boolean; s: number; antes: number; lido: number | null; /** Wattímetro: tensão, corrente e as somas dos quadrados. */ ui?: { u: () => number; i: () => number; su: number; si: number } }[] = [];
   private modulos = new Map<string, Modulo>();
   private ativos: { e: Vivo; nome: string }[] = [];
   private medidoEm = 0;
@@ -90,7 +90,7 @@ export class Simulacao {
       const e = this.circ.els[this.faixa.get(q.id)![0]], e2 = this.circ.els[this.faixa.get(q.id)![0] + 1];
       if (e && ehAtivo(e) && q.tipo !== 'lm35' && !TIPOS[q.tipo].partes?.includes('interno')) this.ativos.push({ e, nome: nomeCurto(q) });
       const valor = q.tipo === 'voltimetro' ? () => e.v0 : q.tipo === 'amperimetro' ? () => e.i0 : q.tipo === 'wattimetro' ? () => e.i0 * e2.v0 : null;
-      if (valor) this.medidores.push({ id: q.id, valor, rms: q.v.modo === 'rms', s: 0, antes: NaN, lido: null });
+      if (valor) this.medidores.push({ id: q.id, valor, rms: q.v.modo === 'rms', s: 0, antes: NaN, lido: null, ...(q.tipo === 'wattimetro' && { ui: { u: () => e2.v0, i: () => e.i0, su: 0, si: 0 } }) });
     }
     this.canais = [...canais, ...sondas]; // o registro guarda primeiro os canais e depois as pontas lógicas
     this.configurarOsc();
@@ -152,6 +152,7 @@ export class Simulacao {
       if (Number.isNaN(m.antes)) m.antes = x;
       m.s += h * (m.rms ? (m.antes * m.antes + m.antes * x + x * x) / 3 : (m.antes + x) / 2);
       m.antes = x;
+      if (m.ui) { m.ui.su += h * m.ui.u() ** 2; m.ui.si += h * m.ui.i() ** 2; }
     }
     for (const { e, nome } of this.ativos) {
       if (e.t === 'A') { if (Math.abs(e.i0) > 0.04) this.avisos.add(`Saída de ${nome} acima de 40 mA: um amp-op comum não fornece isso. Use um transistor.`); }
@@ -159,15 +160,20 @@ export class Simulacao {
     }
     const dt = circ.t - this.medidoEm;
     if (dt < this.tMedida - 1e-9) return;
-    for (const m of this.medidores) { m.lido = m.rms ? Math.sqrt(m.s / dt) : m.s / dt; m.s = 0; }
+    for (const m of this.medidores) { m.lido = this.fechar(m, dt); m.s = 0; if (m.ui) m.ui.su = m.ui.si = 0; }
     this.medidoEm = circ.t;
+  }
+
+  private fechar(m: Simulacao['medidores'][number], dt: number) {
+    const x = m.rms ? Math.sqrt(m.s / dt) : m.s / dt, modo = m.ui && this.p.pecas.find((q) => q.id === m.id)!.v.modo, S = m.ui ? Math.sqrt(m.ui.su * m.ui.si) / dt : 0;
+    return modo === 's' ? S : modo === 'fp' ? (S > 1e-9 ? x / S : 0) : x;
   }
 
   /** Leitura de voltímetro, amperímetro ou wattímetro. Antes do primeiro período completo, a parcial. */
   leitura(id: string): number {
     const m = this.medidores.find((k) => k.id === id), dt = this.circ.t - this.medidoEm;
     if (!m) return 0;
-    return m.lido ?? (dt > 0 ? (m.rms ? Math.sqrt(m.s / dt) : m.s / dt) : 0);
+    return m.lido ?? (dt > 0 ? this.fechar(m, dt) : 0);
   }
 
   private noDe(id: string, novo: () => number) {

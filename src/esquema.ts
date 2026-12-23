@@ -292,7 +292,7 @@ export class Esquema {
       const corpo = g.querySelector<SVGGElement>('.corpo')!, html = t.desenho(q.v, l);
       if (corpo.dataset.d !== html) { corpo.innerHTML = html; corpo.dataset.d = html; }
       const r = g.querySelector('.rotulo')!;
-      const medido = s && (UNIDADE[q.tipo] ? mostrarValor(s.leitura(q.id), UNIDADE[q.tipo], 4) + (q.v.modo === 'rms' ? ' RMS' : '') : '');
+      const medido = s && (q.v.modo === 'fp' ? s.leitura(q.id).toFixed(3).replace('.', ',') : UNIDADE[q.tipo] ? mostrarValor(s.leitura(q.id), q.v.modo === 's' ? 'VA' : UNIDADE[q.tipo], 4) + (q.v.modo === 'rms' ? ' RMS' : '') : '');
       const c = t.campos[0];
       const canal = q.tipo === 'canal' ? `CH${++canais}` : q.tipo === 'sonda' ? `D${sondas++}` : '';
       if (q.tipo === 'canal') r.closest<SVGGElement>('g')!.style.setProperty('--canal', CORES_CANAL[canais - 1]);

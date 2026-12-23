@@ -102,11 +102,11 @@ export class Registro {
     return { max, min, media: dif(this.s1[c]), rms: Math.sqrt(Math.max(0, dif(this.s2[c]))), freq: inteiro ? (cr.length - 1) / (b - a) : null };
   }
 
-  /** Começo da tela: o último gatilho com a tela já preenchida, a 10 % da borda; sem gatilho, o mais recente. */
+  /** Começo da tela: o último gatilho com a tela já preenchida, a 10 % da borda; sem gatilho recente, o fim do sinal, para a tela não congelar. */
   inicioDaTela(c: number, borda: 1 | -1): number {
     if (this.doInicio) return 0;
     const cr = c < this.canais ? this.cruzamentos(c, 0, this.n, borda) : [];
     const t = cr.findLast((x) => x + 0.9 * this.janela <= this.fim);
-    return t !== undefined ? t - 0.1 * this.janela : Math.max(0, this.fim - this.janela);
+    return t !== undefined && this.fim - t < Math.max(2 * this.janela, 0.5) ? t - 0.1 * this.janela : Math.max(0, this.fim - this.janela);
   }
 }

@@ -128,6 +128,46 @@ const SEG: Record<string, string> = {
 };
 const SEGS = Object.keys(SEG);
 
+// ---- potência
+const POTENCIA = 'Potência';
+/** Enrolamentos acoplados: transformador ideal n:1 com resistência, dispersão, perda no ferro e magnetização. */
+interface Nucleo { n: number; r1: number; l1: number; rc: number; lm: number; r2: number; l2: number }
+const primario = (p1: number, p2: number, no: (n: string) => number, k: Nucleo): Elemento[] => [
+  { t: 'R', a: p1, b: no('#p'), r: k.r1, lento: true }, { t: 'L', a: no('#p'), b: no('#m'), l: k.l1, lento: true },
+  { t: 'R', a: no('#m'), b: p2, r: k.rc, lento: true }, { t: 'L', a: no('#m'), b: p2, l: k.lm, lento: true },
+];
+/** O secundário copia a tensão do núcleo dividida por n; a corrente dele, lida em r2, volta ao primário dividida por n. */
+const secundario = (id: string, s1: number, s2: number, p2: number, no: (n: string) => number, k: Nucleo): Elemento[] => {
+  const x = no(`#x${id}`), y = no(`#y${id}`), m = no('#m'), livre = { gbw: Infinity, sr: Infinity, min: -Infinity, max: Infinity };
+  return [{ t: 'R', a: x, b: y, r: k.r2, lento: true }, { t: 'L', a: y, b: s1, l: k.l2, lento: true },
+    { t: 'A', a: x, b: s2, c: m, d: p2, ganho: 1 / k.n, ro: 1e-6, ...livre }, { t: 'A', a: m, b: p2, c: x, d: y, ganho: -1e12 / (k.n * k.r2), ro: 1e12, ...livre }];
+};
+const PARTES_TRAFO = ['primário', 'dispersão 1', 'ferro', 'magnetização', 'secundário', 'dispersão 2', 'interno', 'interno', 'secundário b', 'dispersão 2b', 'interno', 'interno'];
+const real = (v: Peca['v']) => v.modelo === 'real';
+const camposTrafo = (v1: number, v2: number, rot2: string): Campo[] => [
+  { id: 'v1', rotulo: 'Tensão do primário (RMS)', padrao: v1, unid: 'V', min: 1e-3 }, { id: 'v2', rotulo: rot2, padrao: v2, unid: 'V', min: 1e-3 },
+  { id: 'modelo', rotulo: 'Modelo', padrao: 'ideal', opcoes: [['ideal', 'Quase ideal'], ['real', 'Real, com perdas']] },
+  { id: 'r1', rotulo: 'R do primário', padrao: 2, unid: 'Ω', min: 1e-3, se: real }, { id: 'l1', rotulo: 'Dispersão do primário', padrao: 5e-3, unid: 'H', min: 0, se: real },
+  { id: 'r2', rotulo: 'R do secundário', padrao: 0.02, unid: 'Ω', min: 1e-4, se: real }, { id: 'l2', rotulo: 'Dispersão do secundário', padrao: 5e-5, unid: 'H', min: 0, se: real },
+  { id: 'rc', rotulo: 'Perdas no ferro', padrao: 2000, unid: 'Ω', min: 1, se: real }, { id: 'lm', rotulo: 'Magnetização', padrao: 2, unid: 'H', min: 1e-6, se: real },
+];
+// shortcut: núcleo sem saturação nem histerese; trocar a magnetização por curva B-H quando houver lição de corrente de partida.
+const nucleo = (v: Peca['v']): Nucleo => ({ n: num(v.v1) / num(v.v2), ...(real(v) ? { r1: num(v.r1), l1: Math.max(1e-9, num(v.l1)), rc: num(v.rc), lm: num(v.lm), r2: num(v.r2), l2: Math.max(1e-9, num(v.l2)) } : { r1: 1e-3, l1: 1e-9, rc: 1e9, lm: 1e3, r2: 1e-3, l2: 1e-9 }) });
+const bobina = (x: number, y0: number, n: number, lado: 1 | -1) => `<path d="M${x} ${y0}${`a6 6 0 0 ${lado > 0 ? 1 : 0} 0 12`.repeat(n)}"/>`;
+const ponto = (x: number, y: number) => `<circle class="cheio" cx="${x}" cy="${y}" r="2.6"/>`;
+const trafoDesenho = '<path d="M-40-20H-12V-18M-40 20H-12V18M40-20H12V-18M40 20H12V18"/>' + bobina(-12, -18, 3, 1) + bobina(12, -18, 3, -1) + ponto(-20, -12) + ponto(20, -12);
+
+const DISPARO: Campo[] = [
+  { id: 'modo', rotulo: 'Disparo', padrao: 'porta', opcoes: [['porta', 'Corrente na porta'], ['angulo', 'Por ângulo, automático']] },
+  { id: 'alfa', rotulo: 'Ângulo de disparo α', padrao: 60, unid: '°', min: 0, max: 179, se: (v) => v.modo === 'angulo' },
+];
+const REDE: Campo = { id: 'f', rotulo: 'Frequência da rede', padrao: 60, unid: 'Hz', min: 1e-3, se: (v) => v.modo === 'angulo' };
+/** Pulso que começa em ini + α e dura até o fim da meia onda. */
+// O pulso passa de 60° para que dois tiristores vizinhos da ponte trifásica sejam disparados juntos e ela consiga partir.
+const pulso = (v: Peca['v'], ini: number) => (v.modo === 'angulo' ? (t: number) => { const x = t * num(v.f) - (ini + num(v.alfa)) / 360; return x - Math.floor(x) < Math.max(180 - num(v.alfa), 90) / 360; } : undefined);
+// Uns 1,2 V com 10 A.
+const JUNCAO = { is: 10 * Math.exp(-1.2 / 0.05), nvt: 0.05 };
+
 // ---- blocos de controle: o sinal é a tensão em relação ao terra
 const CONTROLE = 'Diagrama de blocos';
 const SEM_LIMITE = Infinity;
@@ -362,6 +402,49 @@ export const TIPOS: Record<string, Tipo> = {
       return [{ t: 'A', a: no('saída'), b: 0, c: no('+'), d: no('−'), ganho: m.ganho, gbw: m.gbw, sr: m.sr, ro: m.ro, min: Math.min(lo, hi), max: Math.max(lo, hi) }];
     },
     rotulo: (v) => String(v.modelo),
+  },
+  trafo: {
+    nome: 'Transformador', grupo: POTENCIA, sigla: 'TR', partes: PARTES_TRAFO, caixa: [-28, -26, 56, 52], campos: camposTrafo(127, 12, 'Tensão do secundário (RMS)'),
+    pinos: [{ n: 'P1', x: -40, y: -20 }, { n: 'P2', x: -40, y: 20 }, { n: 'S1', x: 40, y: -20 }, { n: 'S2', x: 40, y: 20 }],
+    desenho: () => trafoDesenho + '<path d="M-2.5-22V22M2.5-22V22"/>',
+    elementos: (v, no) => { const k = nucleo(v); return [...primario(no('P1'), no('P2'), no, k), ...secundario('', no('S1'), no('S2'), no('P2'), no, k)]; },
+    rotulo: (v) => `${v.v1}:${v.v2} V`.replaceAll('.', ','),
+  },
+  trafoTap: {
+    nome: 'Transformador com tap', grupo: POTENCIA, sigla: 'TR', partes: PARTES_TRAFO, caixa: [-28, -44, 56, 88], campos: camposTrafo(127, 12, 'Tensão de cada metade (RMS)'),
+    pinos: [{ n: 'P1', x: -40, y: -20 }, { n: 'P2', x: -40, y: 20 }, { n: 'S1', x: 40, y: -40 }, { n: 'CT', x: 40, y: 0 }, { n: 'S2', x: 40, y: 40 }],
+    desenho: () => '<path d="M-40-20H-12V-18M-40 20H-12V18M40-40H12V-36M40 0H12M40 40H12V36M-2.5-38V38M2.5-38V38"/>' + bobina(-12, -18, 3, 1) + bobina(12, -36, 6, -1) + ponto(-20, -12) + ponto(20, -31) + ponto(20, 9),
+    elementos: (v, no) => { const k = nucleo(v); return [...primario(no('P1'), no('P2'), no, k), ...secundario('', no('S1'), no('CT'), no('P2'), no, k), ...secundario('b', no('CT'), no('S2'), no('P2'), no, k)]; },
+    rotulo: (v) => `${v.v1}:${v.v2}+${v.v2} V`.replaceAll('.', ','),
+  },
+  acoplados: {
+    nome: 'Indutores acoplados', grupo: POTENCIA, sigla: 'LA', partes: PARTES_TRAFO, caixa: [-28, -26, 56, 52],
+    campos: [{ id: 'l1', rotulo: 'L do primário', padrao: 1e-3, unid: 'H', min: 1e-9 }, { id: 'l2', rotulo: 'L do secundário', padrao: 1e-3, unid: 'H', min: 1e-9 }, { id: 'k', rotulo: 'Acoplamento k', padrao: 0.98, min: 0.01, max: 1 }, { id: 'r', rotulo: 'Resistência de cada lado', padrao: 0.05, unid: 'Ω', min: 1e-4 }],
+    pinos: [{ n: 'P1', x: -40, y: -20 }, { n: 'P2', x: -40, y: 20 }, { n: 'S1', x: 40, y: -20 }, { n: 'S2', x: 40, y: 20 }],
+    desenho: () => trafoDesenho,
+    // Toda a dispersão fica no primário: L1(1 − k²); a relação k·√(L1/L2) devolve L2 e M = k·√(L1·L2).
+    elementos: (v, no) => { const [a, b, q] = [num(v.l1), num(v.l2), num(v.k)], k: Nucleo = { n: q * Math.sqrt(a / b), r1: num(v.r), l1: Math.max(a * 1e-9, a * (1 - q * q)), rc: 1e9, lm: a * q * q, r2: num(v.r), l2: b * 1e-9 }; return [...primario(no('P1'), no('P2'), no, k), ...secundario('', no('S1'), no('S2'), no('P2'), no, k)]; },
+    rotulo: (v) => `k ${String(v.k).replace('.', ',')}`,
+  },
+  scr: {
+    nome: 'Tiristor (SCR)', grupo: POTENCIA, sigla: 'TH', partes: ['A–K', 'porta', 'G–K', 'G–K R'], caixa: [-28, -18, 56, 48],
+    pinos: [{ n: 'A', x: -40, y: 0 }, { n: 'K', x: 40, y: 0 }, { n: 'G', x: 20, y: 40 }],
+    campos: [...DISPARO, { id: 'ini', rotulo: 'α conta a partir de', padrao: 0, unid: '°', se: (v) => v.modo === 'angulo' }, REDE],
+    desenho: (v) => pernas(11) + `<path class="fundo" d="M-11-11V11L11 0Z"/><path d="M11-11V11"/><path${v.modo === 'angulo' ? ' stroke-dasharray="3 4"' : ''} d="M11 4L20 16V40"/>`,
+    // shortcut: sem ruptura por tensão, dv/dt nem tempo de apagamento; corrente de disparo 10 mA e de manutenção 20 mA.
+    elementos: (v, no) => [{ t: 'D', a: no('A'), b: no('K'), ...JUNCAO, porta: { em: 1, liga: 0.01, solta: 0.02, pulso: pulso(v, num(v.ini)) } }, { t: 'R', a: no('G'), b: no('#g'), r: 20, lento: true }, { t: 'D', a: no('#g'), b: no('K'), is: 1e-14, nvt: 0.02585 }, { t: 'R', a: no('G'), b: no('K'), r: 1000, lento: true }],
+    rotulo: (v) => (v.modo === 'angulo' ? `α ${v.alfa}°` : ''),
+  },
+  triac: {
+    nome: 'TRIAC', grupo: POTENCIA, sigla: 'TC', partes: ['ida', 'volta', 'porta', 'G–MT1', 'MT1–G', 'G–MT1 R'], caixa: [-28, -24, 56, 54],
+    pinos: [{ n: 'MT2', x: -40, y: 0 }, { n: 'MT1', x: 40, y: 0 }, { n: 'G', x: 20, y: 40 }], campos: [...DISPARO, REDE],
+    desenho: (v) => pernas(12) + `<path class="fundo" d="M-12-22V0L12-11ZM12 22V0L-12 11Z"/><path d="M-12-22V22M12-22V22"/><path${v.modo === 'angulo' ? ' stroke-dasharray="3 4"' : ''} d="M12 10L20 20V40"/>`,
+    elementos: (v, no) => {
+      const [m2, m1, g, x] = [no('MT2'), no('MT1'), no('G'), no('#g')];
+      return [{ t: 'D', a: m2, b: m1, ...JUNCAO, porta: { em: 2, liga: 0.01, solta: 0.02, pulso: pulso(v, 0) } }, { t: 'D', a: m1, b: m2, ...JUNCAO, porta: { em: 1, liga: 0.01, solta: 0.02, pulso: pulso(v, 180) } },
+        { t: 'R', a: g, b: x, r: 20, lento: true }, { t: 'D', a: x, b: m1, is: 1e-14, nvt: 0.02585 }, { t: 'D', a: m1, b: x, is: 1e-14, nvt: 0.02585 }, { t: 'R', a: g, b: m1, r: 1000, lento: true }];
+    },
+    rotulo: (v) => (v.modo === 'angulo' ? `α ${v.alfa}°` : ''),
   },
   soma: {
     nome: 'Somador', grupo: CONTROLE, sigla: 'S', partes: internos, caixa: [-24, -24, 48, 48],
@@ -636,10 +719,11 @@ export const TIPOS: Record<string, Tipo> = {
     elementos: (_, no) => [{ t: 'V', a: no('+'), b: no('−'), v: () => 0 }],
   },
   wattimetro: {
-    nome: 'Wattímetro', grupo: 'Medição', sigla: 'W', caixa: [-24, -24, 48, 48], campos: [],
+    nome: 'Wattímetro', grupo: 'Medição', sigla: 'W', caixa: [-24, -24, 48, 48],
+    campos: [{ id: 'modo', rotulo: 'Mostrar', padrao: 'p', opcoes: [['p', 'Potência ativa'], ['s', 'Potência aparente'], ['fp', 'Fator de potência']] }],
     // Corrente entra por I+ e sai por I−; a tensão é lida entre V+ e V−.
     pinos: [{ n: 'I+', x: -40, y: 0 }, { n: 'I−', x: 40, y: 0 }, { n: 'V+', x: 0, y: -40 }, { n: 'V−', x: 0, y: 40 }],
-    desenho: () => pernas(18) + '<circle class="fundo" r="18"/><path d="M0-40V-18M0 18V40M-32-12h8M-28-16v8M8-32h8M12-36v8"/><text class="letra" y="6">W</text>',
+    desenho: (v) => pernas(18) + `<circle class="fundo" r="18"/><path d="M0-40V-18M0 18V40M-32-12h8M-28-16v8M8-32h8M12-36v8"/><text class="letra" y="6">${v.modo === 's' ? 'VA' : v.modo === 'fp' ? 'FP' : 'W'}</text>`,
     elementos: (_, no) => [{ t: 'V', a: no('I+'), b: no('I−'), v: () => 0 }, { t: 'R', a: no('V+'), b: no('V−'), r: 1e7 }],
   },
   canal: {

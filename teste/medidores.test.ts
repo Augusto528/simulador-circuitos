@@ -101,3 +101,9 @@ test('versão nova e número da versão igual nos dois lugares', () => {
   assert.equal(`${/versionName "(.+)"/.exec(readFileSync('android/app/build.gradle', 'utf8'))![1]}.0`, pacote);
   assert.deepEqual([0.3, 1, 2.1, 7, 0].map(escala125).map((x) => Number(x.toPrecision(3))), [0.5, 1, 5, 10, 1]);
 });
+
+test('sem borda nova, a tela acompanha o sinal em vez de congelar no último gatilho', () => {
+  const p = montar([['fonte', { v: 5 }], ['chave'], ['resistor', { r: 1000 }], ['canal']], ['fonte1.+ chave1.a', 'chave1.b resistor1.a', 'resistor1.b fonte1.−', 'canal1.+ resistor1.a', 'canal1.− resistor1.b', 'terra1.terra fonte1.−']);
+  const s = new Simulacao(p), chave = p.pecas.find((q) => q.id === 'chave1')!; s.rodar(0.1); chave.v.on = 1; s.atualizar('chave1'); s.rodar(0.2);
+  const r = s.registro!; assert.ok(r.inicioDaTela(0, 1) < 0.1); s.rodar(1); assert.ok(Math.abs(r.inicioDaTela(0, 1) - (r.fim - r.janela)) < 1e-9);
+});
