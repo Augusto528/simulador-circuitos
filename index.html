@@ -14,19 +14,21 @@
   <div class="topo"><div>
     <h1>Simulador de circuitos</h1>
     <label>Tema <select id="tema"><option value="auto">Do aparelho</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
+    <div id="partes"><button data-parte="bancada">Bancada</button><button data-parte="estudos">Estudos</button></div>
   </div>
-  <div id="comecar">
+  <div id="comecar" class="bancada">
     <button id="emBranco">Circuito em branco<small>Monte do zero, peça por peça</small></button>
     <button data-placa="uno" data-nome="Projeto Uno">Arduino Uno<small>Placa, código e serial</small></button>
     <button data-placa="nano" data-nome="Projeto Nano">Arduino Nano<small>Placa, código e serial</small></button>
     <button data-placa="m8086" data-nome="Projeto 8086">Assembly 8086<small>Montador, passo a passo e 8255</small></button>
     <button id="abrirArquivo">Abrir arquivo<small>Projeto exportado, do Drive ou do aparelho</small></button>
   </div></div>
-  <h2>Meus projetos</h2>
+  <div class="bancada"><h2>Meus projetos</h2>
   <p id="semProjetos" hidden>O que você criar fica guardado neste aparelho e aparece aqui.</p>
   <ul id="lista" class="grade"></ul>
   <h2>Exemplos para abrir e mudar</h2>
-  <div id="exemplos" class="grade"></div>
+  <div id="exemplos" class="grade"></div></div>
+  <div id="estudos"></div>
   <input id="arquivo" type="file" hidden>
 </section>
 <header hidden>

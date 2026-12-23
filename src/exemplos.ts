@@ -1,9 +1,9 @@
 // Circuitos prontos da tela inicial.
 import { exemploBlink, novaPeca, novoProjeto, OSC_PADRAO, type Osc, type Projeto } from './projeto.ts';
 
-type P = [tipo: string, x: number, y: number, rot?: number, v?: Record<string, number | string>];
+export type P = [tipo: string, x: number, y: number, rot?: number, v?: Record<string, number | string>];
 
-function monta(nome: string, pecas: P[], fios: string[], mais: { codigo?: string; abas?: Projeto['abas']; osc?: Partial<Osc> } = {}): Projeto {
+export function monta(nome: string, pecas: P[], fios: string[], mais: { codigo?: string; abas?: Projeto['abas']; osc?: Partial<Osc> } = {}): Projeto {
   const p = novoProjeto(nome);
   for (const [tipo, x, y, rot = 0, v] of pecas) { const q = novaPeca(tipo, x, y, p.pecas); q.rot = rot; Object.assign(q.v, v); p.pecas.push(q); }
   const ponta = (s: string) => { const i = s.indexOf('.'); return { peca: s.slice(0, i), pino: s.slice(i + 1) }; };

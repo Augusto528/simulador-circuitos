@@ -41,7 +41,7 @@ export function ligarInicio(a: AcoesInicio) {
   }));
 }
 
-function cena(p: Projeto | null) {
+export function cena(p: Projeto | null) {
   const d = document.createElement('span');
   d.className = 'cena';
   if (p?.pecas.length) d.innerHTML = miniatura(p);

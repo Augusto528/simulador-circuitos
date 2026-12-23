@@ -6,13 +6,13 @@
 :root {
   --papel: #f1f6fb; --grade: #b9cbdc; --painel: #ffffff; --painel2: #e6eef6; --tinta: #0e2338; --suave: #41586e; --borda: #7f97ae;
   --casca: #0f3057; --casca2: #1d4a7d; --claro: #ffffff; --claro2: #c3d8ee;
-  --amarelo: #ffc21a; --acento: #1659a8; --acento-fundo: #dbe9f8; --fio: #1659a8; --verde: #12773a; --vermelho: #b9251f; --erro-fundo: #fdeae8; --leitura: #a33c00;
+  --amarelo: #ffc21a; --acento: #1659a8; --acento-fundo: #dbe9f8; --fio: #1659a8; --verde: #12773a; --vermelho: #b9251f; --erro-fundo: #fdeae8; --leitura: #a33c00; --certo: #12773a; --errado: #b9251f;
   --c-chave: #7a2ea0; --c-tipo: #0b6f73; --c-texto: #a32a1c; --c-num: #96500a; --c-nota: #52697f; --c-nome: #1659a8;
   --quente: #d3221a; --frio: #1c4fe0; --neutro: #4a5a68; color-scheme: light; font: 17px/1.4 'Atkinson Hyperlegible Next', system-ui, Roboto, sans-serif; color: var(--tinta);
 }
 :root[data-tema=escuro] {
   --papel: #0d1c2c; --grade: #2c4459; --painel: #15293d; --painel2: #1e374f; --tinta: #eef5fc; --suave: #b3c7da; --borda: #5f7d99;
-  --casca: #08131f; --casca2: #1e4a78; --acento: #7cb8ff; --acento-fundo: #1f4468; --fio: #7cb8ff; --verde: #178a47; --vermelho: #cf3a33; --erro-fundo: #4a1f1f; --leitura: #ffc46b;
+  --casca: #08131f; --casca2: #1e4a78; --acento: #7cb8ff; --acento-fundo: #1f4468; --fio: #7cb8ff; --verde: #178a47; --vermelho: #cf3a33; --erro-fundo: #4a1f1f; --leitura: #ffc46b; --certo: #7fe0a5; --errado: #ff9c94;
   --c-chave: #d9a5ff; --c-tipo: #6fdde0; --c-texto: #ffaa96; --c-num: #ffc46b; --c-nota: #9db4c9; --c-nome: #8cc3ff;
   --quente: #ff6a5e; --frio: #6f9bff; --neutro: #a9bac9; color-scheme: dark;
 }
@@ -62,6 +62,23 @@ nav [aria-selected=true] { background: var(--casca2); border-color: var(--claro2
 .cena svg { width: 100%; height: 150px; }
 .legenda { padding: 10px 12px; } .legenda b, .legenda small { display: block; } .legenda b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .legenda small { font-size: 14px; font-weight: 400; color: var(--suave); }
 .acoes { display: flex; gap: 6px; margin-top: 6px; } .acoes > * { flex: 1 1 auto; font-size: 14px; padding: 0 6px; }
+
+/* ---- estudos */
+#partes { flex: 1 1 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 420px; }
+#partes button { background: transparent; color: #fff; border-color: var(--claro2); font-size: 18px; } #partes [aria-pressed=true] { background: #fff; color: var(--casca); }
+#inicio:not([data-parte=estudos]) #estudos, #inicio[data-parte=estudos] .bancada { display: none !important; }
+#estudos h2 { margin: 24px 0 10px; } #estudos h3 { font-size: 19px; margin: 26px 0 8px; } #estudos p { line-height: 1.55; font-size: 18px; margin: 10px 0; }
+#estudos .volta { margin-top: 18px; } #estudos .suave { color: var(--suave); font-size: 16px; } #estudos .ler { max-width: 760px; }
+#estudos .disciplina { padding: 14px 16px; min-height: 92px; justify-content: center; gap: 4px; } #estudos .disciplina b { font-size: 18px; } #estudos .disciplina small { font-size: 15px; font-weight: 400; color: var(--suave); }
+#estudos details { border-bottom: 1px solid var(--grade); } #estudos summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 17px; cursor: pointer; } #estudos summary::after { content: '+'; font-size: 22px; } #estudos [open] > summary::after { content: '−'; }
+#estudos .conta { background: var(--painel); border-left: 4px solid var(--acento); padding: 8px 14px; margin: 6px 0; font-size: 19px; line-height: 1.9; overflow-x: auto; white-space: nowrap; }
+.fr { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; line-height: 1.25; font-size: .92em; margin: 0 2px; } .fr > span:first-child { border-bottom: 1.5px solid; padding: 0 4px 2px; } .fr > span:last-child { padding: 2px 4px 0; }
+#estudos :is(sub, sup) { font-size: .72em; line-height: 0; }
+#estudos .pratica { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 4px 18px; align-items: center; background: var(--painel); border: 1.5px solid var(--borda); border-radius: 10px; overflow: hidden; } #estudos .pratica .cena { height: 100%; min-height: 170px; border: 0; } #estudos .pratica > div { padding: 6px 16px 14px 0; }
+#estudos .exercicio { border: 1.5px solid var(--borda); border-radius: 10px; background: var(--painel); padding: 6px 16px 14px; margin: 12px 0; } #estudos .exercicio form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } #estudos .exercicio input { width: 180px; } #estudos .exercicio output { flex: 1 1 100%; font-size: 17px; } #estudos .exercicio [data-certo=true] { color: var(--certo); font-weight: 700; } #estudos .exercicio [data-certo=false] { color: var(--errado); font-weight: 700; }
+#estudos .principal { background: var(--amarelo); border-color: var(--amarelo); color: #1c1500; }
+#estudos .passar { display: flex; justify-content: space-between; gap: 10px; margin-top: 28px; }
+@media (max-width: 700px) { #estudos .pratica { grid-template-columns: 1fr; } #estudos .pratica > div { padding: 0 16px 14px; } }
 
 /* ---- editor */
 main { flex: 1; min-height: 0; display: flex; background: var(--papel); }

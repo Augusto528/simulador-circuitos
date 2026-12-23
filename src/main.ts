@@ -13,6 +13,7 @@ import { Depuracao } from './depurar.ts';
 import { Esquema } from './esquema.ts';
 import { abrirCurva, TEM_CURVA, TRANSISTOR } from './telaCurva.ts';
 import * as guardar from './guardar.ts';
+import { abrirParte, ligarEstudos, voltarLicao } from './telaEstudos.ts';
 import { ligarInicio, mostrarProjetos, type AcoesInicio } from './inicio.ts';
 import { Osciloscopio } from './osciloscopio.ts';
 import { MAX_CANAIS, MAX_SONDAS, TIPOS } from './pecas.ts';
@@ -495,7 +496,7 @@ async function inicio() {
   await mostrarProjetos(acoes);
   for (const e of ['header', 'main']) $(e).hidden = true;
   $('#inicio').hidden = false;
-  $('#inicio').scrollTop = 0;
+  abrirParte();
 }
 async function tentar(f: () => Promise<unknown>) {
   try { avisar(''); await f(); } catch (e) { avisar(erroDe(e)); }
@@ -506,6 +507,7 @@ const acoes: AcoesInicio = {
   renomear: async (k, nome) => { const p = await guardar.carregar(k); p.nome = nome; await guardar.salvar(k, p); },
 };
 ligarInicio(acoes);
+ligarEstudos(acoes);
 $('#irInicio').onclick = () => void tentar(inicio);
 $('#abrirArquivo').onclick = () => $('#arquivo').click();
 $<HTMLInputElement>('#arquivo').onchange = (e) => void tentar(async () => {
@@ -519,6 +521,7 @@ if (Capacitor.isNativePlatform()) void App.addListener('backButton', () => {
   const d = document.querySelector<HTMLDialogElement>('dialog[open]');
   if (d) d.close();
   else if ($('#inicio').hidden) void tentar(inicio);
+  else if (voltarLicao()) return;
   else void App.minimizeApp();
 });
 
