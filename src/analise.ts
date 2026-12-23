@@ -6,6 +6,7 @@ import { ABERTO, ErroCircuito, FECHADO, type Elemento } from './mna.ts';
 import { nomeCurto, pinoNoMundo, TIPOS, type Peca } from './pecas.ts';
 import type { Projeto } from './projeto.ts';
 import { numerarNos } from './simulacao.ts';
+import { raizesDe, type Fatores } from './polinomio.ts';
 import { mostrarValor } from './valor.ts';
 
 export interface Cx { re: number; im: number }
@@ -41,6 +42,25 @@ export function resolverCx(A: Cx[][], z: Cx[]): Cx[] {
     z[l] = sobre(z[l], A[l][l]);
   }
   return z;
+}
+
+/** Derivada do logaritmo de det(G + sC), nas primeiras n linhas e colunas: o traço de (G + sC)⁻¹C. Null se o determinante é zero. */
+function dlogDet(G: Float64Array[], C: Float64Array[], n: number, s: Cx): Cx | null {
+  const L = 4 * n, M = Array.from({ length: n }, (_, l) => { const r = new Float64Array(L); for (let c = 0; c < n; c++) { r[2 * c] = G[l][c] + s.re * C[l][c]; r[2 * c + 1] = s.im * C[l][c]; r[2 * (n + c)] = C[l][c]; } return r; });
+  for (let c = 0; c < n; c++) {
+    let p = c, m = 0;
+    for (let l = c; l < n; l++) { const a = Math.hypot(M[l][2 * c], M[l][2 * c + 1]); if (a > m) { m = a; p = l; } }
+    if (!m) return null;
+    [M[c], M[p]] = [M[p], M[c]];
+    const P = M[c], re = P[2 * c] / m / m, im = -P[2 * c + 1] / m / m;
+    for (let k = 2 * c; k < L; k += 2) { const x = P[k], y = P[k + 1]; P[k] = x * re - y * im; P[k + 1] = x * im + y * re; }
+    for (let l = 0; l < n; l++) {
+      if (l === c) continue;
+      const Q = M[l], a = Q[2 * c], b = Q[2 * c + 1];
+      if (a || b) for (let k = 2 * c; k < L; k += 2) { Q[k] -= a * P[k] - b * P[k + 1]; Q[k + 1] -= a * P[k + 1] + b * P[k]; }
+    }
+  }
+  return M.reduce((t, r, i) => cx(t.re + r[2 * (n + i)], t.im + r[2 * (n + i) + 1]), cx(0));
 }
 
 type Ramo = Elemento & { peca: string; nome: string };
@@ -247,6 +267,52 @@ export class Analise {
   ganho(j: number, a: number, b: number): (f: number) => Cx {
     const din = this.din(), fontes = this.ramos.map((_, k) => cx(k === j ? 1 : 0));
     return (f) => { const { v } = this.resolver(2 * Math.PI * f, fontes, din); return menos(v[a], v[b]); };
+  }
+
+  /**
+   * Função de transferência do ramo-fonte `j` até a tensão entre a e b, em polos, zeros e ganho.
+   * Monta (G + sC)x = b; os polos são as raízes do determinante, e os zeros, as do sistema aumentado com a saída.
+   */
+  laplace(j: number, a: number, b: number): Fatores {
+    const din = this.din();
+    let n = this.nos - 1;
+    const k = this.ramos.map((e) => (e.t === 'V' || e.t === 'L' ? n++ : -1)), x = this.ramos.map((e) => (e.t === 'A' && e.gbw < Infinity ? n++ : -1));
+    const zerada = () => Array.from({ length: n + 1 }, () => new Float64Array(n + 1)), G = zerada(), C = zerada();
+    const pos = (M: Float64Array[], l: number, c: number, v: number) => { if (l >= 0 && c >= 0) M[l][c] += v; };
+    const par = (M: Float64Array[], p: number, q: number, r: number, t: number, g: number) => { pos(M, p - 1, r - 1, g); pos(M, q - 1, t - 1, g); pos(M, p - 1, t - 1, -g); pos(M, q - 1, r - 1, -g); };
+    for (let i = 0; i < this.nos - 1; i++) G[i][i] = GMIN;
+    this.ramos.forEach((e, i) => {
+      if (k[i] >= 0) {
+        pos(G, e.a - 1, k[i], 1); pos(G, e.b - 1, k[i], -1); pos(G, k[i], e.a - 1, 1); pos(G, k[i], e.b - 1, -1);
+        if (e.t === 'L') C[k[i]][k[i]] = -e.l; else if (i === j) G[k[i]][n] = 1;
+        return;
+      }
+      if (e.t === 'C') par(C, e.a, e.b, e.a, e.b, e.c);
+      else if (e.t === 'I') { if (i === j) { pos(G, e.a - 1, n, -1); pos(G, e.b - 1, n, 1); } }
+      else par(G, e.a, e.b, e.a, e.b, e.t === 'R' ? 1 / e.r : din[i].go);
+      if (!ehAtivo(e)) return;
+      if (x[i] >= 0 && e.t === 'A') {
+        // A entrada passa por um polo próprio: (1 + sT)·x = vc − vd.
+        pos(G, e.a - 1, x[i], din[i].gm); pos(G, e.b - 1, x[i], -din[i].gm); G[x[i]][x[i]] = 1; C[x[i]][x[i]] = e.ganho / (2 * Math.PI * e.gbw);
+        pos(G, x[i], e.c - 1, -1); pos(G, x[i], e.d - 1, 1);
+      } else par(G, e.a, e.b, e.c, e.d, din[i].gm);
+      if (e.t === 'Q') { par(G, e.c, e.d, e.c, e.d, din[i].gi); par(G, e.c, e.d, e.a, e.b, din[i].gr); }
+    });
+    pos(G, n, a - 1, 1); pos(G, n, b - 1, -1);
+    const polos = raizesDe((s) => dlogDet(G, C, n, s)), H = (s: Cx) => { const { v } = this.emS(G, C, n, s); return v; };
+    // Um ponto fora do eixo real e longe dos polos dá o ganho; se H é nula ali, é nula sempre.
+    const w = Math.max(1, ...polos.map(modulo)), s0 = cx(1.7 * w, 0.6 * w), h0 = H(s0);
+    if (modulo(h0) < 1e-13) return { ganho: 0, zeros: [], polos: [] };
+    let zeros = raizesDe((s) => dlogDet(G, C, n + 1, s));
+    const ps = [...polos];
+    zeros = zeros.filter((z) => { const i = ps.findIndex((p) => modulo(menos(p, z)) <= 1e-6 * modulo(z)); if (i >= 0) ps.splice(i, 1); return i < 0; });
+    const f = zeros.reduce((q, z) => vezes(q, menos(s0, z)), cx(1)), g = ps.reduce((q, p) => vezes(q, menos(s0, p)), cx(1));
+    return { ganho: sobre(vezes(h0, g), f).re, zeros, polos: ps };
+  }
+  /** Saída com entrada 1 na frequência complexa s. */
+  private emS(G: Float64Array[], C: Float64Array[], n: number, s: Cx) {
+    const A = Array.from({ length: n }, (_, l) => Array.from({ length: n }, (_, c) => cx(G[l][c] + s.re * C[l][c], s.im * C[l][c]))), z = Array.from({ length: n }, (_, l) => cx(G[l][n]));
+    return { v: resolverCx(A, z).reduce((t, x, i) => soma(t, escala(x, G[n][i])), cx(0)) };
   }
 
   /** Os dois nós de uma peça. Canal com o − solto mede em relação ao terra. */

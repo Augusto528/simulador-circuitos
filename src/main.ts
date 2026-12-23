@@ -37,7 +37,7 @@ let eeprom = new EEPROMMemoryBackend(1024);
 const esquema = new Esquema(document.querySelector<SVGSVGElement>('#tela')!, $('#dicaPino'));
 const osc = new Osciloscopio($('#painelOsc'));
 const cpu = new Tela8086($('#painelCpu'));
-const analise = new TelaAnalise($('#painelAnalise'), (m) => esquema.marcar(m));
+const analise = new TelaAnalise($('#painelAnalise'), (m) => esquema.marcar(m), (p) => void tentar(() => criar(p)));
 
 /** O painel lateral mostra o que o projeto usa: osciloscópio se há canal, código se há Uno. */
 function painel() {

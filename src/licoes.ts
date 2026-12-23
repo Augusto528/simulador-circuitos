@@ -1,6 +1,7 @@
 // Lições da área de estudos. As ementas vêm do PPC; a teoria é resumo próprio. Todo número é conferido em teste/licoes.test.ts.
 // Escrita das contas: V_2 é índice, x^2 ou x^{…} é expoente, [a//b] é fração. Parágrafo que começa com "=" é fórmula.
 import { EXEMPLOS, monta, type P } from './exemplos.ts';
+import { SINAIS } from './licoesSinais.ts';
 import type { Projeto } from './projeto.ts';
 
 export type Exercicio = { pergunta: string; resolucao: string } & (
@@ -462,6 +463,7 @@ export const LICOES: Record<string, Licao[]> = {
         { pergunta: 'Relé de 5 V com bobina de 70 Ω. Qual é a corrente no coletor, desprezando a queda no transistor?', unidade: 'A', resposta: 5 / 70, resolucao: '[5//70] = 71,4 mA: demais para o pino do Arduino, tranquilo para o transistor.' },
         { pergunta: 'Com β = 100 e o dobro da corrente mínima de base, qual é o resistor de base para um pino de 5 V?', unidade: 'Ω', resposta: 4.3 / (2 * 5 / 70 / 100), tol: 0.03, resolucao: 'I_B = 2 · [71,4//100] = 1,43 mA e R_B = [4,3//0,00143] = 3 kΩ.' }] },
   ],
+  ...SINAIS,
 };
 
 function exemploBlinkLicao(): Projeto { return EXEMPLOS[0].projeto(); }

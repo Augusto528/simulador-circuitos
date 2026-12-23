@@ -1,7 +1,10 @@
 // Cada número das lições é refeito por outro caminho: o motor no tempo, a análise por equações ou a CPU emulada.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Analise, modulo } from '../src/analise.ts';
+import { Analise, cx, modulo } from '../src/analise.ts';
+import { bode as varrer } from '../src/bode.ts';
+import { espectro, fft, harmonicas } from '../src/espectro.ts';
+import { analogico, circuitoLC, emFir, emS, fir, iir, type Pedido } from '../src/filtros.ts';
 import { lerFuncao, minimizar, produtos } from '../src/booleana.ts';
 import { corrigir, escrever, lerResposta } from '../src/corrigir.ts';
 import { EMENTAS } from '../src/ementas.ts';
@@ -38,7 +41,50 @@ const al = async (codigo: string) => { const r = montarAsm(codigo); assert.ok(r.
 const ec = (rc: number, va: number) => { const p = montar([['fonte', { v: 12 }], ['resistor', { r: rc }], ['npn', { beta: 200, va }], ['corrente', { i: 1e-3 }], ['capacitor', { c: 1 }], ['gerador', { amp: 1e-3, f: 1000, dc: 2 }], ['canal']],
   ['fonte1.+ resistor1.a', 'resistor1.b npn1.C', 'npn1.B gerador1.+', 'npn1.E corrente1.entra', 'corrente1.sai fonte1.−', 'capacitor1.a npn1.E', 'capacitor1.b fonte1.−', 'gerador1.− fonte1.−', 'canal1.+ npn1.C', 'canal1.− fonte1.−', 'terra1.terra fonte1.−'].filter((f) => !f.startsWith('terra'))); return p; };
 
+const SIS = 'ELE15947', FIL = 'ELE15954';
+/** Harmônicas de um canal da prática, já em regime. */
+const harm = (id: string, v: Record<string, number | string>, c = 0) => { const p = pratica(SIS, id, v); return harmonicas(corrida(p, 0.12).registro!, c, 0.06, 0.12)!; };
+const polosDe = (cod: string, id: string, v: Record<string, number | string> = {}) => { const p = pratica(cod, id, v), a = new Analise(p); return a.laplace(a.ramos.findIndex((e) => e.peca === 'gerador1'), ...a.porta(p.pecas.find((q) => q.id === 'canal1')!)); };
+const ped = (m: Partial<Pedido>): Pedido => ({ faixa: 'baixas', n: 3, ond: 0, f1: 1000, f2: 2000, fs: 1000, ...m }), aten = (p: Pedido, f: number) => -20 * Math.log10(modulo(emS(analogico(p), cx(0, 2 * Math.PI * f))));
+const menorOrdem = (ond: number) => [1, 2, 3, 4, 5, 6, 7].find((n) => aten(ped({ n, ond }), 3000) >= 40)!;
+/** Frequência mais baixa que dá as mesmas amostras. */
+const vista = (f: number, fs: number) => { for (let g = 0; g <= fs / 2; g++) if (Array.from({ length: 50 }, (_, n) => Math.abs(Math.cos((2 * Math.PI * f * n) / fs) - Math.cos((2 * Math.PI * g * n) / fs))).every((d) => d < 1e-9)) return g; return NaN; };
+/** Raia da FFT em que cai um tom. */
+const raia = (f: number, fs: number, n: number) => { const re = Float64Array.from({ length: n }, (_, i) => Math.cos((2 * Math.PI * f * i) / fs)), im = new Float64Array(n); fft(re, im); const m = Array.from(re.subarray(0, n / 2), (x, k) => Math.hypot(x, im[k])), k = m.indexOf(Math.max(...m)); return m.every((x, i) => i === k || x < 1e-6 * m[k]) ? k : -1; };
+const pulso = (t: number) => { const s = corrida(pratica(SIS, 'convolucao'), 0.0201); return s.registro!.valorEm(0, t)!; };
+
 const CONFERE: Record<string, () => number | Promise<number>> = {
+  [`${SIS}/fourier/0`]: () => harm('fourier', {}).amp[2],
+  [`${SIS}/fourier/1`]: () => harm('fourier', { 'gerador1.onda': 'triangular' }).amp[0],
+  [`${SIS}/fourier/2`]: () => { const h = harm('fourier', {}); return 100 * Math.sqrt((25 / (h.amp[0] ** 2 / 2)) - 1); }, // RMS da quadrada é 5 V
+  [`${SIS}/frequencia/0`]: () => harm('frequencia', {}).amp[2],
+  [`${SIS}/frequencia/1`]: () => { const p = pratica(SIS, 'frequencia'), a = new Analise(p), H = a.ganho(a.ramos.findIndex((e) => e.peca === 'gerador1'), ...a.porta(p.pecas.find((q) => q.id === 'canal1')!))(1 / (2 * Math.PI * 1e-3)); return (Math.atan2(H.im, H.re) * 180) / Math.PI; },
+  [`${SIS}/convolucao/0`]: () => pulso(2e-3),
+  [`${SIS}/convolucao/1`]: () => pulso(3e-3),
+  [`${SIS}/laplace/0`]: () => modulo(polosDe(SIS, 'laplace').polos[0]),
+  [`${SIS}/laplace/1`]: () => { const p = polosDe(SIS, 'laplace').polos[0]; return -p.re / modulo(p); },
+  [`${SIS}/laplace/2`]: () => { const s = corrida(pratica(SIS, 'laplace'), 4.9e-3); return 100 * (s.registro!.medir(0, 0, 4.9e-3)!.max - 1); },
+  [`${SIS}/amostragem/0`]: async () => { const p = pratica(SIS, 'amostragem'), s = new Simulacao(p, await hexDe(p.codigo)); s.rodar(0.45); const e = espectro(s.registro!, 0, 0.05, 0.45); let k = 2; for (let i = 2; i * e.df < 50; i++) if (e.amp[i] > e.amp[k]) k = i; return k * e.df; },
+  [`${SIS}/amostragem/1`]: () => vista(2300, 1000),
+  [`${SIS}/amostragem/2`]: () => { let fs = 5000; while (vista(3400, fs) !== 3400) fs += 100; return fs; },
+  [`${SIS}/dft/0`]: () => 1000 / raia(1000, 8000, 1024),
+  [`${SIS}/dft/1`]: () => { let n = 8; while (raia(0.5, 64, n) !== 1) n *= 2; return n / 64; },
+  [`${SIS}/transformada-z/0`]: () => { let y = 0; for (let i = 0; i < 10; i++) y = 0.9 * y + 0.1; return y; },
+  [`${SIS}/transformada-z/1`]: () => { const s = corrida(pratica(SIS, 'convolucao', { 'capacitor1.c': 1e-5, 'gerador1.f': 10, 'gerador1.ciclo': 50 }), 0.04), r = s.registro!; return (5 - r.valorEm(0, 0.03)!) / (5 - r.valorEm(0, 0.029)!); },
+  [`${FIL}/butterworth/0`]: () => aten(ped({}), 2000),
+  [`${FIL}/butterworth/1`]: () => menorOrdem(0),
+  [`${FIL}/chebyshev/0`]: () => menorOrdem(1),
+  [`${FIL}/chebyshev/1`]: () => { let m = 1; for (let f = 1; f <= 1000; f++) m = Math.min(m, 10 ** (-aten(ped({ ond: 1 }), f) / 20)); return m; },
+  [`${FIL}/escada/0`]: () => busca((c) => { const p = pratica(FIL, 'escada', { 'capacitor1.c': c, 'capacitor2.c': c }); return bode(p, 1e4) - Math.SQRT1_2 / 2; }, 2e-8, 4e-8),
+  [`${FIL}/escada/1`]: () => { const b = circuitoLC(ped({ f1: 1e4 }), 600); return Number(b.pecas.find((q) => q.tipo === 'indutor')!.v.l); },
+  [`${FIL}/transformacao/0`]: () => varrer((f) => emS(analogico(ped({ faixa: 'faixa', n: 1, f1: 300, f2: 3400 })), cx(0, 2 * Math.PI * f)), 100, 1e4).pico.f,
+  [`${FIL}/transformacao/1`]: () => Number(circuitoLC(ped({ faixa: 'altas', f1: 1e4 }), 600).pecas.find((q) => q.tipo === 'indutor')!.v.l),
+  [`${FIL}/ativo/0`]: () => busca((c) => bode(pratica(FIL, 'ativo', { 'capacitor1.c': c, 'capacitor2.c': c / 2, 'ampop1.modelo': 'Ideal' }), 1000) - Math.SQRT1_2, 1e-8, 5e-8),
+  [`${FIL}/ativo/1`]: () => { const p = polosDe(FIL, 'ativo', { 'capacitor1.c': 9e-8, 'capacitor2.c': 1e-8, 'ampop1.modelo': 'Ideal' }).polos[0]; return modulo(p) / (-2 * p.re); },
+  [`${FIL}/iir/0`]: () => busca((f) => { const k = 2000, w = 2 * Math.PI * f, z = Math.atan(w / k) * 2; return z / (2 * Math.PI) * 1000 - 250; }, 200, 500),
+  [`${FIL}/iir/1`]: () => iir(ped({ n: 1, f1: 100 })).ganho,
+  [`${FIL}/fir/0`]: () => { const h = fir(ped({ n: 21, f1: 100 }), 'Hamming'), H = emFir(h, 10, 1000); return -Math.atan2(H.im, H.re) / (2 * Math.PI * 10); },
+  [`${FIL}/fir/1`]: () => { let s = 0; const N = 2e4; for (let i = 0; i < N; i++) { const f = -100 + (200 * (i + 0.5)) / N; s += Math.cos((2 * Math.PI * f) / 1000) * (200 / N) / 1000; } return s; },
   [`${LAB}/medir/0`]: () => ler(pratica(LAB, 'medir'), 0.3, 'amperimetro1'),
   [`${LAB}/medir/1`]: () => divisorV(12, 1000, 2000, 10000),
   [`${LAB}/led/0`]: () => { const v = corrida(montar([['corrente', { i: 0.01 }], ['led']], ['corrente1.sai led1.a', 'led1.b corrente1.entra']), 1e-3); return (9 - Math.abs(v.tensao('led1', 'a') - v.tensao('led1', 'b'))) / 0.01; },
@@ -163,7 +209,7 @@ test('lições: ementa existe, contas bem escritas e práticas rodam sem aviso',
   for (const [cod, ls] of Object.entries(LICOES)) {
     assert.ok(EMENTAS.some((e) => e.codigo === cod), cod); assert.equal(new Set(ls.map((l) => l.id)).size, ls.length);
     for (const l of ls) {
-      for (const t of [...l.teoria, ...l.exercicios.flatMap((e) => [e.pergunta, e.resolucao])]) { const s = escrever(t); assert.doesNotMatch(s.replace(/<[^>]*>|INPUT_PULLUP/g, ''), /\/\/|[{}[\]_^]/, `${l.id}: ${s}`); }
+      for (const t of [...l.teoria, ...l.exercicios.flatMap((e) => [e.pergunta, e.resolucao])]) { const s = escrever(t); assert.doesNotMatch(s.replace(/<[^>]*>|INPUT_PULLUP|\[[nk\d]( ?− ?[k\d])?\]/g, ''), /\/\/|[{}[\]_^]/, `${l.id}: ${s}`); }
       const p = lerProjeto(JSON.stringify(l.pratica.projeto()));
       if (jaTestados.has(p.nome)) continue;
       const placa = p.pecas.some((q) => TIPOS[q.tipo].placa), s = corrida(p, 0.1, placa ? (await firmware(p.codigo, p.abas)).hex : undefined);

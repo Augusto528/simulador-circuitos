@@ -6,12 +6,13 @@ import { CORES, linha, preparar } from './grafico.ts';
 import { nomeCurto, TIPOS, type Peca } from './pecas.ts';
 import type { Projeto } from './projeto.ts';
 import { tabelaDoCircuito } from './tabela.ts';
+import { FILTRO_PADRAO, telaFiltros, telaHs, type EstadoHs } from './telaSinais.ts';
 import { lerValor, mostrarValor } from './valor.ts';
 
-type Modo = 'logica' | 'fasores' | 'bode' | 'thevenin' | 'equacoes';
+type Modo = 'logica' | 'hs' | 'filtros' | 'fasores' | 'bode' | 'thevenin' | 'equacoes';
 type Marca = { x: number; y: number; texto: string };
 
-function h<K extends keyof HTMLElementTagNameMap>(tag: K, texto = '', classe = '', ...filhos: (Node | string)[]): HTMLElementTagNameMap[K] {
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, texto = '', classe = '', ...filhos: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (texto) e.textContent = texto;
   if (classe) e.className = classe;
@@ -29,11 +30,13 @@ export class TelaAnalise {
   private faixa: [string, string] = ['', ''];
   private fora = new Set<string>(); // fasores escondidos
   private expressao = '';
+  private estHs: EstadoHs = { texto: '', entrada: 'degrau' };
+  private filtro = { ...FILTRO_PADRAO };
   private p!: Projeto;
-  private corpo: HTMLElement; private botoes: HTMLButtonElement[]; private marcar: (m: Marca[]) => void;
+  private corpo: HTMLElement; private botoes: HTMLButtonElement[]; private marcar: (m: Marca[]) => void; private criar: (p: Projeto) => void;
 
-  constructor(raiz: HTMLElement, marcar: (m: Marca[]) => void) {
-    this.marcar = marcar;
+  constructor(raiz: HTMLElement, marcar: (m: Marca[]) => void, criar: (p: Projeto) => void) {
+    this.marcar = marcar; this.criar = criar;
     this.corpo = raiz.querySelector('.conteudo')!;
     this.botoes = [...raiz.querySelectorAll<HTMLButtonElement>('.modos button')];
     for (const b of this.botoes) b.onclick = () => { this.modo = b.dataset.modo as Modo; this.mostrar(this.p); };
@@ -45,6 +48,13 @@ export class TelaAnalise {
     for (const b of this.botoes) b.setAttribute('aria-pressed', String(b.dataset.modo === this.modo));
     this.corpo.replaceChildren();
     if (this.modo === 'logica') { this.marcar([]); this.logica(); return; }
+    const refazer = () => { const y = this.corpo.scrollTop; this.mostrar(this.p); this.corpo.scrollTop = y; };
+    if (this.modo === 'filtros') { this.marcar([]); telaFiltros(this.corpo, this.filtro, refazer, this.criar); return; }
+    if (this.modo === 'hs') {
+      this.marcar([]);
+      telaHs(this.corpo, this.estHs, refazer, () => { const a = new Analise(p), { ent, sai } = this.portas('H(s)'); return { a, j: a.ramos.findIndex((e) => e.peca === ent.q.id), porta: a.porta(sai.q), campos: [ent.campo, sai.campo] }; });
+      return;
+    }
     let marcas: Marca[] = [];
     try {
       const a = new Analise(p);
@@ -142,11 +152,15 @@ export class TelaAnalise {
   }
 
   // ---- Bode
-  private bode(a: Analise, topo: HTMLElement) {
+  private portas(nome: string) {
     const ent = this.escolha('entrada', 'Entrada', this.p.pecas.filter((q) => ['gerador', 'fonte'].includes(q.tipo)).sort((x, y) => Number(y.tipo === 'gerador') - Number(x.tipo === 'gerador')));
     const sai = this.escolha('saida', 'Saída', this.p.pecas.filter((q) => ['canal', 'voltimetro'].includes(q.tipo)));
-    if (!ent.q) throw new Error('O Bode precisa de um gerador de sinal ou de uma fonte como entrada.');
-    if (!sai.q) throw new Error('Coloque um Canal do osciloscópio ou um Voltímetro no ponto de saída: o Bode mostra essa tensão dividida pela da entrada.');
+    if (!ent.q) throw new Error(`${nome} precisa de um gerador de sinal ou de uma fonte como entrada.`);
+    if (!sai.q) throw new Error(`Coloque um Canal do osciloscópio ou um Voltímetro no ponto de saída: ${nome} usa essa tensão dividida pela da entrada.`);
+    return { ent, sai };
+  }
+  private bode(a: Analise, topo: HTMLElement) {
+    const { ent, sai } = this.portas('O Bode');
     const H = a.ganho(a.ramos.findIndex((e) => e.peca === ent.q.id), ...a.porta(sai.q));
     const auto = faixaAutomatica(H), lidos = this.faixa.map((t) => (t ? lerValor(t) : null));
     let [de, ate] = [lidos[0] ?? auto[0], lidos[1] ?? auto[1]];
@@ -157,15 +171,7 @@ export class TelaAnalise {
       return h('label', '', '', rotulo, e);
     };
     topo.append(ent.campo, sai.campo, campo(0, 'De', de), campo(1, 'Até', ate));
-    const b = bode(H, de, ate), cv = h('canvas'), leitura = h('p', 'Deslize o dedo no gráfico para ler um ponto.');
-    cv.style.height = '380px'; cv.setAttribute('aria-label', 'Diagrama de Bode');
-    this.corpo.append(cv, leitura);
-    desenharBode(cv, b, leitura);
-    const L = this.corpo;
-    if (b.pico.db < -250) { L.append(h('p', 'A saída não depende desta entrada.')); return; }
-    L.append(h('p', `Ganho máximo: ${num(b.pico.db)} dB (${vezesDe(b.pico.db)} vezes) em ${mostrarValor(b.pico.f, 'Hz', 4)}.`));
-    L.append(h('p', b.cortes.length ? `Corte de −3 dB em ${b.cortes.map((c) => mostrarValor(c, 'Hz', 4)).join(' e ')}.` : 'Nenhum corte de −3 dB nesta faixa.'));
-    if (b.cortes.length === 2 && b.pico.f > b.cortes[0] && b.pico.f < b.cortes[1]) L.append(h('p', `Banda de ${mostrarValor(b.cortes[1] - b.cortes[0], 'Hz', 4)}, Q = ${mostrarValor(b.pico.f / (b.cortes[1] - b.cortes[0]), '', 4)}.`));
+    blocoBode(this.corpo, H, de, ate);
   }
 
   // ---- Thévenin e Norton
@@ -209,12 +215,24 @@ export class TelaAnalise {
   }
 }
 
+/** Gráfico, leitura e cortes de uma resposta em frequência. */
+export function blocoBode(L: HTMLElement, H: (f: number) => Cx, de: number, ate: number, fundo?: number) {
+  const b = bode(H, de, ate), cv = h('canvas'), leitura = h('p', 'Deslize o dedo no gráfico para ler um ponto.');
+  cv.style.height = '380px'; cv.setAttribute('aria-label', 'Diagrama de Bode');
+  L.append(cv, leitura);
+  desenharBode(cv, b, leitura, fundo);
+  if (b.pico.db < -250) { L.append(h('p', 'A saída não depende desta entrada.')); return; }
+  L.append(h('p', `Ganho máximo: ${num(b.pico.db)} dB (${vezesDe(b.pico.db)} vezes) em ${mostrarValor(b.pico.f, 'Hz', 4)}.`));
+  L.append(h('p', b.cortes.length ? `Corte de −3 dB em ${b.cortes.map((c) => mostrarValor(c, 'Hz', 4)).join(' e ')}.` : 'Nenhum corte de −3 dB nesta faixa.'));
+  if (b.cortes.length === 2 && b.pico.f > b.cortes[0] && b.pico.f < b.cortes[1]) L.append(h('p', `Banda de ${mostrarValor(b.cortes[1] - b.cortes[0], 'Hz', 4)}, Q = ${mostrarValor(b.pico.f / (b.cortes[1] - b.cortes[0]), '', 4)}.`));
+}
+
 const num = (x: number) => (Math.abs(x) < 5e-4 ? '0' : String(Number(x.toFixed(2)))).replace('.', ',').replace('-', '−');
 
 const vezesDe = (db: number) => String(Number((10 ** (db / 20)).toPrecision(3))).replace('.', ',');
 
 /** Desenha agora e de novo quando o tamanho mudar (girar o aparelho, abrir a aba). */
-function aoVer(cv: HTMLCanvasElement, f: () => void) { new ResizeObserver(f).observe(cv); }
+export function aoVer(cv: HTMLCanvasElement, f: () => void) { new ResizeObserver(f).observe(cv); }
 
 function diagrama(cv: HTMLCanvasElement, fs: { nome: string; cor: string; v: Cx; i?: Cx }[]) {
   aoVer(cv, () => {
@@ -243,12 +261,12 @@ function diagrama(cv: HTMLCanvasElement, fs: { nome: string; cor: string; v: Cx;
   });
 }
 
-function desenharBode(cv: HTMLCanvasElement, b: Bode, leitura: HTMLElement) {
+function desenharBode(cv: HTMLCanvasElement, b: Bode, leitura: HTMLElement, fundo = 160) {
   const lim = (v: number[], passos: number[], folga: number) => {
     const lo = Math.min(...v), hi = Math.max(...v), p = passos.find((k) => (hi - lo + folga) / k <= 6) ?? passos.at(-1)!;
     return { lo: Math.floor((lo - folga / 2) / p) * p, hi: Math.ceil((hi + folga / 2) / p) * p, p };
   };
-  const topo = b.pico.db, M = lim(b.pontos.map((q) => Math.max(q.db, topo - 160)), [1, 2, 5, 10, 20, 40], 2), F = lim(b.pontos.map((q) => q.fase), [5, 15, 30, 45, 90, 180, 360], 4);
+  const topo = b.pico.db, M = lim(b.pontos.map((q) => Math.max(q.db, topo - fundo)), [1, 2, 5, 10, 20, 40], 2), F = lim(b.pontos.map((q) => q.fase), [5, 15, 30, 45, 90, 180, 360], 4);
   const E = 46, desenhar = (dedo?: number) => {
     const p = preparar(cv);
     if (!p) return;

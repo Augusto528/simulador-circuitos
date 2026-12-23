@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ## Versões
 
+- **0.9** (23/12/2026): sinais: função de transferência do circuito ou digitada, com polos, zeros, resposta ao degrau e ao impulso; espectro e distorção harmônica no osciloscópio; projeto de filtros Butterworth, Chebyshev e FIR, que vira rede LC ou programa para o Uno; 14 lições de Sinais e Sistemas e de Filtros.
 - **0.8** (23/12/2026): área de Estudos: 34 lições em seis disciplinas do PPC (Práticas de Laboratório, Circuitos I e II, Circuitos Lógicos, Sistemas Embarcados I, Eletrônica Básica I), com teoria curta, prática que abre no simulador e 73 exercícios corrigidos na hora; ementas das outras disciplinas de Elétrica.
 - **0.7** (23/12/2026): lógica digital: portas, flip-flops D, JK e T, 74161/74163, 74595, 74138, 74151, 74283 e 4511; analisador lógico de 8 pontas; tabela-verdade, mapa de Karnaugh e forma mínima, do circuito ou de uma expressão; três exemplos novos.
 - **0.6** (23/12/2026): módulos do Arduino (LCD, LCD e OLED por I2C, servo, encoder, ultrassom, DHT11/DHT22, teclado), bibliotecas LiquidCrystal, Keypad, EEPROM e attachInterrupt, abas .h e .cpp, depuração com pontos de parada, passo por linha e variáveis; entradas do Arduino lidas no tempo certo depois de um pino mudar.
@@ -45,7 +46,8 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/curva.ts`, `src/telaCurva.ts` | curva I×V |
 | `src/analise.ts`, `src/bode.ts`, `src/telaAnalise.ts` | fasores, Bode, Thévenin, equações; tela deles |
 | `src/inicio.ts`, `src/exemplos.ts`, `src/tema.ts` | tela inicial, circuitos prontos, tema e disposição |
-| `src/licoes.ts`, `src/ementas.ts`, `src/corrigir.ts`, `src/telaEstudos.ts` | lições (para criar uma, acrescente uma entrada e a conferência em `teste/licoes.test.ts`), ementas do PPC, correção, tela |
+| `src/polinomio.ts`, `src/filtros.ts`, `src/espectro.ts`, `src/telaSinais.ts` | polos, zeros e resposta no tempo; projeto de filtros; FFT e harmônicas; telas H(s) e Filtros |
+| `src/licoes.ts`, `src/licoesSinais.ts`, `src/ementas.ts`, `src/corrigir.ts`, `src/telaEstudos.ts` | lições (para criar uma, acrescente uma entrada e a conferência em `teste/licoes.test.ts`), ementas do PPC, correção, tela |
 | `src/versao.ts` | pergunta ao GitHub se há versão nova; sem internet, segue calado |
 | `src/esquema.ts` | desenho por toque |
 | `src/projeto.ts`, `src/guardar.ts` | formato do arquivo, validação, gravação |

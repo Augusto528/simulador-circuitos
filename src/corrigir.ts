@@ -5,7 +5,7 @@ import { lerValor } from './valor.ts';
 
 export function lerResposta(t: string): number | null {
   const s = t.trim(), hex = /^(?:0x([\da-f]+)|([\da-f]+)h)$/i.exec(s);
-  return hex ? parseInt(hex[1] ?? hex[2], 16) : lerValor(s.replace(/\s*(s|W|dB|bits|vezes)$/, ''));
+  return hex ? parseInt(hex[1] ?? hex[2], 16) : lerValor(s.replace(/\s*(rad\/s|s|W|dB|bits|vezes)$/, ''));
 }
 
 /** As duas expressões valem o mesmo para qualquer combinação, mesmo que uma cite menos variáveis. */

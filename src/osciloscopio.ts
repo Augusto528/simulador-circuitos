@@ -1,4 +1,5 @@
 // Tela do osciloscópio: traço, medidas e cursores. As contas ficam em registro.ts.
+import { espectro, harmonicas } from './espectro.ts';
 import { CORES, CORES_CANAL, escala125, linha, preparar, quadriculado } from './grafico.ts';
 import { OSC_PADRAO, type Osc } from './projeto.ts';
 import type { Registro } from './registro.ts';
@@ -20,15 +21,16 @@ export class Osciloscopio {
   private volts = 1; private centro = 0;
   private cursores: [number, number] | null = null; // fração da largura
   private pega = 0;
+  private freq = false; // mostra o espectro no lugar do traço
   private cv: HTMLCanvasElement; private medidas: HTMLElement; private leitura: HTMLElement; private aviso: HTMLElement;
   private sel: Record<'base' | 'vdiv' | 'modo' | 'gatilho', HTMLSelectElement>;
-  private bCongela: HTMLButtonElement; private bCursor: HTMLButtonElement;
+  private bCongela: HTMLButtonElement; private bCursor: HTMLButtonElement; private bEspectro: HTMLButtonElement;
 
   constructor(raiz: HTMLElement) {
     const q = <T extends Element>(s: string) => raiz.querySelector<T>(s)!;
     this.cv = q('canvas'); this.medidas = q('.medidas'); this.leitura = q('.leituraCursor'); this.aviso = q('.vazio');
     this.sel = { base: q('[name=base]'), vdiv: q('[name=vdiv]'), modo: q('[name=modo]'), gatilho: q('[name=gatilho]') };
-    this.bCongela = q('.congela'); this.bCursor = q('.cursores');
+    this.bCongela = q('.congela'); this.bCursor = q('.cursores'); this.bEspectro = q('.espectro');
     this.sel.base.append(...BASES.map((b) => new Option(`${mostrarValor(b, 's')}/div`, String(b))));
     this.sel.vdiv.append(new Option('V/div automático', '0'), ...VDIVS.map((v) => new Option(`${mostrarValor(v, 'V')}/div`, String(v))));
     const mudar = (gravacao: boolean) => () => {
@@ -43,6 +45,7 @@ export class Osciloscopio {
     this.sel.vdiv.onchange = this.sel.gatilho.onchange = mudar(false);
     this.bCongela.onclick = () => { this.congelar(this.parado === null); this.desenhar(); };
     this.bCursor.onclick = () => { this.cursores = this.cursores ? null : [0.3, 0.7]; this.bCursor.setAttribute('aria-pressed', String(!!this.cursores)); this.desenhar(); };
+    this.bEspectro.onclick = () => { this.freq = !this.freq; this.mostrarAjustes(); this.desenhar(); };
     const mover = (e: PointerEvent) => {
       if (!this.cursores || !this.cv.hasPointerCapture(e.pointerId)) return;
       const r = this.cv.getBoundingClientRect();
@@ -81,7 +84,10 @@ export class Osciloscopio {
     this.sel.gatilho.value = `${this.o.gatilho} ${this.o.borda}`;
     this.sel.gatilho.hidden = this.o.doInicio;
     this.bCongela.hidden = this.o.doInicio;
-    this.sel.vdiv.hidden = !this.canais;
+    if (!this.canais) this.freq = false;
+    this.bEspectro.hidden = !this.canais; this.bEspectro.setAttribute('aria-pressed', String(this.freq));
+    this.sel.vdiv.hidden = !this.canais || this.freq;
+    this.bCursor.hidden = this.freq;
   }
   private congelar(sim: boolean) {
     this.parado = sim && this.vivo ? this.t0 : null;
@@ -97,11 +103,12 @@ export class Osciloscopio {
     if (!p) return;
     const { g, w, h: alt } = p;
     // Canais em cima e pontas lógicas embaixo; se só há um tipo, ele usa a tela toda.
-    const h = !sondas ? alt : canais ? alt * Math.max(0.35, 0.75 - 0.05 * sondas) : 0;
+    const h = !sondas || this.freq ? alt : canais ? alt * Math.max(0.35, 0.75 - 0.05 * sondas) : 0;
     quadriculado(g, w, h || alt, NX, h ? NY : 1);
-    this.leitura.hidden = !this.cursores;
+    this.leitura.hidden = !this.cursores || this.freq;
     if (!reg || !reg.n) { this.medidas.replaceChildren(); this.leitura.textContent = 'Toque em Rodar para ver o sinal.'; return; }
     const T = reg.janela, t0 = (this.t0 = this.parado ?? reg.inicioDaTela(this.o.gatilho, this.o.borda)), t1 = t0 + T;
+    if (this.freq) { this.emFrequencia(g, reg, t0, t1, w, h); return; }
     const i0 = Math.max(0, reg.indice(t0) - 1), i1 = Math.min(reg.n, reg.indice(t1) + 1);
 
     let lo = Infinity, hi = -Infinity;
@@ -146,6 +153,28 @@ export class Osciloscopio {
       const dt = Math.abs(b - a);
       this.leitura.textContent = `A: ${mostrarValor(a, 's', 4)}  ${vs(a)}\nB: ${mostrarValor(b, 's', 4)}  ${vs(b)}\nΔt ${mostrarValor(dt, 's', 4)}${dt > 0 ? `   1/Δt ${mostrarValor(1 / dt, 'Hz', 4)}` : ''}`;
     }
+  }
+
+  /** Amplitude de cada frequência no trecho da tela, com as harmônicas do sinal periódico. */
+  private emFrequencia(g: CanvasRenderingContext2D, reg: Registro, t0: number, t1: number, w: number, h: number) {
+    const a = Math.max(t0, reg.comeco), b = Math.min(t1, reg.fim);
+    if (!(b - a > reg.janela * 0.2)) { this.medidas.textContent = 'Juntando sinal para calcular o espectro…'; return; }
+    const es = Array.from({ length: this.canais }, (_, c) => espectro(reg, c, a, b)), df = es[0].df;
+    const maior = Math.max(...es.flatMap((e) => [...e.amp.subarray(2)]), 1e-12), topo = escala125(maior / (NY - 1));
+    // Vai até a última raia que ainda se enxerga; o registro guarda uns 2000 pontos por tela.
+    const ultima = Math.max(...es.map((e) => { let k = 500; while (k > 1 && e.amp[k] < maior * 0.02) k--; return k; })), porDiv = escala125((Math.max(ultima, 10) * df * 1.1) / NX), fim = porDiv * NX;
+    const X = (f: number) => (f / fim) * w, Y = (v: number) => h - 1 - (v / topo / NY) * h;
+    g.lineWidth = 2; g.lineJoin = 'round';
+    es.forEach((e, c) => { g.strokeStyle = CORES_CANAL[c]; g.beginPath(); for (let k = 0; k * df <= fim && k < e.amp.length; k++) g.lineTo(X(k * df), Y(e.amp[k])); g.stroke(); });
+    g.fillStyle = '#c3d8ee'; g.fillText('0 Hz', 4, h - 8);
+    g.textAlign = 'right'; g.fillText(`${mostrarValor(topo, 'V')}/div   ${mostrarValor(porDiv, 'Hz')}/div`, w - 6, 18); g.textAlign = 'left';
+    this.medidas.replaceChildren(...es.map((_, c) => {
+      const m = harmonicas(reg, c, a, b), el = document.createElement('span'), n = document.createElement('b');
+      n.textContent = `CH${c + 1}`; n.style.background = CORES_CANAL[c];
+      const v = (x: number) => mostrarValor(x < 1e-4 * m!.amp[0] ? 0 : x, 'V');
+      el.append(n, m ? ` f ${mostrarValor(m.f, 'Hz', 4)}   ${m.amp.slice(0, 9).map((x, i) => `${i + 1}ª ${v(x)}`).join('   ')}   distorção (DHT) ${String(m.dht < 1e-4 ? 0 : Number((m.dht * 100).toPrecision(3))).replace('.', ',')} %` : ' Sem período inteiro na tela: aumente o tempo por divisão.');
+      return el;
+    }), Object.assign(document.createElement('span'), { textContent: `Amplitudes de pico. Uma raia a cada ${mostrarValor(df, 'Hz')}: mais tempo por divisão separa melhor.` }));
   }
 
   /** Nível de cada ponta no instante, da mais alta para D0, e o número que elas formam. */
