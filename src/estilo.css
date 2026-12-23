@@ -1,0 +1,98 @@
+:root {
+  --papel: #eef2ea; --grade: #d3dccf; --tinta: #1d2b28; --casca: #16302b; --casca2: #21443d; --claro: #f4f7f1;
+  --cobre: #c4622d; --cobre-claro: #ffe3d3; --suave: #5d706a; --erro: #a8261c;
+  font: 16px/1.4 system-ui, Roboto, sans-serif; color: var(--tinta);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }
+body { display: flex; flex-direction: column; background: var(--casca);
+  padding: var(--safe-area-inset-top, env(safe-area-inset-top)) var(--safe-area-inset-right, env(safe-area-inset-right)) var(--safe-area-inset-bottom, env(safe-area-inset-bottom)) var(--safe-area-inset-left, env(safe-area-inset-left)); }
+button { font: inherit; color: inherit; min-height: 44px; padding: 0 14px; border: 1px solid #b9c6b8; border-radius: 8px; background: var(--claro); }
+button:active { background: var(--cobre-claro); }
+button:disabled { opacity: .45; }
+:focus-visible { outline: 3px solid var(--cobre); outline-offset: 2px; }
+.principal { background: var(--cobre); border-color: var(--cobre); color: #fff; font-weight: 600; }
+.principal:active { background: #a34e20; }
+
+header { display: flex; align-items: center; gap: 8px; padding: 6px 10px; color: var(--claro); }
+header button:not(.principal) { background: none; border-color: transparent; }
+.nome { flex: 0 1 auto; min-width: 0; text-align: left; font-weight: 600; line-height: 1.15; padding: 0 8px; }
+.nome span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34vw; }
+.nome small { font-weight: 400; font-size: 12px; color: #a9c1b8; }
+nav { display: flex; margin: 0 auto; }
+nav [aria-selected=true] { background: var(--casca2) !important; }
+#ritmo { font-size: 13px; color: #a9c1b8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#rodar { min-width: 84px; }
+#rodar.parar { background: #f4f7f1; color: var(--casca); border-color: #f4f7f1; }
+#aviso { margin: 0; padding: 8px 16px; background: #fff3cf; color: #4d3a00; }
+
+main { flex: 1; min-height: 0; display: flex; background: var(--papel); }
+#painelCircuito { position: relative; flex: 3; min-width: 0; overflow: hidden; }
+#lado { flex: 2; min-width: 0; display: flex; flex-direction: column; background: #fff; border-left: 1px solid #b9c6b8; }
+#painelCodigo { flex: 3; min-height: 0; display: flex; flex-direction: column; }
+#painelSerial { flex: 1; min-height: 130px; display: flex; flex-direction: column; border-top: 1px solid #b9c6b8; }
+@media (min-width: 900px) { nav { display: none; } #ritmo { margin-left: auto; } }
+@media (max-width: 899px) {
+  main > *, #lado > * { display: none !important; }
+  main[data-aba=circuito] #painelCircuito { display: block !important; }
+  main[data-aba=codigo] #lado, main[data-aba=codigo] #painelCodigo, main[data-aba=serial] #lado, main[data-aba=serial] #painelSerial { display: flex !important; flex: 1; border: 0; }
+  nav button { padding: 0 10px; }
+}
+@media (max-width: 520px) { header { flex-wrap: wrap; } nav { order: 9; width: 100%; } nav button { flex: 1; } #ritmo { margin-left: auto; } .nome span { max-width: 44vw; } }
+
+#editor { flex: 1; min-height: 0; overflow: hidden; }
+.cm-editor { height: 100%; font-size: 15px; }
+.cm-editor.cm-focused { outline: none !important; }
+#erros { max-height: 40%; overflow: auto; padding: 6px; background: #fdecea; color: var(--erro); }
+#erros button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; }
+#erros pre { white-space: pre-wrap; font-size: 12px; margin: 8px; }
+#saida { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 14px; font: 14px/1.4 ui-monospace, 'Roboto Mono', monospace; white-space: pre-wrap; }
+#enviar { display: flex; gap: 6px; padding: 6px; }
+input, select { font: inherit; min-height: 44px; padding: 0 10px; border: 1px solid #b9c6b8; border-radius: 8px; background: #fff; color: inherit; min-width: 0; }
+#entrada { flex: 1; }
+
+#tela { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none;
+  background-image: radial-gradient(var(--grade) 1.4px, transparent 1.5px); }
+#pecas g.peca { stroke: var(--tinta); stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+/* O alvo do toque é sempre o svg: redesenhar no meio do gesto apagaria o alvo. */
+#mundo { pointer-events: none; }
+.toque { stroke: none; fill: transparent; }
+.sel .toque { fill: rgba(196,98,45,.14); stroke: var(--cobre); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.halo { stroke: none; }
+.cheio { fill: var(--tinta); }
+.letra { font: 700 17px system-ui; text-anchor: middle; fill: var(--tinta); stroke: none; }
+.rotulo { font: 600 13px system-ui; text-anchor: middle; fill: var(--tinta); stroke: var(--papel); stroke-width: 4; paint-order: stroke; }
+.leitura { fill: #8b3d14; font-size: 15px; }
+.pino { fill: var(--papel); stroke: var(--tinta); stroke-width: 1.8; }
+.pino.alvo { fill: var(--cobre); stroke: var(--cobre); }
+.placa { fill: #1f6f63; stroke: #12463e; }
+.usb { fill: #c9d0cd; stroke: #7e8a86; } .chip { fill: #20302c; stroke: none; } .furo { fill: #14211e; stroke: none; }
+.serigrafia { font: 600 8.5px system-ui; fill: #e8f3ee; stroke: none; text-anchor: middle; } .serigrafia.grande { font-size: 30px; letter-spacing: 3px; }
+.fio { fill: none; stroke: var(--tinta); stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+.fio.sel { stroke: var(--cobre) !important; stroke-width: 4.5; }
+.fioToque { fill: none; stroke: transparent; stroke-width: 22; }
+#previa path { fill: none; stroke: var(--cobre); stroke-width: 2.6; stroke-dasharray: 7 5; }
+#dicaPino { position: absolute; transform: translate(-50%, -190%); background: var(--casca); color: #fff; padding: 6px 12px; border-radius: 8px; font-weight: 600; pointer-events: none; white-space: nowrap; }
+#ferramentas { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; }
+#paleta { position: absolute; left: 10px; top: 62px; right: 10px; max-width: 540px; max-height: calc(100% - 72px); overflow: auto; background: var(--claro); border: 1px solid #b9c6b8; border-radius: 12px; padding: 4px 12px 12px; }
+#paleta h3 { font-size: 13px; margin: 10px 0 6px; color: var(--suave); }
+#paleta div { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
+#paleta button { height: 84px; padding: 4px; font-size: 13px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+#paleta svg { flex: 1; width: 84px; min-height: 0; }
+#ficha { position: absolute; left: 10px; right: 10px; bottom: 10px; margin: auto; width: fit-content; max-width: calc(100% - 20px); display: flex; flex-wrap: wrap; align-items: end; gap: 10px; background: var(--claro); border: 1px solid #b9c6b8; border-radius: 12px; padding: 10px 12px; }
+#ficha strong { align-self: center; }
+#ficha label { display: grid; font-size: 13px; color: var(--suave); }
+#ficha input { width: 108px; color: var(--tinta); font-size: 16px; } #ficha input[type=range] { width: 200px; accent-color: var(--cobre); padding: 0; }
+#ficha select { color: var(--tinta); font-size: 16px; }
+#ficha input[aria-invalid=true] { border-color: var(--erro); background: #fdecea; }
+dialog { border: 0; border-radius: 14px; padding: 18px; width: min(560px, 94vw); max-height: 86vh; color: var(--tinta); background: var(--claro); }
+dialog::backdrop { background: rgba(10,25,22,.6); }
+dialog h2 { margin: 0 0 10px; font-size: 20px; }
+#lista { list-style: none; margin: 0 0 14px; padding: 0; max-height: 55vh; overflow: auto; }
+#lista li { display: flex; gap: 4px; align-items: center; border-bottom: 1px solid #d3dccf; padding: 4px 0; }
+#lista .abre { flex: 1; min-width: 0; text-align: left; border: 0; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lista .atual { font-weight: 700; }
+#lista button:not(.abre) { padding: 0 9px; font-size: 14px; }
+.linha { display: flex; flex-wrap: wrap; gap: 8px; }
+#saida:empty::before { content: "O que o Arduino enviar por Serial aparece aqui."; color: var(--suave); font-family: system-ui; }

@@ -1,0 +1,80 @@
+import { TIPOS, type Peca } from './pecas.ts';
+
+export interface Ponta { peca: string; pino: string }
+export interface Fio { a: Ponta; b: Ponta; dobras: [number, number][] }
+export interface Projeto { formato: 'simulador-projeto'; versao: 1; nome: string; codigo: string; pecas: Peca[]; fios: Fio[] }
+
+const BLINK = `// Pisca o LED do pino 13
+void setup() {
+  pinMode(13, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(13, HIGH);
+  delay(1000);
+  digitalWrite(13, LOW);
+  delay(1000);
+}
+`;
+
+export function novoProjeto(nome: string): Projeto {
+  return { formato: 'simulador-projeto', versao: 1, nome, codigo: BLINK, pecas: [], fios: [] };
+}
+
+export function novaPeca(tipo: string, x: number, y: number, pecas: Peca[]): Peca {
+  let i = 1;
+  while (pecas.some((p) => p.id === `${tipo}${i}`)) i++;
+  return { id: `${tipo}${i}`, tipo, x, y, rot: 0, v: Object.fromEntries(TIPOS[tipo].campos.map((c) => [c.id, c.padrao])) };
+}
+
+/** Projeto pronto do Blink, com LED externo: serve de primeiro exemplo e de teste. */
+export function exemploBlink(): Projeto {
+  const p = novoProjeto('Pisca LED');
+  const por = (t: string, x: number, y: number, rot = 0) => { const q = novaPeca(t, x, y, p.pecas); q.rot = rot; p.pecas.push(q); return q; };
+  por('uno', 0, 0);
+  const r = por('resistor', -60, -180), led = por('led', 60, -180);
+  r.v.r = 220;
+  p.fios.push(
+    { a: { peca: 'uno1', pino: '13' }, b: { peca: r.id, pino: 'a' }, dobras: [[-120, -180]] },
+    { a: { peca: r.id, pino: 'b' }, b: { peca: led.id, pino: 'a' }, dobras: [] },
+    { a: { peca: led.id, pino: 'b' }, b: { peca: 'uno1', pino: 'GND' }, dobras: [[120, -180], [120, -220], [-160, -220], [-160, -120], [-140, -120]] },
+  );
+  return p;
+}
+
+/** Lê um projeto de fora (arquivo aberto pela pessoa). Recusa o que não entende em vez de consertar calado. */
+export function lerProjeto(texto: string): Projeto {
+  const erro = (m: string): never => { throw new Error(m); };
+  let d: any;
+  try { d = JSON.parse(texto); } catch { return erro('O arquivo não é um projeto: não consegui ler o conteúdo.'); }
+  if (d?.formato !== 'simulador-projeto') erro('O arquivo não é um projeto deste app.');
+  if (d.versao !== 1) erro('O projeto foi feito numa versão mais nova do app.');
+  if (typeof d.nome !== 'string' || typeof d.codigo !== 'string' || !Array.isArray(d.pecas) || !Array.isArray(d.fios)) erro('O projeto está incompleto.');
+  const fin = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+  const ids = new Map<string, string>();
+  const pecas: Peca[] = d.pecas.map((q: any) => {
+    const tipo = Object.hasOwn(TIPOS, q?.tipo) ? TIPOS[q.tipo] : erro(`Peça desconhecida: ${q?.tipo}`);
+    if (typeof q.id !== 'string' || ids.has(q.id) || !fin(q.x) || !fin(q.y) || !fin(q.rot)) erro('Há uma peça com dados inválidos.');
+    ids.set(q.id, q.tipo);
+    const v: Peca['v'] = {};
+    for (const c of tipo.campos) {
+      const x = q.v?.[c.id] ?? c.padrao;
+      const ok = c.opcoes ? c.opcoes.some(([k]) => k === x) : fin(x) && x >= (c.barra ? 0 : c.min ?? -Infinity) && x <= (c.barra ? 100 : Infinity);
+      if (!ok) erro(`Valor inválido em ${tipo.nome}: ${c.rotulo}.`);
+      v[c.id] = x;
+    }
+    if (q.tipo === 'chave' && q.v?.on) v.on = 1;
+    return { id: q.id, tipo: q.tipo, x: q.x, y: q.y, rot: q.rot & 3, v };
+  });
+  const ponta = (p: any): Ponta => {
+    const t = ids.get(p?.peca);
+    if (!t || !TIPOS[t].pinos.some((k) => k.n === p.pino)) erro('Há um fio ligado a um pino que não existe.');
+    return { peca: p.peca, pino: p.pino };
+  };
+  const fios: Fio[] = d.fios.map((f: any) => {
+    if (!Array.isArray(f?.dobras) || !f.dobras.every((q: any) => Array.isArray(q) && fin(q[0]) && fin(q[1]))) erro('Há um fio com dados inválidos.');
+    return { a: ponta(f.a), b: ponta(f.b), dobras: f.dobras.map((q: any) => [q[0], q[1]]) };
+  });
+  if (pecas.filter((p) => p.tipo === 'uno').length > 1) erro('Este app aceita um Arduino Uno por projeto.');
+  return { formato: 'simulador-projeto', versao: 1, nome: d.nome.slice(0, 80), codigo: d.codigo, pecas, fios };
+}

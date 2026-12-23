@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16302b">
+<title>Simulador</title>
+<link rel="stylesheet" href="/src/estilo.css">
+</head>
+<body>
+<header>
+  <button id="abrirProjetos" class="nome" aria-label="Projetos"><span id="nome"></span><small id="salvo"></small></button>
+  <nav role="tablist" id="abas">
+    <button role="tab" data-aba="circuito">Circuito</button>
+    <button role="tab" data-aba="codigo">Código</button>
+    <button role="tab" data-aba="serial">Serial</button>
+  </nav>
+  <output id="ritmo"></output>
+  <button id="rodar" class="principal">Rodar</button>
+</header>
+<p id="aviso" role="status" hidden></p>
+<main data-aba="circuito">
+  <section id="painelCircuito" aria-label="Circuito">
+    <svg id="tela" role="application" aria-label="Desenho do circuito"><g id="mundo"><g id="fios"></g><g id="pecas"></g><g id="previa"></g></g></svg>
+    <div id="dicaPino" hidden></div>
+    <div id="ferramentas">
+      <button id="mais">Componentes</button>
+      <button id="desfazer" aria-label="Desfazer">Desfazer</button>
+      <button id="enquadrar">Enquadrar</button>
+    </div>
+    <div id="paleta" hidden></div>
+    <form id="ficha" hidden></form>
+  </section>
+  <section id="lado">
+    <div id="painelCodigo" aria-label="Código"><div id="editor"></div><div id="erros" hidden></div></div>
+    <div id="painelSerial" aria-label="Monitor serial">
+      <pre id="saida" tabindex="0"></pre>
+      <form id="enviar"><input id="entrada" aria-label="Mensagem para o Arduino" placeholder="Enviar para o Arduino" autocomplete="off"><button>Enviar</button><button type="button" id="limpar">Limpar</button></form>
+    </div>
+  </section>
+</main>
+<dialog id="projetos">
+  <h2>Projetos</h2>
+  <ul id="lista"></ul>
+  <div class="linha"><button id="novo" class="principal">Novo</button><button id="abrirArquivo">Abrir arquivo</button><button id="fecharProjetos">Fechar</button></div>
+  <input id="arquivo" type="file" hidden>
+</dialog>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

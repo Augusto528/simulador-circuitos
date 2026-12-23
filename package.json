@@ -1,0 +1,31 @@
+{
+  "name": "simulador",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preparar": "node scripts/copiar-compilador.mjs",
+    "dev": "npm run preparar && vite",
+    "build": "npm run preparar && tsc && vite build",
+    "test": "node --test teste/*.test.ts",
+    "apk": "npm run build && cap sync android && cd android && gradle -q assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/filesystem": "^8.1.7",
+    "@capacitor/share": "^8.0.4",
+    "@codemirror/lang-cpp": "^6.0.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.4",
+    "avr8js": "^0.21.1",
+    "codemirror": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.2",
+    "@horang-corp/avr-gcc-wasm": "^0.2.0",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
