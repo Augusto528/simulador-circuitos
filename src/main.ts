@@ -2,6 +2,7 @@ import './tema.ts';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { basicSetup, EditorView } from 'codemirror';
+import { Compartment } from '@codemirror/state';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { cpp } from '@codemirror/lang-cpp';
@@ -14,7 +15,9 @@ import { ligarInicio, mostrarProjetos, type AcoesInicio } from './inicio.ts';
 import { Osciloscopio } from './osciloscopio.ts';
 import { MAX_CANAIS, TIPOS } from './pecas.ts';
 import { lerProjeto, novoProjeto, type Projeto } from './projeto.ts';
+import { doDos, montar, type Programa } from './montador.ts';
 import { Simulacao } from './simulacao.ts';
+import { assembly, linhasParadas, marcarLinha, Tela8086 } from './tela8086.ts';
 import { lerValor, mostrarValor } from './valor.ts';
 import { procurarVersao } from './versao.ts';
 
@@ -27,6 +30,7 @@ let sim: Simulacao | null = null;
 let compilando = false;
 const esquema = new Esquema(document.querySelector<SVGSVGElement>('#tela')!, $('#dicaPino'));
 const osc = new Osciloscopio($('#painelOsc'));
+const cpu = new Tela8086($('#painelCpu'));
 const analise = new TelaAnalise($('#painelAnalise'), (m) => esquema.marcar(m));
 
 /** O painel lateral mostra o que o projeto usa: osciloscópio se há canal, código se há Uno. */
@@ -34,6 +38,14 @@ function painel() {
   const canais = projeto.pecas.filter((q) => q.tipo === 'canal').length;
   $('main').toggleAttribute('data-canais', canais > 0);
   $('main').toggleAttribute('data-uno', projeto.pecas.some((q) => TIPOS[q.tipo].placa));
+  const asm = projeto.pecas.some((q) => q.tipo === 'm8086');
+  if (asm !== $('main').hasAttribute('data-asm')) {
+    for (const e of ['main', 'header']) $(e).toggleAttribute('data-asm', asm);
+    editor.dispatch({ effects: lingua.reconfigure(asm ? assembly : cpp()) });
+    $('[data-aba=serial]').textContent = asm ? 'Saída' : 'Serial';
+    $<HTMLInputElement>('#entrada').placeholder = asm ? 'Teclas para o programa' : 'Enviar para o Arduino';
+    cpu.desenhar(sim?.kit);
+  }
   $('#convite').hidden = projeto.pecas.length > 0;
   osc.configurar(projeto.osc, canais);
   analise.mostrar(projeto);
@@ -100,12 +112,15 @@ $('#desfazer').onclick = () => {
 const cores = syntaxHighlighting(HighlightStyle.define([
   { tag: [tags.keyword, tags.processingInstruction], color: 'var(--c-chave)', fontWeight: '700' }, { tag: tags.typeName, color: 'var(--c-tipo)' },
   { tag: [tags.string, tags.character], color: 'var(--c-texto)' }, { tag: [tags.number, tags.bool], color: 'var(--c-num)' },
+  { tag: tags.atom, color: 'var(--c-num)' }, { tag: tags.labelName, color: 'var(--c-nome)', fontWeight: '700' },
   { tag: tags.comment, color: 'var(--c-nota)' }, { tag: tags.function(tags.variableName), color: 'var(--c-nome)' },
 ]));
 let trocando = false;
+const lingua = new Compartment();
 const editor = new EditorView({
   parent: $('#editor'),
-  extensions: [basicSetup, cpp(), cores, EditorView.updateListener.of((u) => {
+  extensions: [basicSetup, lingua.of(cpp()), cores, EditorView.updateListener.of((u) => {
+    if (sim?.kit) sim.kit.paradas = linhasParadas(u.view);
     if (u.docChanged && !trocando) { projeto.codigo = u.state.doc.toString(); agendar(); }
   })],
 });
@@ -150,17 +165,64 @@ function parar() {
   for (const q of projeto.pecas) if (q.tipo === 'botao') q.v.on = 0;
   $('#rodar').textContent = 'Rodar'; $('#rodar').classList.remove('parar');
   $('#ritmo').textContent = '';
+  seguir(0); cpu.desenhar(undefined);
   esquema.desenhar();
 }
 
-async function rodar() {
+/** Linha marcada no editor enquanto o 8086 está parado entre duas instruções. */
+let marcada = 0;
+function seguir(l: number) {
+  if (l === marcada) return;
+  marcada = l;
+  const doc = editor.state.doc, e = [marcarLinha.of(l)];
+  editor.dispatch({ effects: l > 0 && l <= doc.lines ? [...e, EditorView.scrollIntoView(doc.line(l).from, { y: 'nearest', yMargin: 60 })] : e });
+}
+/** Mostra o estado do 8086 depois de um passo ou de uma pausa. */
+function mostrarCpu(passo: boolean) {
+  const k = sim?.kit;
+  if (!k) return;
+  $<HTMLButtonElement>('#continuar').disabled = !!k.fim;
+  $('#continuar').textContent = k.pausada ? 'Continuar' : 'Pausar';
+  seguir(k.pausada && !k.fim ? k.linha : 0);
+  cpu.desenhar(k, passo);
+}
+/** Um passo; `porCima` executa a rotina chamada inteira. */
+async function passo(porCima: boolean) {
+  if (!sim) { await rodar(true); return; }
+  const k = sim.kit;
+  if (!k || k.fim) return;
+  if (!k.pausada) k.pausada = true;
+  else try {
+    const c = k.cpu, [sp, seg] = [c.r[4], c.s[1]], op = c.ler8(seg, c.ip), volta = c.ip + ({ 0xe8: 3, 0x9a: 5, 0xe2: 2 }[op] ?? 0), fim = performance.now() + 1500;
+    sim.passo();
+    // CALL e LOOP: segue até a instrução de baixo, sem travar a tela se ela nunca chegar.
+    if (porCima && volta !== c.ip && [0xe8, 0x9a, 0xe2].includes(op)) while (!(c.s[1] === seg && c.ip === volta && c.r[4] === sp) && !k.fim && !k.esperando && !c.parada && !k.paradas.has(k.linha) && performance.now() < fim) sim.passo();
+  } catch (e) { parar(); return avisar(erroDe(e)); }
+  mostrarCpu(true);
+}
+$('#passo').onclick = () => void passo(false);
+$('#porCima').onclick = () => void passo(true);
+$('#continuar').onclick = () => {
+  const k = sim?.kit;
+  if (!k) return;
+  k.pausada = !k.pausada;
+  mostrarCpu(k.pausada);
+};
+
+async function rodar(passoAPasso = false) {
   if (compilando) return;
   if (sim) return parar();
   avisar(''); mostrarErros([], '');
   esquema.cancelarFio();
   const alvo = projeto;
-  let hex: string | undefined;
-  if (projeto.pecas.some((q) => TIPOS[q.tipo].placa)) {
+  let programa: string | Programa | undefined;
+  if (projeto.pecas.some((q) => q.tipo === 'm8086')) {
+    const r = montar(projeto.codigo);
+    if (!r.ok) { mostrarErros(r.erros, ''); avisar('O programa não montou. Toque num erro para ir até a linha.'); aba('codigo'); return; }
+    programa = r.prog;
+    serial = ''; $('#saida').textContent = '';
+    $('#salvo').title = `${r.prog.bytes} bytes, sintaxe ${r.prog.nasm ? 'NASM' : 'MASM'}`;
+  } else if (projeto.pecas.some((q) => TIPOS[q.tipo].placa)) {
     compilando = true;
     $('#rodar').textContent = 'Compilando…';
     $<HTMLButtonElement>('#rodar').disabled = true;
@@ -170,18 +232,22 @@ async function rodar() {
     $('#rodar').textContent = 'Rodar';
     if (alvo !== projeto) return; // trocou de projeto enquanto compilava
     if (!r.ok) { mostrarErros(r.erros, r.bruto); avisar('O código não compilou. Toque num erro para ir até a linha.'); aba('codigo'); return; }
-    hex = r.hex;
+    programa = r.hex;
     serial = ''; decod.d = new TextDecoder(); $('#saida').textContent = '';
     $('#salvo').title = `${r.bytes} bytes, ${Math.round(r.ms)} ms`;
   } else if (!projeto.pecas.length) return avisar('Coloque um componente para começar.');
   try {
-    sim = new Simulacao(projeto, hex);
-    if (sim.uno) sim.uno.aoEnviar = (b) => { serial = (serial + decod.d.decode(new Uint8Array([b]), { stream: true })).slice(-20000); };
+    sim = new Simulacao(projeto, programa);
+    const k = sim.kit;
+    if (k) {
+      k.pausada = passoAPasso; k.paradas = linhasParadas(editor);
+      k.aoEnviar = (b) => { serial = b === 8 ? serial.slice(0, -1) : b === 12 ? '' : b === 13 || b === 7 ? serial : (serial + (b === 10 ? '\n' : doDos(b))).slice(-20000); };
+    } else if (sim.uno) sim.uno.aoEnviar = (b) => { serial = (serial + decod.d.decode(new Uint8Array([b]), { stream: true })).slice(-20000); };
   } catch (e) { sim = null; return avisar(erroDe(e)); }
   esquema.sim = sim;
   osc.comecar(sim.registro);
   $('#rodar').textContent = 'Parar'; $('#rodar').classList.add('parar');
-  esquema.desenhar(); ficha();
+  esquema.desenhar(); ficha(); mostrarCpu(true);
   ultimo = performance.now(); janela = { real: ultimo, sim: 0 }; quadro = 0;
   requestAnimationFrame(tique);
 }
@@ -197,9 +263,11 @@ function tique(t: number) {
   ultimo = t;
   const fim = performance.now() + 24;
   let n = 0;
-  try {
+  const kit = s.kit, parado = kit?.pausada;
+  if (!parado) try {
     s.rodar(s.circ.t + dt, () => (++n & 15) === 0 && performance.now() > fim);
   } catch (e) { parar(); return avisar(erroDe(e)); }
+  if (kit && !parado && (kit.pausada || quadro % 6 === 0)) mostrarCpu(kit.pausada);
   if (++quadro % 3 === 0) {
     s.medir();
     esquema.atualizar();
@@ -213,9 +281,10 @@ function tique(t: number) {
       if (noFim) pre.scrollTop = pre.scrollHeight;
     }
   }
-  if (t - janela.real > 1000) {
+  if (parado) { $('#ritmo').textContent = ''; janela = { real: t, sim: s.circ.t }; }
+  else if (t - janela.real > 1000) {
     const k = ((s.circ.t - janela.sim) / (t - janela.real)) * 1e5;
-    $('#ritmo').textContent = `${s.circ.t.toFixed(0)} s${k < 95 ? `, a ${k < 1 ? k.toFixed(1) : k.toFixed(0)} % do tempo real` : ''}`;
+    $('#ritmo').textContent = `${s.circ.t.toFixed(0)} s${k < 95 ? `, a ${k < 1 ? k.toFixed(1).replace('.', ',') : k.toFixed(0)} % do tempo real` : ''}`;
     janela = { real: t, sim: s.circ.t };
   }
   requestAnimationFrame(tique);
@@ -225,10 +294,12 @@ esquema.aoAcionar = (q) => sim?.atualizar(q);
 $('#enviar').onsubmit = (e) => {
   e.preventDefault();
   const i = $<HTMLInputElement>('#entrada');
-  if (!sim?.uno) return avisar('Toque em Rodar antes de enviar pela serial.');
-  sim.uno.receber(new TextEncoder().encode(`${i.value}\n`));
+  if (!sim?.uno) return avisar('Toque em Rodar antes de enviar.');
+  if (sim.kit) teclar(i.value); else sim.uno.receber(new TextEncoder().encode(`${i.value}\n`));
   i.value = '';
 };
+const teclar = (t: string) => sim?.kit?.receber(Uint8Array.from(t, (c) => c.charCodeAt(0) & 0xff));
+$('#teclaEnter').onclick = () => { if (!sim?.kit) return avisar('Toque em Rodar antes de enviar.'); teclar('\r'); };
 $('#limpar').onclick = () => { serial = ''; $('#saida').textContent = ''; };
 
 // ---- componentes
@@ -238,9 +309,9 @@ for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
   for (const [k, t] of Object.entries(TIPOS)) {
     if (t.grupo !== grupo) continue;
     const b = document.createElement('button');
-    b.innerHTML = `<svg viewBox="${t.placa ? '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
+    b.innerHTML = `<svg viewBox="${t.placa ? k === 'm8086' ? '-190 -115 380 230' : '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
     b.onclick = () => {
-      if (t.placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita um Arduino por projeto.');
+      if (t.placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita uma placa por projeto.');
       if (k === 'canal' && projeto.pecas.filter((q) => q.tipo === 'canal').length >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);
       if (sim) parar();
       $('#paleta').hidden = true;

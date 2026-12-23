@@ -19,6 +19,7 @@
     <button id="emBranco">Circuito em branco<small>Monte do zero, peça por peça</small></button>
     <button data-placa="uno" data-nome="Projeto Uno">Arduino Uno<small>Placa, código e serial</small></button>
     <button data-placa="nano" data-nome="Projeto Nano">Arduino Nano<small>Placa, código e serial</small></button>
+    <button data-placa="m8086" data-nome="Projeto 8086">Assembly 8086<small>Montador, passo a passo e 8255</small></button>
     <button id="abrirArquivo">Abrir arquivo<small>Projeto exportado, do Drive ou do aparelho</small></button>
   </div></div>
   <h2>Meus projetos</h2>
@@ -34,6 +35,7 @@
   <nav role="tablist" id="abas">
     <button role="tab" data-aba="circuito">Circuito</button>
     <button role="tab" data-aba="codigo">Código</button>
+    <button role="tab" data-aba="cpu">CPU</button>
     <button role="tab" data-aba="serial">Serial</button>
     <button role="tab" data-aba="osc">Sinais</button>
   </nav>
@@ -78,9 +80,20 @@
       <div class="conteudo"></div>
     </div>
     <div id="painelCodigo" aria-label="Código"><div id="editor"></div><div id="erros" hidden></div></div>
+    <div id="painelCpu" aria-label="Processador 8086">
+      <div class="modos"><button type="button" id="passo">Passo</button><button type="button" id="porCima">Por cima</button><button type="button" id="continuar" disabled>Continuar</button></div>
+      <div class="conteudo">
+        <p class="estado" role="status"></p>
+        <div class="regs"></div>
+        <div class="flags"></div>
+        <pre class="portas"></pre>
+        <div class="linha"><select aria-label="O que ver da memória"><option value="var">Variáveis</option><option value="pilha">Pilha</option><option value="end">Endereço</option></select><input value="DS:0000" aria-label="Endereço" autocapitalize="characters" autocomplete="off" hidden></div>
+        <pre class="mem"></pre>
+      </div>
+    </div>
     <div id="painelSerial" aria-label="Monitor serial">
       <pre id="saida" tabindex="0"></pre>
-      <form id="enviar"><input id="entrada" aria-label="Mensagem para o Arduino" placeholder="Enviar para o Arduino" autocomplete="off"><button>Enviar</button><button type="button" id="limpar">Limpar</button></form>
+      <form id="enviar"><input id="entrada" aria-label="Mensagem para o Arduino" placeholder="Enviar para o Arduino" autocomplete="off"><button>Enviar</button><button type="button" id="teclaEnter">Enter</button><button type="button" id="limpar">Limpar</button></form>
     </div>
   </section>
 </main>

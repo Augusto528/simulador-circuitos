@@ -5,6 +5,8 @@ import { nomeCurto, TIPOS } from './pecas.ts';
 import { OSC_PADRAO, type Projeto } from './projeto.ts';
 import { Registro } from './registro.ts';
 import { Uno } from './uno.ts';
+import { Kit8086 } from './kit8086.ts';
+import type { Programa } from './montador.ts';
 
 const PASSO_MAX = 50e-6;
 const chave = (peca: string, pino: string) => `${peca}.${pino}`;
@@ -39,7 +41,7 @@ export function numerarNos(p: Projeto): { no: Map<string, number>; total: number
 
 export class Simulacao {
   circ: Circuito;
-  uno?: Uno;
+  uno?: Uno | Kit8086;
   avisos = new Set<string>();
   passoMax = PASSO_MAX;
   private no: Map<string, number>;
@@ -54,14 +56,15 @@ export class Simulacao {
   private tMedida = 0.1;
   private p: Projeto;
 
-  constructor(p: Projeto, hex?: string) {
+  /** `programa`: o .hex do Arduino ou o que o montador do 8086 devolveu. */
+  constructor(p: Projeto, programa?: string | Programa) {
     this.p = p;
     const { no, total } = numerarNos(p);
     this.no = no;
     let nos = total;
     const els: Elemento[] = [];
     const uno = p.pecas.find((q) => TIPOS[q.tipo].placa);
-    if (uno && hex) this.uno = new Uno(hex);
+    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
     const ligados = new Set(p.fios.flatMap((f) => [chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino)]));
 
     for (const q of p.pecas) {
@@ -72,10 +75,9 @@ export class Simulacao {
     if (uno) for (const { n } of TIPOS[uno.tipo].pinos) {
       if (!ligados.has(chave(uno.id, n)) || n.startsWith('GND')) continue;
       const a = no.get(chave(uno.id, n))!;
-      const meio = nos++;
       if (n !== '5V' && n !== '3V3') this.pinosUno.push({ pino: n, no: a, el: els.length });
       const v = n === '3V3' ? 3.3 : n === '5V' ? 5 : 0;
-      els.push({ t: 'V', a: meio, b: 0, v: () => v }, { t: 'R', a: meio, b: a, r: v ? 0.05 : 1e9 });
+      els.push({ t: 'P', a, b: 0, v, r: v ? 0.05 : 1e9 });
     }
     this.circ = new Circuito(nos, els);
     for (const q of p.pecas) {
@@ -148,14 +150,23 @@ export class Simulacao {
     };
   }
 
+  get kit() { return this.uno instanceof Kit8086 ? this.uno : undefined; }
+
+  /** Uma instrução do 8086; o circuito acompanha. */
+  passo() {
+    const k = this.kit!;
+    k.instrucao();
+    this.circ.avancar(k.tempo, this.passoMax);
+    this.lerPinos();
+  }
+
   private acionarPinos() {
     for (const { pino, el } of this.pinosUno) {
       const { v, r } = this.uno!.saida(pino);
-      const fonte = this.circ.els[el], res = this.circ.els[el + 1];
-      if (fonte.t !== 'V' || res.t !== 'R') continue;
-      if (fonte.v(0) !== v || res.r !== r) {
-        fonte.v = () => v;
-        res.r = r;
+      const e = this.circ.els[el];
+      if (e.t !== 'P') continue;
+      if (e.v !== v || e.r !== r) {
+        e.v = v; e.r = r;
         this.circ.degrau();
       }
     }
@@ -172,8 +183,10 @@ export class Simulacao {
       const alvo = Math.min(ate, circ.t + passoMax);
       if (uno) {
         uno.executarAte(alvo);
-        circ.avancar(Math.max(alvo, uno.tempo), passoMax);
+        const pausa = this.kit?.pausada;
+        circ.avancar(pausa ? uno.tempo : Math.max(alvo, uno.tempo), passoMax);
         this.lerPinos();
+        if (pausa) return;
       } else circ.avancar(alvo, passoMax);
     }
   }
@@ -200,6 +213,7 @@ export class Simulacao {
 
   /** Corrente média desde a última chamada, que é o brilho que o olho enxerga, e os avisos. */
   medir() {
+    this.kit?.avisos.forEach((a) => this.avisos.add(a));
     for (const q of this.p.pecas) {
       const [ini, fim] = this.faixa.get(q.id)!;
       if (ini === fim) continue;
@@ -209,7 +223,8 @@ export class Simulacao {
       if (['led', 'rgb', 'display7'].includes(q.tipo) && i.some((x) => x > 0.03)) this.avisos.add('Corrente acima de 30 mA num LED: na bancada ele queimaria. Aumente o resistor.');
     }
     for (const { pino, el } of this.pinosUno) {
-      if (Math.abs(this.circ.els[el + 1].i0) > 0.04) this.avisos.add(`Pino ${pino} do Arduino passou de 40 mA, o limite do ATmega328P.`);
+      const i = Math.abs(this.circ.els[el].i0);
+      if (this.kit ? i > 0.01 : i > 0.04) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} do Arduino passou de 40 mA, o limite do ATmega328P.`);
     }
   }
 

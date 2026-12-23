@@ -62,6 +62,132 @@ void loop() {
 }
 `;
 
+const CHAVES = `; Lê as chaves em PB0 a PB3 e mostra o valor nos LEDs de PA0 a PA3
+PORTA_A  equ 60h
+PORTA_B  equ 61h
+CONTROLE equ 63h
+
+    org 100h
+    mov al, 82h         ; porta A saída, porta B entrada, modo 0
+    out CONTROLE, al
+
+volta:
+    in al, PORTA_B
+    and al, 0fh         ; só os 4 bits das chaves
+    out PORTA_A, al
+    jmp volta
+`;
+
+const SOMA = `; Soma os números de um vetor e escreve o total
+; Toque em Passo na aba CPU para ver cada instrução
+.model small
+.stack 100h
+
+.data
+vetor  dw 12, 30, 7, 101, 50
+QUANT  equ ($ - vetor) / 2
+total  dw ?
+texto  db 'Total: $'
+
+.code
+principal proc
+    mov ax, @data
+    mov ds, ax
+
+    xor ax, ax          ; acumulador
+    mov cx, QUANT
+    mov si, offset vetor
+soma:
+    add ax, [si]
+    add si, 2
+    loop soma
+    mov total, ax
+
+    mov ah, 9
+    mov dx, offset texto
+    int 21h
+    mov ax, total
+    call escreve
+
+    mov ax, 4c00h
+    int 21h
+principal endp
+
+; Escreve AX em decimal: empilha os restos da divisão por 10
+escreve proc
+    mov bx, 10
+    xor cx, cx
+divide:
+    xor dx, dx
+    div bx
+    push dx
+    inc cx
+    cmp ax, 0
+    jne divide
+mostra:
+    pop dx
+    add dl, '0'
+    mov ah, 2
+    int 21h
+    loop mostra
+    ret
+escreve endp
+end principal
+`;
+
+const CONTADOR = `; Conta de 0 a 9 no display a cada pulso em INTR (sintaxe do NASM)
+segment code
+..start:
+    mov ax, data
+    mov ds, ax
+    mov ax, stack
+    mov ss, ax
+    mov sp, stacktop
+
+    mov al, 80h             ; 8255: todas as portas como saída
+    out 63h, al
+
+    xor ax, ax              ; vetor 08h: endereço 0000:0020h
+    mov es, ax
+    cli
+    mov word [es:8*4], conta
+    mov word [es:8*4+2], cs
+    sti
+    call mostra
+
+.espera:
+    hlt                     ; dorme até a interrupção
+    jmp .espera
+
+conta:                      ; rotina de interrupção
+    push ax
+    inc byte [numero]
+    cmp byte [numero], 10
+    jb .ok
+    mov byte [numero], 0
+.ok:
+    call mostra
+    pop ax
+    iret
+
+mostra:
+    push bx
+    mov bx, tabela
+    mov al, [numero]
+    xlatb                   ; AL = tabela[AL]
+    out 60h, al
+    pop bx
+    ret
+
+segment data
+numero: db 0
+tabela: db 3Fh, 06h, 5Bh, 4Fh, 66h, 6Dh, 7Dh, 07h, 7Fh, 6Fh
+
+segment stack stack
+    resb 256
+stacktop:
+`;
+
 export const EXEMPLOS: { sobre: string; projeto: () => Projeto }[] = [
   { sobre: 'Primeiro programa do Arduino', projeto: exemploBlink },
   { sobre: 'Entrada analógica e monitor serial', projeto: () => monta('Potenciômetro na serial', [['uno', 0, 0], ['pot', 0, 190]], ['uno1.5V pot1.a', 'uno1.GND3 pot1.b', 'uno1.A0 pot1.cursor'], { codigo: POT }) },
@@ -86,6 +212,29 @@ export const EXEMPLOS: { sobre: string; projeto: () => Projeto }[] = [
     ['uno1.9 resistor1.a -40,-180', 'resistor1.b nmos1.G', 'nmos1.G resistor2.a 200,-180', 'resistor2.b nmos1.S 200,-20 300,-20', 'nmos1.D motor1.−', 'motor1.+ diodo1.b', 'diodo1.a motor1.− 440,-240 300,-240', 'diodo1.b fonte1.+ 520,-340', 'fonte1.− nmos1.S 520,-20 300,-20', 'uno1.GND2 resistor2.b -20,130 200,130'], { codigo: MOTOR }) },
   { sobre: 'O Arduino liga uma carga de 12 V', projeto: () => monta('Relé com transistor', [['uno', 0, 0], ['resistor', 60, -160, 0, { r: 1000 }], ['npn', 180, -160], ['rele', 300, -260], ['diodo', 200, -260, 3], ['fonte', 460, -180, 1, { v: 12 }], ['resistor', 400, -300, 0, { r: 1000 }], ['led', 500, -300]],
     ['uno1.13 resistor1.a -120,-160', 'resistor1.b npn1.B', 'npn1.C rele1.A2', 'diodo1.a npn1.C', 'diodo1.b rele1.A1', 'uno1.5V rele1.A1 -40,150 -190,150 -190,-300 240,-300', 'npn1.E uno1.GND2 200,130 -20,130', 'rele1.COM fonte1.+', 'rele1.NA resistor2.a', 'resistor2.b led1.a', 'led1.b fonte1.− 560,-300 560,-140', 'fonte1.− npn1.E 460,-100 200,-100']) },
+  { sobre: 'Assembly 8086: toque nas chaves com ele rodando', projeto: () => monta('8086: chaves e LEDs', [['m8086', 0, 0],
+    ...[0, 1, 2, 3].map((i): P => ['resistor', -20 - 100 * i, -160, 1, { r: 470 }]), ...[0, 1, 2, 3].map((i): P => ['led', -20 - 100 * i, -240, 3]),
+    ...[0, 1, 2, 3].map((i): P => ['chave', 160 + 130 * i, -240, 1]), ...[0, 1, 2, 3].map((i): P => ['resistor', 160 + 130 * i, -160, 1, { r: 10000 }])],
+    [...[0, 1, 2, 3].flatMap((i) => [`m80861.PA${i} resistor${i + 1}.b ${-20 - 20 * i},${-110 + 8 * i} ${-20 - 100 * i},${-110 + 8 * i}`, `resistor${i + 1}.a led${i + 1}.a`, ...(i ? [`led${i}.b led${i + 1}.b`] : []),
+      `chave${i + 1}.b resistor${i + 5}.a`, ...(i ? [`chave${i}.a chave${i + 1}.a`, `resistor${i + 4}.b resistor${i + 5}.b`] : []),
+      `m80861.PB${i} chave${i + 1}.b ${160 - 20 * i},${-76 - 8 * i} ${134 + 130 * i},${-76 - 8 * i} ${134 + 130 * i},-200`]),
+    'm80861.5V chave4.a 100,110 660,110 660,-280', 'm80861.GND resistor8.b 120,90 550,90', 'led4.b m80861.GND2 -360,-280 -360,120 140,120'], { codigo: CHAVES }) },
+  { sobre: 'Assembly 8086 no estilo MASM: siga passo a passo', projeto: () => monta('8086: soma de um vetor', [['m8086', 0, 0]], [], { codigo: SOMA }) },
+  { sobre: 'Assembly 8086 no estilo NASM, com interrupção', projeto: () => monta('8086: contador no display', [['m8086', 0, 0], ['display7', 180, -300], ...[0, 1, 2, 3, 4, 5, 6].map((i): P => ['resistor', 20 - 100 * i, -170, 1, { r: 330 }]), ['gerador', 60, 160, 1, { onda: 'quadrada', amp: 2.5, dc: 2.5, f: 1 }]],
+    [...[0, 1, 2, 3, 4, 5, 6].flatMap((i) => [`m80861.PA${i} resistor${i + 1}.b ${-20 - 20 * i},${-120 + 7 * i} ${20 - 100 * i},${-120 + 7 * i}`,
+      `resistor${i + 1}.a display71.${'abcdefg'[i]} ${i < 4 ? `${20 - 100 * i},${-360 + 40 * i}` : `${20 - 100 * i},${-380 - 20 * (i - 4)} ${260 + 20 * (i - 4)},${-380 - 20 * (i - 4)} ${260 + 20 * (i - 4)},${-360 + 40 * (i - 4)}`}`]),
+    'display71.comum m80861.GND3 180,-200 220,-200 220,90 160,90', 'gerador1.+ m80861.INTR', 'gerador1.− m80861.GND 60,220 120,220'], { codigo: CONTADOR }) },
 ];
 
 export const VAZIO_ARDUINO = 'void setup() {\n  \n}\n\nvoid loop() {\n  \n}\n';
+export const VAZIO_8086 = `org 100h
+
+    mov ah, 9
+    mov dx, offset texto
+    int 21h         ; escreve o texto até o $
+
+    mov ax, 4c00h
+    int 21h         ; termina
+
+texto db 'Pronto$'
+`;

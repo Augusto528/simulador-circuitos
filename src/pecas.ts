@@ -99,6 +99,11 @@ function mosfet(pol: 1 | -1): Tipo {
   };
 }
 
+const pinosKit: Pino[] = [
+  ...['PA7', 'PA6', 'PA5', 'PA4', 'PA3', 'PA2', 'PA1', 'PA0', '', 'PB7', 'PB6', 'PB5', 'PB4', 'PB3', 'PB2', 'PB1', 'PB0'].map((n, i) => ({ n, x: -160 + 20 * i, y: -60 })),
+  ...['PC7', 'PC6', 'PC5', 'PC4', 'PC3', 'PC2', 'PC1', 'PC0', '', 'NMI', '', 'INTR', '', '5V', 'GND', 'GND2', 'GND3'].map((n, i) => ({ n, x: -160 + 20 * i, y: 60 })),
+].filter((p) => p.n);
+
 const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia" x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND')}</text>`).join('');
 
 /** Junção e resistência interna de um LED: 20 mA na tensão direta da cor. */
@@ -128,6 +133,18 @@ export const TIPOS: Record<string, Tipo> = {
     desenho: (_, l) =>
       `<rect class="placa" x="-160" y="-58" width="320" height="116" rx="8"/><rect class="usb" x="-172" y="-16" width="40" height="32" rx="3"/><rect class="chip" x="-26" y="-18" width="36" height="36" rx="3"/>
        <text class="serigrafia grande" style="font-size:20px" x="80" y="7">NANO</text><circle cx="-90" cy="0" r="5" stroke="none" fill="${l?.led13 ? '#ffb02e' : '#35524b'}"/><text class="serigrafia" x="-78" y="4" style="text-anchor:start">L (13)</text>` + furos(pinosNano),
+    elementos: () => [],
+  },
+  m8086: {
+    nome: 'Kit 8086 com 8255', grupo: 'Placas', placa: true, pinos: pinosKit, caixa: [-180, -44, 360, 88],
+    campos: [
+      { id: 'base', rotulo: 'Endereço do 8255', padrao: '96', opcoes: [[0, '00h'], [0x20, '20h'], [0x40, '40h'], [0x60, '60h'], [0x80, '80h'], [0xe0, 'E0h'], [0x300, '300h'], [0x378, '378h']].map(([k, n]) => [String(k), String(n)]) },
+      { id: 'passo', rotulo: 'Portas A, B, C e controle', padrao: '1', opcoes: [['1', 'Seguidas: +0, +1, +2, +3'], ['2', 'Pares: +0, +2, +4, +6']] },
+      { id: 'mhz', rotulo: 'Clock', padrao: '5', opcoes: [['1', '1 MHz'], ['4.77', '4,77 MHz'], ['5', '5 MHz'], ['8', '8 MHz'], ['10', '10 MHz']] },
+      { id: 'vetor', rotulo: 'Tipo da interrupção INTR', padrao: '8', opcoes: [['8', '08h'], ['32', '20h'], ['64', '40h'], ['96', '60h'], ['128', '80h'], ['255', 'FFh']] },
+    ],
+    desenho: () => `<rect class="placa" x="-180" y="-68" width="360" height="136" rx="10"/><rect class="chip" x="-150" y="-17" width="130" height="34" rx="3"/><rect class="chip" x="20" y="-17" width="130" height="34" rx="3"/>
+       <text class="serigrafia" style="font-size:17px" x="-85" y="6">8086</text><text class="serigrafia" style="font-size:17px" x="85" y="6">8255</text>` + furos(pinosKit),
     elementos: () => [],
   },
   resistor: {

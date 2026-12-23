@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Analise } from '../src/analise.ts';
 import { EXEMPLOS } from '../src/exemplos.ts';
 import { TIPOS } from '../src/pecas.ts';
+import { montar as montarAsm } from '../src/montador.ts';
 import { lerProjeto } from '../src/projeto.ts';
 import { Simulacao } from '../src/simulacao.ts';
 import { hexDe, montar, perto } from './util.ts';
@@ -59,7 +60,9 @@ test('display e RGB: só o segmento ligado conduz, nos dois tipos de comum', () 
 test('exemplos abrem, compilam e rodam sem aviso', async () => {
   for (const e of EXEMPLOS) {
     const p = lerProjeto(JSON.stringify(e.projeto())), placa = p.pecas.some((q) => TIPOS[q.tipo].placa);
-    const s = new Simulacao(p, placa ? await hexDe(p.codigo) : undefined);
+    let prog: ConstructorParameters<typeof Simulacao>[1];
+    if (p.pecas.some((q) => q.tipo === 'm8086')) { const r = montarAsm(p.codigo); assert.ok(r.ok, JSON.stringify(r)); prog = r.prog; } else if (placa) prog = await hexDe(p.codigo);
+    const s = new Simulacao(p, prog);
     s.rodar(0.05); s.medir();
     assert.deepEqual([...s.avisos], [], p.nome);
     const a = new Analise(p); if (!placa) for (const f of a.frequencias()) { a.linhas(f); a.nodais(f); if (!a.ativos.length) a.malhas(f); }

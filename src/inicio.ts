@@ -1,6 +1,6 @@
 // Tela inicial: começar do zero, abrir um exemplo ou voltar a um projeto.
 import { miniatura } from './esquema.ts';
-import { EXEMPLOS, VAZIO_ARDUINO } from './exemplos.ts';
+import { EXEMPLOS, VAZIO_8086, VAZIO_ARDUINO } from './exemplos.ts';
 import * as guardar from './guardar.ts';
 import { novaPeca, novoProjeto, type Projeto } from './projeto.ts';
 
@@ -28,7 +28,7 @@ export function ligarInicio(a: AcoesInicio) {
   document.querySelectorAll<HTMLButtonElement>('[data-placa]').forEach((b) => {
     b.onclick = () => void a.tentar(async () => {
       const p = novoProjeto(await proximo(b.dataset.nome!));
-      p.codigo = VAZIO_ARDUINO;
+      p.codigo = b.dataset.placa === 'm8086' ? VAZIO_8086 : VAZIO_ARDUINO;
       p.pecas.push(novaPeca(b.dataset.placa!, 0, 0, []));
       return a.criar(p);
     });

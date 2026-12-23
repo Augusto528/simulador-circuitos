@@ -13,6 +13,8 @@ export type Elemento = (
       cc?: number; ac?: { amp: number; fase: number; f: number } }
   | { t: 'I'; a: number; b: number; i: number }
   | { t: 'D'; a: number; b: number; is: number; nvt: number }
+  /** Pino de placa: tensão `v` atrás de `r`, de a para b, sem gastar nó nem linha na matriz. */
+  | { t: 'P'; a: number; b: number; v: number; r: number }
   | Ativo
 ) & {
   /** De dentro de motor ou relé: não pede passo menor. */
@@ -130,6 +132,7 @@ export class Circuito {
           this.g(a, b, g);
           this.i(a, b, e.i0 + (m === 2 ? g * e.v0 : 0));
         } else if (e.t === 'I') this.i(a, b, e.i);
+        else if (e.t === 'P') { this.g(a, b, 1 / e.r); this.i(a, b, -e.v / e.r); }
         else if (e.t === 'D') {
           const ex = Math.exp(vd[j] / e.nvt);
           const g = (e.is / e.nvt) * ex + GMIN;
@@ -175,6 +178,7 @@ export class Circuito {
       const v = this.tensao(e.a) - this.tensao(e.b);
       let i: number;
       if (e.t === 'R') i = v / e.r;
+      else if (e.t === 'P') i = (v - e.v) / e.r;
       else if (e.t === 'C') i = ((m * e.c) / h) * (v - e.v0) - (m === 2 ? e.i0 : 0);
       else if (e.t === 'L') i = e.i0 + (h / (m * e.l)) * (v + (m === 2 ? e.v0 : 0));
       else if (e.t === 'D') i = e.is * (Math.exp(vd[j] / e.nvt) - 1);

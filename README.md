@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ## Versões
 
+- **0.5** (23/12/2026): microprocessador 8086 com 8255: montador no estilo MASM, TASM e emu8086 ou NASM, passo a passo, pontos de parada, registradores, flags, pilha e memória; interrupções NMI e INTR; três exemplos novos.
 - **0.4** (23/12/2026): transistores NPN, PNP e MOSFET, amp-op (LM741, LM358, TL072 e ideal), relé e motor DC; ponto de operação, pequenos sinais e curvas de saída dos transistores; quatro exemplos novos; o LM35 passa a depender da alimentação.
 - **0.3** (23/12/2026): tela inicial com circuito em branco, Arduino Uno e Nano, exemplos e projetos; visual novo com letras maiores, tema claro e escuro e disposição para tablet em pé; análise com fasores, Bode, Thévenin e Norton, equações de nós e malhas; fontes trifásica e de corrente, zener, LED RGB, display de 7 segmentos, LDR, NTC, LM35 e buzzer.
 - **0.2** (23/12/2026): osciloscópio de 4 canais com gatilho e cursores, voltímetro e amperímetro em média ou RMS, wattímetro, ondas triangular e dente de serra, fase e ciclo de trabalho no gerador, curva I×V de resistor, diodo e LED, e aviso de versão nova. Aberta num tablet Android.
@@ -30,7 +31,9 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/ativos.ts` | transistores e amp-op: corrente e derivadas para o Newton |
 | `src/pecas.ts` | catálogo: para criar uma peça, acrescente uma entrada aqui |
 | `src/uno.ts`, `src/compilador.ts` | CPU (avr8js) e compilador (avr-gcc em WebAssembly) |
-| `src/simulacao.ts` | junta desenho, circuito e Uno |
+| `src/cpu8086.ts`, `src/montador.ts` | processador 8086 e montador; referências do QEMU e do NASM em `teste/ref/` |
+| `src/kit8086.ts`, `src/tela8086.ts` | 8086 com 8255 e INT do DOS e da BIOS; painel da CPU |
+| `src/simulacao.ts` | junta desenho, circuito e placa |
 | `src/registro.ts`, `src/osciloscopio.ts` | memória e medidas do osciloscópio; tela dele |
 | `src/curva.ts`, `src/telaCurva.ts` | curva I×V |
 | `src/analise.ts`, `src/bode.ts`, `src/telaAnalise.ts` | fasores, Bode, Thévenin, equações; tela deles |

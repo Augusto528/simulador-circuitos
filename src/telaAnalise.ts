@@ -56,7 +56,7 @@ export class TelaAnalise {
         fs.length > 1 && this.modo !== 'bode' ? 'Cada frequência é resolvida sozinha (superposição).' : '',
         (a.temDiodo || a.ativos.length) && (this.modo === 'bode' || this.f) ? 'Diodo, LED, transistor e amp-op entram linearizados no ponto de operação: vale para sinais pequenos, que não saturam.' : '',
         this.modo !== 'bode' && this.f && p.pecas.some((q) => q.tipo === 'gerador' && q.v.onda !== 'seno') ? 'De onda não senoidal entra só a fundamental.' : '',
-        p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'Do Arduino entram só 5V e 3V3; os pinos digitais contam como desligados.' : '',
+        p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'Da placa entram só 5V e 3V3; os pinos digitais contam como desligados.' : '',
         this.modo !== 'bode' ? 'Voltímetros, wattímetros e canais não carregam o circuito nesta conta.' : '',
       ].filter(Boolean);
       this.corpo.append(h('p', notas.join(' '), 'nota'));

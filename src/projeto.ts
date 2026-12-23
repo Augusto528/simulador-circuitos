@@ -78,7 +78,7 @@ export function lerProjeto(texto: string): Projeto {
     if (!Array.isArray(f?.dobras) || !f.dobras.every((q: any) => Array.isArray(q) && fin(q[0]) && fin(q[1]))) erro('Há um fio com dados inválidos.');
     return { a: ponta(f.a), b: ponta(f.b), dobras: f.dobras.map((q: any) => [q[0], q[1]]) };
   });
-  if (pecas.filter((p) => TIPOS[p.tipo].placa).length > 1) erro('Este app aceita um Arduino por projeto.');
+  if (pecas.filter((p) => TIPOS[p.tipo].placa).length > 1) erro('Este app aceita uma placa por projeto.');
   if (pecas.filter((p) => p.tipo === 'canal').length > MAX_CANAIS) erro(`O osciloscópio tem ${MAX_CANAIS} canais.`);
   const o = d.osc, osc: Osc | undefined = o && {
     base: fin(o.base) && o.base >= 1e-5 && o.base <= 1 ? o.base : OSC_PADRAO.base,
