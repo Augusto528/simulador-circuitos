@@ -4,7 +4,13 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ![Tela do app](docs/tela.png)
 
-O APK de cada versão fica em [Releases](https://github.com/Augusto528/simulador-circuitos/releases).
+## Versões
+
+- **0.1** (23/12/2026): Arduino Uno, circuito básico ao vivo e projetos no aparelho. Ainda não testada num Android real.
+
+Cada versão é um commit `Versão X.Y`. O APK fica nos arquivos do projeto, em `simulador/`.
+
+## Desenvolver
 
     npm install
     npm test          # contas analíticas, Uno, projetos
