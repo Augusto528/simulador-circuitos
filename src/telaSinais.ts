@@ -4,18 +4,18 @@ import { faixaAutomatica } from './bode.ts';
 import { escrever } from './corrigir.ts';
 import { analogico, circuitoLC, emFir, emS, emZ, ErroFiltro, fir, iir, JANELAS, projetoSketch, secoes, sketch, zerosFir, type Faixa, type Pedido } from './filtros.ts';
 import { linha, preparar } from './grafico.ts';
-import { ErroPolinomio, escreverPol, fatorar, juntar, lerRacional, numero, resposta, type Fatores } from './polinomio.ts';
+import { ErroPolinomio, escreverPol, fatorar, horizonte, juntar, lerRacional, numero, resposta, type Fatores } from './polinomio.ts';
 import type { Projeto } from './projeto.ts';
 import { aoVer, blocoBode, h } from './telaAnalise.ts';
 import { copiar } from './telaComponente.ts';
 import { lerValor, mostrarValor } from './valor.ts';
 
-const rico = (tag: 'p' | 'div' | 'td', texto: string, classe = '') => { const e = h(tag, '', classe); e.innerHTML = escrever(texto); return e; };
-const botao = (texto: string, f: () => void) => { const b = h('button', texto); b.type = 'button'; b.onclick = f; return b; };
+export const rico = (tag: 'p' | 'div' | 'td', texto: string, classe = '') => { const e = h(tag, '', classe); e.innerHTML = escrever(texto); return e; };
+export const botao = (texto: string, f: () => void) => { const b = h('button', texto); b.type = 'button'; b.onclick = f; return b; };
 const ordenar = (rs: Cx[]) => [...rs].sort((a, b) => modulo(a) - modulo(b) || b.im - a.im);
 /** Um par conjugado ocupa uma linha só. */
-const pares = (rs: Cx[]) => ordenar(rs).filter((r) => r.im >= 0);
-const escreverCx = (r: Cx) => (r.im ? `${r.re ? `${numero(r.re)} ± ` : '± '}j ${numero(Math.abs(r.im))}` : numero(r.re));
+export const pares = (rs: Cx[]) => ordenar(rs).filter((r) => r.im >= 0);
+export const escreverCx = (r: Cx) => (r.im ? `${r.re ? `${numero(r.re)} ± ` : '± '}j ${numero(Math.abs(r.im))}` : numero(r.re));
 
 // ---- função de transferência
 export interface EstadoHs { texto: string; entrada: 'degrau' | 'impulso' }
@@ -54,22 +54,16 @@ export function telaHs(L: HTMLElement, est: EstadoHs, refazer: () => void, circu
     blocoBode(L, H, ...faixaAutomatica(H));
   } catch (x) { if (!(x instanceof ErroPolinomio) && !(x instanceof Error && !est.texto)) throw x; L.append(h('p', x.message)); }
 }
-function estavel(ps: Cx[]) {
+export function estavel(ps: Cx[]) {
   const esc = Math.max(...ps.map(modulo), 1e-30), eixo = ps.filter((p) => Math.abs(p.re) <= 1e-9 * esc);
   if (ps.some((p) => p.re > 1e-9 * esc)) return 'Instável: há polo com parte real positiva, e a resposta cresce sem limite.';
   if (eixo.some((p, i) => eixo.some((q, k) => k !== i && modulo(cx(p.re - q.re, p.im - q.im)) <= 1e-6 * esc))) return 'Instável: há polo repetido sobre o eixo vertical.';
   if (eixo.length) return eixo.some((p) => p.im) ? 'No limite: há polos sobre o eixo vertical, e a oscilação não morre.' : 'No limite: o polo em zero integra a entrada.';
   return 'Estável: todos os polos têm parte real negativa.';
 }
-/** Tempo que mostra a resposta inteira sem achatar as oscilações. */
-export function horizonte(ps: Cx[]): number {
-  const esc = Math.max(...ps.map(modulo), 0), vivos = ps.filter((p) => modulo(p) > 1e-9 * esc), res = vivos.map((p) => Math.abs(p.re)).filter((x) => x > 1e-6 * esc);
-  if (!vivos.length) return 5;
-  const lento = 6 / (res.length ? Math.min(...res) : 1e-30), osc = Math.min(...vivos.filter((p) => p.im).map((p) => (2 * Math.PI) / Math.abs(p.im)), Infinity);
-  return Math.min(lento, 20 * osc);
-}
-function tempo(cv: HTMLCanvasElement, v: (t: number) => number, T: number, leitura: HTMLElement) {
-  const N = 800, ys = Array.from({ length: N + 1 }, (_, i) => v((T * i) / N)), lo = Math.min(0, ...ys), hi = Math.max(0, ...ys), F = (hi - lo) * 0.08 || 1;
+/** `v2`: segunda curva, em azul, para comparar. */
+export function tempo(cv: HTMLCanvasElement, v: (t: number) => number, T: number, leitura: HTMLElement, v2?: (t: number) => number) {
+  const N = 800, amostras = (f: (t: number) => number) => Array.from({ length: N + 1 }, (_, i) => f((T * i) / N)), ys = amostras(v), y2 = v2 ? amostras(v2) : [], lo = Math.min(0, ...ys, ...y2), hi = Math.max(0, ...ys, ...y2), F = (hi - lo) * 0.08 || 1;
   const desenhar = (dedo?: number) => {
     const p = preparar(cv);
     if (!p) return;
@@ -77,11 +71,12 @@ function tempo(cv: HTMLCanvasElement, v: (t: number) => number, T: number, leitu
     g.lineWidth = 1;
     for (let y = Math.ceil((lo - F) / passo) * passo; y < hi + F; y += passo) { const q = Math.abs(y) < passo / 1e3; linha(g, 0, Y(y), w, Y(y), q ? '#86a5c2' : '#1f3850'); g.fillStyle = '#c3d8ee'; g.fillText(puro(q ? 0 : y), 4, Y(y) - 4); }
     for (let t = pt; t < T * 0.999; t += pt) { linha(g, X(t), 0, X(t), alt, '#1f3850'); g.fillStyle = '#c3d8ee'; g.fillText(mostrarValor(t, 's', 3), X(t) + 4, alt - 6); }
-    g.strokeStyle = '#ffd23f'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath(); ys.forEach((y, i) => g.lineTo(X((T * i) / N), Y(y))); g.stroke();
+    g.lineWidth = 2.5; g.lineJoin = 'round';
+    for (const [c, cor] of [[y2, '#4cc9f0'], [ys, '#ffd23f']] as const) { g.strokeStyle = cor; g.beginPath(); c.forEach((y, i) => g.lineTo(X((T * i) / N), Y(y))); g.stroke(); }
     if (dedo === undefined) return;
     const t = Math.min(1, Math.max(0, dedo / w)) * T, y = v(t);
     linha(g, X(t), 0, X(t), alt, '#ffffff'); g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(X(t), Y(y), 5, 0, 7); g.fill();
-    leitura.textContent = `t = ${mostrarValor(t, 's', 4)}: ${puro(y)}`;
+    leitura.textContent = `t = ${mostrarValor(t, 's', 4)}: ${puro(y)}${v2 ? ` (azul: ${puro(v2(t))})` : ''}`;
   };
   cv.onpointerdown = cv.onpointermove = (e) => { if (e.buttons) desenhar(e.clientX - cv.getBoundingClientRect().left); };
   aoVer(cv, () => desenhar());
@@ -89,10 +84,10 @@ function tempo(cv: HTMLCanvasElement, v: (t: number) => number, T: number, leitu
 const bonito = (x: number) => { const p = 10 ** Math.floor(Math.log10(x)); return ([1, 2, 5].find((k) => k * p >= x) ?? 10) * p; };
 
 /** Número sem unidade: 0,5 em vez de 500 m. */
-const puro = (x: number) => (x && (Math.abs(x) < 1e-3 || Math.abs(x) >= 1e5) ? mostrarValor(x, '', 4) : numero(x));
+export const puro = (x: number) => (x && (Math.abs(x) < 1e-3 || Math.abs(x) >= 1e5) ? mostrarValor(x, '', 4) : numero(x));
 
 /** Plano s, ou plano z com o círculo unitário. */
-function plano(cv: HTMLCanvasElement, f: Fatores, z: boolean) {
+export function plano(cv: HTMLCanvasElement, f: Fatores, z: boolean) {
   aoVer(cv, () => {
     const p = preparar(cv);
     if (!p) return;

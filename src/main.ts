@@ -453,6 +453,17 @@ function ficha() {
       s.append(...c.opcoes.map(([k, n]) => new Option(n, k, false, q.v[c.id] === k)));
       s.onchange = () => { aplicar(s.value); mudou(); ficha(); };
       l.append(s);
+    } else if (c.texto) {
+      const i = document.createElement('input');
+      i.value = String(q.v[c.id]); i.autocapitalize = 'off'; i.spellcheck = false; i.maxLength = 199; l.className = 'larga';
+      i.onchange = () => {
+        const erro = c.texto!(i.value);
+        i.setAttribute('aria-invalid', String(!!erro)); avisar(erro);
+        if (erro) return;
+        if (sim) parar(); // o circuito muda de tamanho com o grau
+        aplicar(i.value.trim()); mudou();
+      };
+      l.append(i);
     } else {
       const i = document.createElement('input');
       if (c.barra) { i.type = 'range'; i.min = String(c.min ?? 0); i.max = String(c.max ?? 100); i.value = String(q.v[c.id]); i.oninput = () => aplicar(Number(i.value)); i.onchange = mudou; }

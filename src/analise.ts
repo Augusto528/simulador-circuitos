@@ -193,7 +193,7 @@ export class Analise {
   private newton() {
     const vd = this.ramos.map(() => 0), fontes = this.ramos.map((e) => this.fonte(e, 0)), nulo: Lin = { i: 0, j: 0, go: 0, gm: 0, gi: 0, gr: 0 };
     const tr = this.ramos.map((e) => (ehAtivo(e) ? trecho(e) : null));
-    let est = this.ramos.map((e): Estado => ({ vc: 0, vo: 0, reg: e.t === 'A' ? 2 : 0 }));
+    let est = this.ramos.map((e): Estado => ({ vc: 0, vo: 0, reg: e.t === 'A' && e.max < Infinity ? 2 : 0 }));
     for (let volta = 0; volta < 300; volta++) {
       const corr: { i: number; j: number }[] = [], din = this.ramos.map((e, j): Lin => {
         if (ehAtivo(e)) {
@@ -233,6 +233,7 @@ export class Analise {
   linhas(f: number): Linha[] {
     const s = this.fasores(f), r: Linha[] = this.ramos.map((e, j) => ({ nome: e.nome, v: menos(s.v[e.a], s.v[e.b]), i: s.i[j] }));
     this.ativosLinhas(s, r);
+    for (let i = r.length; i--;) if (r[i].nome.endsWith(' interno')) r.splice(i, 1); // o miolo dos blocos não existe na bancada
     for (const q of this.p.pecas) if (q.tipo === 'canal' || q.tipo === 'voltimetro') { const [a, b] = this.porta(q); r.push({ nome: nomeCurto(q), v: menos(s.v[a], s.v[b]) }); }
     return r;
   }
@@ -240,7 +241,7 @@ export class Analise {
   /** A entrada de cada transistor e amplificador, logo abaixo da saída dele. */
   private ativosLinhas(s: Solucao, r: Linha[]) {
     for (const e of this.ativos) {
-      if (!ehAtivo(e) || !TIPOS_COM_ENTRADA[e.t] || e.nome.includes('saída')) continue;
+      if (!ehAtivo(e) || !TIPOS_COM_ENTRADA[e.t] || /saída|interno/.test(e.nome)) continue;
       const j = this.ramos.indexOf(e), v = menos(s.v[e.c], s.v[e.d]), nome = `${e.nome.split(' ')[0]} ${TIPOS_COM_ENTRADA[e.t]}`;
       r.splice(r.findIndex((l) => l.nome === e.nome) + 1, 0, { nome, v, ...(e.t === 'Q' && { i: this.base(j, s, s === this.op?.sol) }) });
     }
@@ -254,7 +255,7 @@ export class Analise {
   pequenos(): { nome: string; regiao: string; ponto: string[]; sinais: string[] }[] {
     const { sol, din, est } = this.ponto();
     return this.ramos.flatMap((e, j) => {
-      if (!ehAtivo(e) || e.nome.includes('saída')) return [];
+      if (!ehAtivo(e) || /saída|interno/.test(e.nome)) return [];
       const l = din[j], s = est[j], nome = e.nome.split(' ')[0], A = (x: number) => mostrarValor(x, 'A', 4), V = (x: number) => mostrarValor(x, 'V', 4), O = (x: number) => mostrarValor(x, 'Ω', 4), S = (x: number) => mostrarValor(x, 'S', 4);
       if (e.t === 'A') return [{ nome, regiao: regiao(e, s), ponto: [`Saída = ${V(sol.v[e.a].re)}`, `V+ − V− = ${V(s.vc)}`, `Io = ${A(-sol.i[j].re)}`], sinais: [`A₀ = ${coef(e.ganho)}`, ...(e.gbw < Infinity ? [`ganho 1 em ${mostrarValor(e.gbw, 'Hz')}`] : [])] }];
       const ic = sol.i[j].re, corte = regiao(e, s) === 'corte';

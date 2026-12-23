@@ -230,3 +230,8 @@ main[data-asm] #saida:empty::before { content: "O que o programa escrever com IN
 #painelAnalise .verdade { width: auto; } #painelAnalise .verdade :is(td, th) { text-align: center; padding: 4px 12px; }
 .mapa svg { display: block; width: 100%; } .mapa text { fill: var(--tinta); font-size: 17px; text-anchor: middle; } .mapa .forte { font-weight: 700; font-size: 20px; } .mapa .indice { font-size: 11px; fill: var(--suave); }
 .mapa rect { fill: none; stroke: var(--borda); } .mapa .grupo { stroke-width: 3; fill-opacity: .16; }
+.malha { width: 100%; min-width: 300px; max-width: 520px; height: auto; display: block; margin: 0 0 8px; stroke: currentColor; fill: none; stroke-width: 2; }
+.malha .fundo { fill: var(--painel2); } .malha .cheio { fill: currentColor; stroke: none; } .malha text { fill: currentColor; stroke: none; font-size: 17px; text-anchor: middle; }
+#painelAnalise .matriz { width: auto; border-inline: 2px solid currentColor; } #painelAnalise .matriz td { border: 0; text-align: right; padding: 2px 10px; }
+#painelAnalise .livre td { white-space: normal; }
+#ficha .larga input { width: min(260px, 60vw); }

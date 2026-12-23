@@ -296,7 +296,7 @@ export class Esquema {
       const c = t.campos[0];
       const canal = q.tipo === 'canal' ? `CH${++canais}` : q.tipo === 'sonda' ? `D${sondas++}` : '';
       if (q.tipo === 'canal') r.closest<SVGGElement>('g')!.style.setProperty('--canal', CORES_CANAL[canais - 1]);
-      const valor = t.rotulo?.(q.v, l) || (c && !c.opcoes && !medido ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
+      const valor = t.rotulo?.(q.v, l) || (c && !c.opcoes && !c.texto && !medido ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
       r.textContent = medido || canal || `${nomeCurto(q)} ${valor}`.trim();
       r.classList.toggle('leitura', !!medido);
     });

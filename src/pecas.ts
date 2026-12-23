@@ -1,6 +1,7 @@
 // Catálogo de peças: pinos, campos editáveis, desenho e o que cada uma vira na conta.
 import { ABERTO, FECHADO, type Elemento } from './mna.ts';
 import { CircuitoLogico, elementosLogicos, LOGICOS, Relogio, type Logico } from './logica.ts';
+import { ErroPolinomio, lerRacional } from './polinomio.ts';
 import { Dht, Encoder, LcdI2C, LcdParalelo, Oled, Servo, Ultrassom, type Hd44780, type Ligacao, type Modulo } from './modulos.ts';
 
 export interface Peca { id: string; tipo: string; x: number; y: number; rot: number; v: Record<string, number | string> }
@@ -10,6 +11,8 @@ export interface Campo {
   min?: number; opcoes?: [string, string][]; barra?: boolean; max?: number;
   /** Só aparece quando faz sentido. */
   se?: (v: Peca['v']) => boolean;
+  /** Campo de texto: devolve o que está errado, ou vazio. */
+  texto?: (t: string) => string;
 }
 /** Leituras que o desenho usa durante a simulação. */
 export interface Leitura { tensao: (pino: string) => number; corrente: number; correntes: number[]; led13?: boolean; /** Relé atracado. */ ligado?: boolean; modulo?: Modulo }
@@ -124,6 +127,31 @@ const SEG: Record<string, string> = {
   a: 'M-11-34H11', b: 'M14-31V-3', c: 'M14 3V31', d: 'M-11 34H11', e: 'M-14 3V31', f: 'M-14-31V-3', g: 'M-11 0H11', ponto: 'M23 34h.1',
 };
 const SEGS = Object.keys(SEG);
+
+// ---- blocos de controle: o sinal é a tensão em relação ao terra
+const CONTROLE = 'Diagrama de blocos';
+const SEM_LIMITE = Infinity;
+/** Fonte de corrente comandada, g·(vc − vd) entrando no nó `para`. O 1e12 só faz o amplificador virar fonte de corrente. */
+const injeta = (para: number, c: number, d: number, g: number): Elemento => ({ t: 'A', a: para, b: 0, c, d, ganho: g * 1e12, gbw: Infinity, sr: Infinity, ro: 1e12, min: -SEM_LIMITE, max: SEM_LIMITE });
+const copia = (a: number, c: number): Elemento => ({ t: 'A', a, b: 0, c, d: 0, ganho: 1, gbw: Infinity, sr: Infinity, ro: 1e-3, min: -SEM_LIMITE, max: SEM_LIMITE });
+const lerBloco = (t: string) => { const h = lerRacional(t); if (h.num.length > h.den.length) throw new ErroPolinomio('O bloco não pode ter mais zeros do que polos. Num derivador, ponha um filtro: s/(0,01s+1).'); return h; };
+/** H(s) na forma de variáveis de estado, um capacitor por integrador; o tempo é normalizado para os números ficarem perto de 1. */
+function transferencia(texto: string, no: (n: string) => number): Elemento[] {
+  const h = lerBloco(texto), n = h.den.length - 1, a0 = h.den[0], u = no('u'), y = no('#y');
+  const W = Math.max(1e-6, ...h.den.map((c, i) => (i && c ? Math.abs(c / a0) ** (1 / i) : 0))), x = (k: number) => no(`#x${k}`);
+  const a = h.den.map((c, i) => c / a0 / W ** i), b = Array.from({ length: n + 1 }, (_, i) => (h.num[i - n - 1 + h.num.length] ?? 0) / a0 / W ** i);
+  const els = [copia(no('y'), y), { t: 'R', a: y, b: 0, r: 1 } as Elemento];
+  if (b[0]) els.push(injeta(y, u, 0, b[0]));
+  for (let k = 1; k <= n; k++) {
+    els.push({ t: 'C', a: x(k), b: 0, c: 1 / W }, k < n ? injeta(x(k), x(k + 1), 0, 1) : injeta(x(n), u, 0, 1));
+    const c = a[n + 1 - k], d = b[n + 1 - k] - b[0] * c;
+    if (c) els.push(injeta(x(n), 0, x(k), c));
+    if (d) els.push(injeta(y, x(k), 0, d));
+  }
+  return els;
+}
+const internos = ['saída', ...Array(60).fill('interno')];
+const SINAL: Campo['opcoes'] = [['1', '+'], ['-1', '−']];
 
 // ---- lógica digital
 const BORDA: Campo = { id: 'borda', rotulo: 'Muda na', padrao: 'sobe', opcoes: [['sobe', 'Subida do CLK'], ['desce', 'Descida do CLK']] };
@@ -334,6 +362,30 @@ export const TIPOS: Record<string, Tipo> = {
       return [{ t: 'A', a: no('saída'), b: 0, c: no('+'), d: no('−'), ganho: m.ganho, gbw: m.gbw, sr: m.sr, ro: m.ro, min: Math.min(lo, hi), max: Math.max(lo, hi) }];
     },
     rotulo: (v) => String(v.modelo),
+  },
+  soma: {
+    nome: 'Somador', grupo: CONTROLE, sigla: 'S', partes: internos, caixa: [-24, -24, 48, 48],
+    pinos: [{ n: '1', x: -40, y: 0 }, { n: '2', x: 0, y: 40 }, { n: '3', x: 0, y: -40 }, { n: 'y', x: 40, y: 0 }],
+    campos: [{ id: 's1', rotulo: 'Entrada da esquerda', padrao: '1', opcoes: SINAL }, { id: 's2', rotulo: 'Entrada de baixo', padrao: '-1', opcoes: SINAL }, { id: 's3', rotulo: 'Entrada de cima', padrao: '1', opcoes: SINAL }],
+    desenho: (v) => { const m = (x: number, y: number, k: string) => `M${x - 4} ${y}h8${Number(v[k]) < 0 ? '' : `M${x} ${y - 4}v8`}`; return `<circle class="fundo" r="24"/><path d="M-40 0H-24M0 40V24M0-40V-24M24 0H40${m(-14, 0, 's1')}${m(0, 14, 's2')}${m(0, -14, 's3')}"/>`; },
+    elementos: (v, no) => [copia(no('y'), no('#y')), { t: 'R', a: no('#y'), b: 0, r: 1 }, ...['1', '2', '3'].map((k) => injeta(no('#y'), no(k), 0, num(v[`s${k}`])))],
+  },
+  ganho: {
+    nome: 'Ganho', grupo: CONTROLE, sigla: 'K', partes: internos, caixa: [-26, -28, 56, 56],
+    pinos: [{ n: 'u', x: -40, y: 0 }, { n: 'y', x: 40, y: 0 }],
+    campos: [{ id: 'k', rotulo: 'Ganho K', padrao: 2 }, { id: 'lim', rotulo: 'Saturação', padrao: 'nao', opcoes: [['nao', 'Sem limite'], ['sim', 'Com limite']] },
+      { id: 'min', rotulo: 'Mínimo', padrao: 0, unid: 'V', se: (v) => v.lim === 'sim' }, { id: 'max', rotulo: 'Máximo', padrao: 5, unid: 'V', se: (v) => v.lim === 'sim' }],
+    desenho: (v) => `<path d="M-40 0H-24M28 0H40"/><path class="fundo" d="M-24-28V28L28 0Z"/>${v.lim === 'sim' ? '<path d="M-19 8h5l12-16h5"/>' : ''}`,
+    elementos: (v, no) => { const sat = v.lim === 'sim'; return [{ ...copia(no('y'), no('u')), ganho: num(v.k), ...(sat && { min: Math.min(num(v.min), num(v.max)), max: Math.max(num(v.min), num(v.max)) }) } as Elemento]; },
+    rotulo: (v) => `K = ${String(v.k).replace('.', ',')}`,
+  },
+  bloco: {
+    nome: 'Bloco H(s)', grupo: CONTROLE, sigla: 'H', partes: internos, caixa: [-64, -28, 128, 56],
+    pinos: [{ n: 'u', x: -80, y: 0 }, { n: 'y', x: 80, y: 0 }],
+    campos: [{ id: 'h', rotulo: 'H(s)', padrao: '1/(s+1)', texto: (t) => { try { lerBloco(t); return ''; } catch (e) { if (!(e instanceof ErroPolinomio)) throw e; return e.message; } } }],
+    desenho: (v) => { const t = String(v.h).replace(/\s+/g, ''), curto = t.length <= 17; return `<path d="M-80 0H-64M64 0H80"/><rect class="fundo" x="-64" y="-28" width="128" height="56" rx="3"/><text class="serigrafia" style="fill:var(--tinta);font-size:${curto ? Math.min(17, 200 / t.length) : 17}px" y="6">${curto ? t.replace(/&/g, '&amp;').replace(/</g, '&lt;') : 'H(s)'}</text>`; },
+    elementos: (v, no) => transferencia(String(v.h), no),
+    rotulo: (v) => (String(v.h).replace(/\s+/g, '').length > 17 ? String(v.h) : ''),
   },
   rele: {
     nome: 'Relé', grupo: 'Relé e motor', sigla: 'K', partes: ['bobina R', 'bobina L', 'bobina perda', 'NA', 'NF'], caixa: [-46, -46, 92, 92],

@@ -6,10 +6,11 @@ import { CORES, linha, preparar } from './grafico.ts';
 import { nomeCurto, TIPOS, type Peca } from './pecas.ts';
 import type { Projeto } from './projeto.ts';
 import { tabelaDoCircuito } from './tabela.ts';
+import { CONTROLE_PADRAO, telaControle } from './telaControle.ts';
 import { FILTRO_PADRAO, telaFiltros, telaHs, type EstadoHs } from './telaSinais.ts';
 import { lerValor, mostrarValor } from './valor.ts';
 
-type Modo = 'logica' | 'hs' | 'filtros' | 'fasores' | 'bode' | 'thevenin' | 'equacoes';
+type Modo = 'logica' | 'hs' | 'filtros' | 'controle' | 'fasores' | 'bode' | 'thevenin' | 'equacoes';
 type Marca = { x: number; y: number; texto: string };
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, texto = '', classe = '', ...filhos: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -31,6 +32,7 @@ export class TelaAnalise {
   private fora = new Set<string>(); // fasores escondidos
   private expressao = '';
   private estHs: EstadoHs = { texto: '', entrada: 'degrau' };
+  private controle = { ...CONTROLE_PADRAO };
   private filtro = { ...FILTRO_PADRAO };
   private p!: Projeto;
   private corpo: HTMLElement; private botoes: HTMLButtonElement[]; private marcar: (m: Marca[]) => void; private criar: (p: Projeto) => void;
@@ -50,9 +52,10 @@ export class TelaAnalise {
     if (this.modo === 'logica') { this.marcar([]); this.logica(); return; }
     const refazer = () => { const y = this.corpo.scrollTop; this.mostrar(this.p); this.corpo.scrollTop = y; };
     if (this.modo === 'filtros') { this.marcar([]); telaFiltros(this.corpo, this.filtro, refazer, this.criar); return; }
-    if (this.modo === 'hs') {
+    if (this.modo === 'hs' || this.modo === 'controle') {
       this.marcar([]);
-      telaHs(this.corpo, this.estHs, refazer, () => { const a = new Analise(p), { ent, sai } = this.portas('H(s)'); return { a, j: a.ramos.findIndex((e) => e.peca === ent.q.id), porta: a.porta(sai.q), campos: [ent.campo, sai.campo] }; });
+      const circuito = () => { const a = new Analise(p), { ent, sai } = this.portas('A função de transferência'); return { a, j: a.ramos.findIndex((e) => e.peca === ent.q.id), porta: a.porta(sai.q), campos: [ent.campo, sai.campo] }; };
+      if (this.modo === 'hs') telaHs(this.corpo, this.estHs, refazer, circuito); else telaControle(this.corpo, this.controle, refazer, circuito, this.criar);
       return;
     }
     let marcas: Marca[] = [];
@@ -197,6 +200,7 @@ export class TelaAnalise {
   // ---- equações
   private equacoes(a: Analise) {
     const f = this.f, L = this.corpo;
+    if (this.p.pecas.some((q) => TIPOS[q.tipo].partes?.includes('interno'))) throw new Error('Diagrama de blocos não tem lei dos nós nem das malhas. Use H(s) ou Controle.');
     const bloco = (titulo: string, montar: () => Sistema) => {
       L.append(h('h3', titulo));
       try {
@@ -216,12 +220,13 @@ export class TelaAnalise {
 }
 
 /** Gráfico, leitura e cortes de uma resposta em frequência. */
-export function blocoBode(L: HTMLElement, H: (f: number) => Cx, de: number, ate: number, fundo?: number) {
+export function blocoBode(L: HTMLElement, H: (f: number) => Cx, de: number, ate: number, fundo?: number, resumo = true) {
   const b = bode(H, de, ate), cv = h('canvas'), leitura = h('p', 'Deslize o dedo no gráfico para ler um ponto.');
   cv.style.height = '380px'; cv.setAttribute('aria-label', 'Diagrama de Bode');
   L.append(cv, leitura);
   desenharBode(cv, b, leitura, fundo);
   if (b.pico.db < -250) { L.append(h('p', 'A saída não depende desta entrada.')); return; }
+  if (!resumo) return;
   L.append(h('p', `Ganho máximo: ${num(b.pico.db)} dB (${vezesDe(b.pico.db)} vezes) em ${mostrarValor(b.pico.f, 'Hz', 4)}.`));
   L.append(h('p', b.cortes.length ? `Corte de −3 dB em ${b.cortes.map((c) => mostrarValor(c, 'Hz', 4)).join(' e ')}.` : 'Nenhum corte de −3 dB nesta faixa.'));
   if (b.cortes.length === 2 && b.pico.f > b.cortes[0] && b.pico.f < b.cortes[1]) L.append(h('p', `Banda de ${mostrarValor(b.cortes[1] - b.cortes[0], 'Hz', 4)}, Q = ${mostrarValor(b.pico.f / (b.cortes[1] - b.cortes[0]), '', 4)}.`));

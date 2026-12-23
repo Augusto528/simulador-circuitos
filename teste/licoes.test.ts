@@ -6,6 +6,8 @@ import { bode as varrer } from '../src/bode.ts';
 import { espectro, fft, harmonicas } from '../src/espectro.ts';
 import { analogico, circuitoLC, emFir, emS, fir, iir, type Pedido } from '../src/filtros.ts';
 import { lerFuncao, minimizar, produtos } from '../src/booleana.ts';
+import { ackermann, desempenho, discretizar, erros, estavelZ, fechar, lugar, margens, nyquist, pid, polosCom, routh, znOscilacao } from '../src/controle.ts';
+import { lerRacional as R, raizes, valer } from '../src/polinomio.ts';
 import { corrigir, escrever, lerResposta } from '../src/corrigir.ts';
 import { EMENTAS } from '../src/ementas.ts';
 import { EXEMPLOS } from '../src/exemplos.ts';
@@ -53,6 +55,52 @@ const vista = (f: number, fs: number) => { for (let g = 0; g <= fs / 2; g++) if 
 const raia = (f: number, fs: number, n: number) => { const re = Float64Array.from({ length: n }, (_, i) => Math.cos((2 * Math.PI * f * i) / fs)), im = new Float64Array(n); fft(re, im); const m = Array.from(re.subarray(0, n / 2), (x, k) => Math.hypot(x, im[k])), k = m.indexOf(Math.max(...m)); return m.every((x, i) => i === k || x < 1e-6 * m[k]) ? k : -1; };
 const pulso = (t: number) => { const s = corrida(pratica(SIS, 'convolucao'), 0.0201); return s.registro!.valorEm(0, t)!; };
 
+// Controle: a bancada de blocos no tempo ou as raízes, contra a conta de cada lição.
+const DIN = 'ELE15951', REA = 'ELE15956', UM = R('1'), saidaEm = (cod: string, id: string, t: number, v = {}) => vCanal(corrida(pratica(cod, id, v), t));
+/** Pico e instante do pico da saída, passo a passo. */
+const picoDe = (cod: string, id: string, T: number) => { const s = new Simulacao(pratica(cod, id)); let m = 0, tm = 0; for (let t = 0; t < T; t += 2e-3) { s.rodar(t); const v = vCanal(s); if (v > m) { m = v; tm = t; } } return { m, tm }; };
+const zetaDe = (g: string, k = 1) => { const p = polosCom(R(g), k)[0]; return -p.re / modulo(p); };
+const L10 = R('10/(s(s+5))'), avanco = R('(s+2)/(s+18)');
+const CONFERE_CONTROLE: Record<string, () => number | Promise<number>> = {
+  [`${DIN}/modelo/0`]: () => saidaEm(DIN, 'modelo', 0.6),
+  [`${DIN}/modelo/1`]: () => { const f = saidaEm(DIN, 'modelo', 0.6), s = new Simulacao(pratica(DIN, 'modelo')); let t = 0; while (vCanal(s) < f * (1 - Math.exp(-1))) s.rodar(t += 1e-4); return t - 1e-3; }, // o atraso elétrico L/R é 1 ms
+  [`${DIN}/blocos/0`]: () => saidaEm(DIN, 'blocos', 0.9),
+  [`${DIN}/blocos/1`]: () => { const i = fechar(UM, R('5'), R('0,2')).T; return valer(fechar(R('10'), i, UM).T, cx(0)).re; },
+  [`${DIN}/primeira/0`]: () => { const s = corrida(montar([['fonte', { v: 1 }], ['bloco', { h: '3/(0,5s+1)' }], ['terra']], ['fonte1.+ bloco1.u', 'fonte1.− terra1.terra']), 1); return s.tensao('bloco1', 'y'); },
+  [`${DIN}/primeira/1`]: () => -1 / raizes(fechar(R('5'), R('1/(0,5s+1)'), UM).den)[0].re,
+  [`${DIN}/primeira/2`]: () => saidaEm(DIN, 'primeira', 0.9),
+  [`${DIN}/segunda/0`]: () => zetaDe('25/(s(s+4))'),
+  [`${DIN}/segunda/1`]: () => 100 * (picoDe(DIN, 'segunda', 1.2).m - 1),
+  [`${DIN}/segunda/2`]: () => picoDe(DIN, 'segunda', 1.2).tm,
+  [`${DIN}/segunda/3`]: () => busca((k) => zetaDe('25/(s(s+4))', k) - 0.7, 0.2, 2),
+  [`${DIN}/erro/0`]: () => 1 - saidaEm(DIN, 'erro', 0.9),
+  [`${DIN}/erro/1`]: () => erros(R('8(s+2)/(s(s+4))')).rampa,
+  [`${DIN}/erro/2`]: () => 100 * (saidaEm(DIN, 'erro', 0.9, { 'bloco2.h': '1,1/(0,5s+1)' }) / saidaEm(DIN, 'erro', 0.9) - 1),
+  [`${DIN}/routh/0`]: () => busca((k) => Math.max(...polosCom(R('1/(s(s+1)(s+5))'), k).map((p) => p.re)), 1, 100),
+  [`${DIN}/routh/1`]: () => Math.max(...polosCom(R('1/(s(s+1)(s+5))'), 30).map((p) => p.im)),
+  [`${DIN}/routh/2`]: () => { assert.equal(routh([1, 1, 2, 24]).trocas, 2); return raizes([1, 1, 2, 24]).filter((p) => p.re > 0).length; },
+  [`${DIN}/pid/0`]: () => busca((kp) => 0.1 * Math.log(9) - desempenho(fechar(pid({ kp, ki: kp / 0.5, kd: 0, tf: 0 }), R('2/(0,5s+1)'), UM).T).subida, 1, 6),
+  [`${DIN}/pid/1`]: () => { const s = saidaEm(DIN, 'pid', 0.1), c = pratica(DIN, 'pid').pecas.find((q) => q.id === 'bloco1')!; assert.ok(Math.abs(s - (1 - Math.exp(-1))) < 2e-3); return valer(R(`(${c.v.h})*s`), cx(1e-9)).re; },
+  [`${DIN}/pid/2`]: () => { const z = znOscilacao(R('1/(s(s+1)(s+5))'), 'PID').pid; return z.kp / z.ki; },
+  [`${REA}/lugar/0`]: () => { const p = polosCom(R('1/(s(s+4)(s+8))'), 1e9); return p.reduce((t, q) => t + q.re, 0) / 3; },
+  [`${REA}/lugar/1`]: () => { const g = R('1/(s(s+4)(s+8))'), k = busca((x) => Number(polosCom(g, x).some((p) => p.im)) - 0.5, 1, 100), s = lugar(g).rupturas; assert.equal(s.length, 1); assert.ok(Math.abs(s[0].k - k) < 1e-3); return s[0].s; },
+  [`${REA}/lugar/2`]: () => { assert.ok(Math.abs(picoDe(REA, 'lugar', 1.5).m - 1.163) < 3e-3); return busca((k) => zetaDe('1/(s(s+4))', k) - 0.5, 5, 100); },
+  [`${REA}/nyquist/0`]: () => Math.max(...polosCom(R('1/(s+1)^3'), 8).map((p) => p.im)),
+  [`${REA}/nyquist/1`]: () => margens(R('1/(s+1)^3')).ganho!.k,
+  [`${REA}/nyquist/2`]: () => { assert.equal(nyquist(R('2/(s-1)')).P, 1); return polosCom(R('2/(s-1)'), 1).filter((p) => p.re > 0).length; },
+  [`${REA}/margens/0`]: () => busca((w) => modulo(valer(L10, cx(0, w))) - 1, 0.1, 10),
+  [`${REA}/margens/1`]: () => margens(L10).fase!.graus,
+  [`${REA}/margens/2`]: () => margens(L10).fase!.atraso,
+  [`${REA}/compensador/0`]: () => Math.max(...Array.from({ length: 2000 }, (_, i) => { const v = valer(avanco, cx(0, i / 100)); return (Math.atan2(v.im, v.re) * 180) / Math.PI; })),
+  [`${REA}/compensador/1`]: () => { const m = margens(R(String(pratica(REA, 'compensador').pecas.find((q) => q.id === 'bloco1')!.v.h) + '/s^2')); assert.ok(Math.abs(m.fase!.w - 6) < 1e-6 && Math.abs(m.fase!.graus - 53.13) < 0.01); return 36 / modulo(valer(avanco, cx(0, 6))); },
+  [`${REA}/compensador/2`]: () => erros(R('(s+0,5)/((s+0,05)s)')).Kv / erros(R('1/s')).Kv,
+  [`${REA}/digital/0`]: () => raizes(discretizar(R('1/(s+10)'), 0.05).den)[0].re,
+  [`${REA}/digital/1`]: () => busca((T) => Number(estavelZ(fechar(R('5'), discretizar(R('1/(s+1)'), T), UM).den)) - 0.5, 0.1, 1),
+  [`${REA}/digital/2`]: () => { const c = pratica(REA, 'digital').codigo, n = (k: string) => Number(new RegExp(`${k} = ([\\d.]+)`).exec(c)![1]); return n('Ki') * n('PERIODO') * 1e-6; },
+  [`${REA}/estados/0`]: () => ackermann([[0, 1], [0, 0]], [[0], [1]], [1, 5.6, 16])[1],
+  [`${REA}/estados/1`]: () => { assert.ok(Math.abs(picoDe(REA, 'estados', 1.8).m - 1 - Math.exp((-0.7 * Math.PI) / Math.sqrt(0.51))) < 2e-3); return ackermann([[0, 1], [0, 0]], [[0], [1]], [1, 5.6, 16])[0]; },
+  [`${REA}/estados/2`]: () => ackermann([[0, 0], [1, 0]], [[1], [0]], [1, 20, 100])[1],
+};
 const CONFERE: Record<string, () => number | Promise<number>> = {
   [`${SIS}/fourier/0`]: () => harm('fourier', {}).amp[2],
   [`${SIS}/fourier/1`]: () => harm('fourier', { 'gerador1.onda': 'triangular' }).amp[0],
@@ -159,6 +207,7 @@ const CONFERE: Record<string, () => number | Promise<number>> = {
   [`${ELT}/pequenos-sinais/1`]: () => { const p = ec(4700, 1e6), a = new Analise(p); return 1e-3 / modulo(a.linhas(1000).find((l) => l.nome.startsWith('G'))!.i!); },
   [`${ELT}/chave/0`]: () => { const s = corrida(montar([['fonte', { v: 5 }], ['rele'], ['amperimetro']], ['fonte1.+ amperimetro1.+', 'amperimetro1.− rele1.A1', 'rele1.A2 fonte1.−']), 0.5); return s.leitura('amperimetro1'); },
   [`${ELT}/chave/1`]: () => { const rb = 4.3 / (2 * 5 / 70 / 100), s = corrida(montar([['fonte', { v: 5 }], ['resistor', { r: rb }], ['npn', { beta: 100 }], ['resistor', { r: 70 }]], ['fonte1.+ resistor1.a', 'resistor1.b npn1.B', 'fonte1.+ resistor2.a', 'resistor2.b npn1.C', 'npn1.E fonte1.−']), 1e-3); assert.ok(s.tensao('npn1', 'C') - s.tensao('npn1', 'E') < 0.3, 'saturado'); return (5 - (s.tensao('npn1', 'B') - s.tensao('npn1', 'E'))) / (2 * 5 / 70 / 100); },
+  ...CONFERE_CONTROLE,
 };
 
 // Aqui a conta do livro é aproximada de propósito: LED de 2 V, pino sem resistência, ondulação em linha reta.

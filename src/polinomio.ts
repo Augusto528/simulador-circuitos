@@ -8,11 +8,11 @@ export interface Fatores { ganho: number; zeros: Cx[]; polos: Cx[] }
 
 export class ErroPolinomio extends Error {}
 
-const limpo = (p: Pol): Pol => { const i = p.findIndex((c) => c !== 0); return i < 0 ? [0] : p.slice(i); };
+export const limpo = (p: Pol): Pol => { const i = p.findIndex((c) => c !== 0); return i < 0 ? [0] : p.slice(i); };
 export const mult = (a: Pol, b: Pol): Pol => { const r = Array(a.length + b.length - 1).fill(0); a.forEach((x, i) => b.forEach((y, j) => { r[i + j] += x * y; })); return r; };
 export const mais = (a: Pol, b: Pol, k = 1): Pol => { const n = Math.max(a.length, b.length); return limpo(Array.from({ length: n }, (_, i) => { const x = a[i - n + a.length] ?? 0, y = k * (b[i - n + b.length] ?? 0), t = x + y; return Math.abs(t) < 1e-14 * Math.abs(x) ? 0 : t; })); };
 export const avaliar = (p: Pol, s: Cx): Cx => p.reduce((r, c) => cx(r.re * s.re - r.im * s.im + c, r.re * s.im + r.im * s.re), cx(0));
-const derivar = (p: Pol): Pol => (p.length > 1 ? p.slice(0, -1).map((c, i) => c * (p.length - 1 - i)) : [0]);
+export const derivar = (p: Pol): Pol => (p.length > 1 ? p.slice(0, -1).map((c, i) => c * (p.length - 1 - i)) : [0]);
 export const valer = (h: Racional, s: Cx) => sobre(avaliar(h.num, s), avaliar(h.den, s));
 
 /** Polinômio mônico real com essas raízes; os pares conjugados precisam estar na lista. */
@@ -136,6 +136,14 @@ export function resposta(f: Fatores, entrada: 'impulso' | 'degrau'): { v: (t: nu
   const direto = f.zeros.length === polos.length ? f.ganho : 0;
   const termos = polos.map((p, i) => ({ polo: p, r: polos.reduce((r, q, j) => (j === i ? r : sobre(r, menos(p, q))), f.zeros.reduce((r, z) => vezes(r, menos(p, z)), cx(f.ganho))) }));
   return { termos, direto, repetido, v: (t) => termos.reduce((x, { polo, r }) => { const e = Math.exp(polo.re * t); return x + e * (r.re * Math.cos(polo.im * t) - r.im * Math.sin(polo.im * t)); }, 0) };
+}
+
+/** Tempo que mostra a resposta inteira sem achatar as oscilações. */
+export function horizonte(ps: Cx[]): number {
+  const esc = Math.max(...ps.map(modulo), 0), vivos = ps.filter((p) => modulo(p) > 1e-9 * esc), res = vivos.map((p) => Math.abs(p.re)).filter((x) => x > 1e-6 * esc);
+  if (!vivos.length) return 5;
+  const lento = 6 / (res.length ? Math.min(...res) : 1e-30), osc = Math.min(...vivos.filter((p) => p.im).map((p) => (2 * Math.PI) / Math.abs(p.im)), Infinity);
+  return Math.min(lento, 20 * osc);
 }
 
 /** s² + 2 s + 10, com vírgula decimal. */

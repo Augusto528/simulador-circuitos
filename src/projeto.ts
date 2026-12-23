@@ -72,7 +72,7 @@ export function lerProjeto(texto: string): Projeto {
     const v: Peca['v'] = {};
     for (const c of tipo.campos) {
       const x = q.v?.[c.id] ?? c.padrao;
-      const ok = c.opcoes ? c.opcoes.some(([k]) => k === x) : fin(x) && x >= (c.min ?? (c.barra ? 0 : -Infinity)) && x <= (c.max ?? (c.barra ? 100 : Infinity));
+      const ok = c.texto ? typeof x === 'string' && x.length < 200 && !c.texto(x) : c.opcoes ? c.opcoes.some(([k]) => k === x) : fin(x) && x >= (c.min ?? (c.barra ? 0 : -Infinity)) && x <= (c.max ?? (c.barra ? 100 : Infinity));
       if (!ok) erro(`Valor inválido em ${tipo.nome}: ${c.rotulo}.`);
       v[c.id] = x;
     }

@@ -88,7 +88,7 @@ export class Simulacao {
       if (q.tipo === 'canal') canais.push({ a: no.get(chave(q.id, '+'))!, b: no.get(chave(q.id, '−'))! });
       if (q.tipo === 'sonda') sondas.push({ a: no.get(chave(q.id, 'A'))!, b: 0 });
       const e = this.circ.els[this.faixa.get(q.id)![0]], e2 = this.circ.els[this.faixa.get(q.id)![0] + 1];
-      if (e && ehAtivo(e) && q.tipo !== 'lm35') this.ativos.push({ e, nome: nomeCurto(q) });
+      if (e && ehAtivo(e) && q.tipo !== 'lm35' && !TIPOS[q.tipo].partes?.includes('interno')) this.ativos.push({ e, nome: nomeCurto(q) });
       const valor = q.tipo === 'voltimetro' ? () => e.v0 : q.tipo === 'amperimetro' ? () => e.i0 : q.tipo === 'wattimetro' ? () => e.i0 * e2.v0 : null;
       if (valor) this.medidores.push({ id: q.id, valor, rms: q.v.modo === 'rms', s: 0, antes: NaN, lido: null });
     }

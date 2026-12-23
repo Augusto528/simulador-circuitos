@@ -113,7 +113,7 @@ export class Circuito {
     });
     const m = this.suave ? 2 : 1;
     const vd = this.els.map((e) => (e.t === 'D' ? e.v0 : 0));
-    const est = this.els.map((e): Estado => (e.t === 'A' ? { ...e.s, reg: 2 } : e.s));
+    const est = this.els.map((e): Estado => (e.t === 'A' ? { ...e.s, reg: e.max < Infinity ? 2 : 0 } : e.s));
     const tr = this.els.map((e) => (ehAtivo(e) ? trecho(e, e.y, h) : null));
 
     for (let volta = 0; ; volta++) {
