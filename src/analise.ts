@@ -1,7 +1,8 @@
 // Análise por equações: ponto de operação em CC, fasores, resposta em frequência, Thévenin e
 // sistemas de nós e malhas. Usa medidores ideais; não depende do motor no tempo, e por isso serve
 // para conferir um pelo outro.
-import { ErroCircuito, limitar, type Elemento } from './mna.ts';
+import { avancar, ehAtivo, limitar, linear, regiao, trecho, type Ativo, type Estado, type Lin } from './ativos.ts';
+import { ABERTO, ErroCircuito, FECHADO, type Elemento } from './mna.ts';
 import { nomeCurto, pinoNoMundo, TIPOS, type Peca } from './pecas.ts';
 import type { Projeto } from './projeto.ts';
 import { numerarNos } from './simulacao.ts';
@@ -43,6 +44,7 @@ export function resolverCx(A: Cx[][], z: Cx[]): Cx[] {
 }
 
 type Ramo = Elemento & { peca: string; nome: string };
+const TIPOS_COM_ENTRADA = { Q: 'B–E', M: 'G–S', A: 'entrada' } as const;
 export interface Solucao { v: Cx[]; i: Cx[] }
 export interface Linha { nome: string; v: Cx; i?: Cx }
 export interface Equacao { titulo: string; texto: string; numeros?: string }
@@ -53,7 +55,7 @@ export class Analise {
   no: Map<string, number>;
   private nos: number;
   private p: Projeto;
-  private op?: { sol: Solucao; gd: number[] };
+  private op?: { sol: Solucao; din: Lin[]; est: Estado[] };
 
   /** `fora`: peça que sai do circuito, para ver o equivalente do que sobra. */
   constructor(p: Projeto, fora = '') {
@@ -70,7 +72,7 @@ export class Analise {
       });
       els.forEach((e, i) => {
         const bobinaV = q.tipo === 'voltimetro' || (q.tipo === 'wattimetro' && i === 1);
-        if (bobinaV || (e.t === 'R' && e.r >= 1e9)) return; // medidor ideal; chave aberta
+        if (bobinaV || (e.t === 'R' && e.r >= 1e9 && !e.bob)) return; // medidor ideal; chave aberta
         this.ramos.push({ ...e, peca: q.id, nome: nomeCurto(q) + (t.partes ? ` ${t.partes[i]}` : '') });
       });
       // Do Uno entram só as alimentações; os pinos digitais ficam como entradas.
@@ -83,6 +85,9 @@ export class Analise {
   }
 
   get temDiodo() { return this.ramos.some((e) => e.t === 'D'); }
+  get ativos() { return this.ramos.filter((e) => ehAtivo(e)); }
+  /** Em CC, a equação não é linear: só a solução é mostrada. */
+  private naoLinear(f: number) { return f === 0 && this.ramos.some((e, j) => e.t === 'D' || e.t === 'Q' || e.t === 'M' || (e.t === 'A' && this.ponto().est[j].reg !== 0)); }
 
   /** Frequências das fontes; 0 é a parte contínua. */
   frequencias(): number[] {
@@ -99,29 +104,43 @@ export class Analise {
   }
 
   /** Admitância do ramo, ou null se ele entra como fonte de tensão (V, e L em CC). */
-  private y(j: number, w: number, gd: number[]): Cx | null {
+  private y(j: number, w: number, din: Lin[]): Cx | null {
     const e = this.ramos[j];
     if (e.t === 'R') return cx(1 / e.r);
     if (e.t === 'C') return cx(0, w * e.c);
-    if (e.t === 'D') return cx(gd[j]);
+    if (e.t === 'D' || ehAtivo(e)) return cx(din[j].go);
     if (e.t === 'I') return cx(0);
     return e.t === 'L' && w ? cx(0, -1 / (w * e.l)) : null;
   }
 
-  private resolver(w: number, fontes: Cx[], gd: number[], diodos: number[] = [], injeta?: [number, number]): Solucao {
-    const corr = this.ramos.map((e, j) => (e.t === 'I' ? fontes[j].re : diodos[j] ?? 0));
+  /** gm visto na frequência w: no amplificador, com o polo em gbw/ganho. */
+  private gmEm(j: number, w: number, din: Lin[]): Cx {
+    const e = this.ramos[j], gm = cx(din[j].gm);
+    return e.t === 'A' && e.gbw < Infinity ? sobre(gm, cx(1, (w * e.ganho) / (2 * Math.PI * e.gbw))) : gm;
+  }
+
+  /** `corr`: o que sobra da corrente do componente não linear depois da parte proporcional. */
+  private resolver(w: number, fontes: Cx[], din: Lin[], corrs: { i: number; j: number }[] = [], injeta?: [number, number]): Solucao {
+    const corr = this.ramos.map((e, j) => (e.t === 'I' ? fontes[j].re : corrs[j]?.i ?? 0));
     let n = this.nos - 1;
-    const k = this.ramos.map((_, j) => (this.y(j, w, gd) ? -1 : n++));
+    const k = this.ramos.map((_, j) => (this.y(j, w, din) ? -1 : n++));
     const A = Array.from({ length: n }, () => Array.from({ length: n }, () => cx(0))), z = Array.from({ length: n }, () => cx(0));
     const mais = (l: number, c: number, x: Cx) => { if (l >= 0 && c >= 0) A[l][c] = soma(A[l][c], x); };
     const entra = (no: number, i: number) => { if (no) z[no - 1] = soma(z[no - 1], cx(i)); };
     for (let i = 0; i < this.nos - 1; i++) A[i][i] = cx(GMIN);
     this.ramos.forEach((e, j) => {
-      const a = e.a - 1, b = e.b - 1, y = this.y(j, w, gd);
+      const a = e.a - 1, b = e.b - 1, y = this.y(j, w, din);
       if (y) {
         const m = escala(y, -1);
         mais(a, a, y); mais(b, b, y); mais(a, b, m); mais(b, a, m);
         if (corr[j]) { entra(e.a, -corr[j]); entra(e.b, corr[j]); }
+        if (!ehAtivo(e)) return;
+        const manda = (p: number, q: number, r: number, t: number, g: Cx) => { const n = escala(g, -1); mais(p - 1, r - 1, g); mais(q - 1, t - 1, g); mais(p - 1, t - 1, n); mais(q - 1, r - 1, n); };
+        manda(e.a, e.b, e.c, e.d, this.gmEm(j, w, din));
+        if (e.t !== 'Q') return;
+        manda(e.c, e.d, e.c, e.d, cx(din[j].gi)); manda(e.c, e.d, e.a, e.b, cx(din[j].gr));
+        const x = corrs[j]?.j ?? 0;
+        entra(e.c, -x); entra(e.d, x);
       } else {
         mais(a, k[j], cx(1)); mais(b, k[j], cx(-1)); mais(k[j], a, cx(1)); mais(k[j], b, cx(-1));
         z[k[j]] = fontes[j];
@@ -129,51 +148,105 @@ export class Analise {
     });
     if (injeta) { entra(injeta[0], 1); entra(injeta[1], -1); }
     const x = resolverCx(A, z), v = [cx(0), ...x.slice(0, this.nos - 1)];
-    return { v, i: this.ramos.map((e, j) => { const y = this.y(j, w, gd); return y ? soma(vezes(y, menos(v[e.a], v[e.b])), cx(corr[j])) : x[k[j]]; }) };
+    return { v, i: this.ramos.map((e, j) => { const y = this.y(j, w, din); if (!y) return x[k[j]];
+      const i = soma(vezes(y, menos(v[e.a], v[e.b])), cx(corr[j]));
+      return ehAtivo(e) ? soma(i, vezes(this.gmEm(j, w, din), menos(v[e.c], v[e.d]))) : i;
+    }) };
   }
 
-  /** Ponto de operação: capacitor aberto, indutor em curto, Newton nos diodos. */
+  /** Ponto de operação: capacitor aberto, indutor em curto, Newton nos semicondutores, contato de relé conforme a bobina. */
   ponto() {
     if (this.op) return this.op;
-    const vd = this.ramos.map(() => 0), fontes = this.ramos.map((e) => this.fonte(e, 0));
+    const contatos = this.ramos.flatMap((e, j) => (e.t === 'R' && e.bob ? [{ e, b: e.bob, bobina: j + e.bob.em }] : []));
+    for (let volta = 0; volta < 20; volta++) {
+      const op = this.newton();
+      let mudou = false;
+      for (const { e, b, bobina } of contatos) {
+        const r = (Math.abs(op.sol.i[bobina].re) > b.liga) !== !!b.nf ? FECHADO : ABERTO;
+        if (e.r !== r) { e.r = r; mudou = true; }
+      }
+      if (!mudou) return (this.op = op);
+    }
+    throw new ErroCircuito('Este relé não para em nenhuma posição: ele desliga a própria bobina. Rode o circuito para ver.');
+  }
+
+  private newton() {
+    const vd = this.ramos.map(() => 0), fontes = this.ramos.map((e) => this.fonte(e, 0)), nulo: Lin = { i: 0, j: 0, go: 0, gm: 0, gi: 0, gr: 0 };
+    const tr = this.ramos.map((e) => (ehAtivo(e) ? trecho(e) : null));
+    let est = this.ramos.map((e): Estado => ({ vc: 0, vo: 0, reg: e.t === 'A' ? 2 : 0 }));
     for (let volta = 0; volta < 300; volta++) {
-      const gd: number[] = [], corr: number[] = [];
-      this.ramos.forEach((e, j) => {
-        if (e.t !== 'D') return;
-        const ex = Math.exp(vd[j] / e.nvt);
-        gd[j] = (e.is / e.nvt) * ex + GMIN;
-        corr[j] = e.is * (ex - 1) + GMIN * vd[j] - gd[j] * vd[j];
+      const corr: { i: number; j: number }[] = [], din = this.ramos.map((e, j): Lin => {
+        if (ehAtivo(e)) {
+          const s = est[j], l = linear(e, s, tr[j]!);
+          corr[j] = { i: l.i - l.go * s.vo - l.gm * s.vc, j: l.j - l.gi * s.vc - l.gr * s.vo };
+          return l;
+        }
+        if (e.t !== 'D') return nulo;
+        const ex = Math.exp(vd[j] / e.nvt), go = (e.is / e.nvt) * ex + GMIN;
+        corr[j] = { i: e.is * (ex - 1) + GMIN * vd[j] - go * vd[j], j: 0 };
+        return { ...nulo, go };
       });
-      const sol = this.resolver(0, fontes, gd, corr);
+      const sol = this.resolver(0, fontes, din, corr), u = (a: number, b: number) => menos(sol.v[a], sol.v[b]).re;
       let ok = true;
-      this.ramos.forEach((e, j) => {
-        if (e.t !== 'D') return;
-        const novo = menos(sol.v[e.a], sol.v[e.b]).re;
-        if (Math.abs(novo - vd[j]) > 1e-9 + 1e-9 * Math.abs(novo)) ok = false;
-        vd[j] = limitar(novo, vd[j], e.nvt, e.nvt * Math.log(e.nvt / (Math.SQRT2 * e.is)));
+      const usado = est;
+      est = this.ramos.map((e, j) => {
+        if (ehAtivo(e)) { const p = avancar(e, est[j], u(e.c, e.d), u(e.a, e.b), tr[j]!); if (!p.ok) ok = false; return p.s; }
+        if (e.t === 'D') {
+          const novo = u(e.a, e.b);
+          if (Math.abs(novo - vd[j]) > 1e-9 + 1e-9 * Math.abs(novo)) ok = false;
+          vd[j] = limitar(novo, vd[j], e.nvt, e.nvt * Math.log(e.nvt / (Math.SQRT2 * e.is)));
+        }
+        return est[j];
       });
-      if (ok) return (this.op = { sol, gd });
+      if (ok) return { sol, din, est: this.ramos.map((e, j) => (ehAtivo(e) ? est[j] : usado[j])) };
     }
     throw new ErroCircuito('O ponto de operação não convergiu.');
   }
-  private gd() { return this.temDiodo ? this.ponto().gd : []; }
+  private din() { return this.temDiodo || this.ativos.length ? this.ponto().din : []; }
 
   /** Tensões dos nós e correntes dos ramos na frequência f, em valores de pico. */
   fasores(f: number): Solucao {
-    return f === 0 ? this.ponto().sol : this.resolver(2 * Math.PI * f, this.ramos.map((e) => this.fonte(e, f)), this.gd());
+    return f === 0 ? this.ponto().sol : this.resolver(2 * Math.PI * f, this.ramos.map((e) => this.fonte(e, f)), this.din());
   }
 
   /** Tensão e corrente de cada elemento e do que os medidores veem. */
   linhas(f: number): Linha[] {
     const s = this.fasores(f), r: Linha[] = this.ramos.map((e, j) => ({ nome: e.nome, v: menos(s.v[e.a], s.v[e.b]), i: s.i[j] }));
+    this.ativosLinhas(s, r);
     for (const q of this.p.pecas) if (q.tipo === 'canal' || q.tipo === 'voltimetro') { const [a, b] = this.porta(q); r.push({ nome: nomeCurto(q), v: menos(s.v[a], s.v[b]) }); }
     return r;
   }
 
+  /** A entrada de cada transistor e amplificador, logo abaixo da saída dele. */
+  private ativosLinhas(s: Solucao, r: Linha[]) {
+    for (const e of this.ativos) {
+      if (!ehAtivo(e) || !TIPOS_COM_ENTRADA[e.t] || e.nome.includes('saída')) continue;
+      const j = this.ramos.indexOf(e), v = menos(s.v[e.c], s.v[e.d]), nome = `${e.nome.split(' ')[0]} ${TIPOS_COM_ENTRADA[e.t]}`;
+      r.splice(r.findIndex((l) => l.nome === e.nome) + 1, 0, { nome, v, ...(e.t === 'Q' && { i: this.base(j, s, s === this.op?.sol) }) });
+    }
+  }
+  private base(j: number, s: Solucao, cc: boolean): Cx {
+    const e = this.ramos[j] as Ramo & Ativo, l = this.ponto().din[j];
+    return cc ? cx(l.j) : soma(escala(menos(s.v[e.c], s.v[e.d]), l.gi), escala(menos(s.v[e.a], s.v[e.b]), l.gr));
+  }
+
+  /** Região, ponto de operação e parâmetros de pequenos sinais, como na apostila de eletrônica. */
+  pequenos(): { nome: string; regiao: string; ponto: string[]; sinais: string[] }[] {
+    const { sol, din, est } = this.ponto();
+    return this.ramos.flatMap((e, j) => {
+      if (!ehAtivo(e) || e.nome.includes('saída')) return [];
+      const l = din[j], s = est[j], nome = e.nome.split(' ')[0], A = (x: number) => mostrarValor(x, 'A', 4), V = (x: number) => mostrarValor(x, 'V', 4), O = (x: number) => mostrarValor(x, 'Ω', 4), S = (x: number) => mostrarValor(x, 'S', 4);
+      if (e.t === 'A') return [{ nome, regiao: regiao(e, s), ponto: [`Saída = ${V(sol.v[e.a].re)}`, `V+ − V− = ${V(s.vc)}`, `Io = ${A(-sol.i[j].re)}`], sinais: [`A₀ = ${coef(e.ganho)}`, ...(e.gbw < Infinity ? [`ganho 1 em ${mostrarValor(e.gbw, 'Hz')}`] : [])] }];
+      const ic = sol.i[j].re, corte = regiao(e, s) === 'corte';
+      if (e.t === 'M') return [{ nome, regiao: regiao(e, s), ponto: [`ID = ${A(ic)}`, `VGS = ${V(s.vc)}`, `VDS = ${V(s.vo)}`], sinais: corte ? [] : [`gm = ${S(l.gm)}`, `ro = ${O(1 / l.go)}`] }];
+      return [{ nome, regiao: regiao(e, s), ponto: [`IC = ${A(ic)}`, `IB = ${A(l.j)}`, `VBE = ${V(s.vc)}`, `VCE = ${V(s.vo)}`, ...(corte ? [] : [`IC/IB = ${coef(ic / l.j)}`])], sinais: corte ? [] : [`gm = ${S(l.gm)}`, `rπ = ${O(1 / l.gi)}`, `ro = ${O(1 / l.go)}`] }];
+    });
+  }
+
   /** Ganho do ramo-fonte `j` até a tensão entre a e b, com as outras fontes zeradas. */
   ganho(j: number, a: number, b: number): (f: number) => Cx {
-    const gd = this.gd(), fontes = this.ramos.map((_, k) => cx(k === j ? 1 : 0));
-    return (f) => { const { v } = this.resolver(2 * Math.PI * f, fontes, gd); return menos(v[a], v[b]); };
+    const din = this.din(), fontes = this.ramos.map((_, k) => cx(k === j ? 1 : 0));
+    return (f) => { const { v } = this.resolver(2 * Math.PI * f, fontes, din); return menos(v[a], v[b]); };
   }
 
   /** Os dois nós de uma peça. Canal com o − solto mede em relação ao terra. */
@@ -185,7 +258,7 @@ export class Analise {
 
   /** Tensão em aberto e impedância vistas entre a e b. Sem caminho entre eles, z é null. */
   thevenin(a: number, b: number, f: number): { v: Cx; z: Cx | null } {
-    const s = this.fasores(f), t = this.resolver(2 * Math.PI * f, this.ramos.map(() => cx(0)), this.gd(), [], [a, b]);
+    const s = this.fasores(f), t = this.resolver(2 * Math.PI * f, this.ramos.map(() => cx(0)), this.din(), [], [a, b]);
     const z = menos(t.v[a], t.v[b]);
     return { v: menos(s.v[a], s.v[b]), z: modulo(z) > 1e10 ? null : z };
   }
@@ -195,7 +268,7 @@ export class Analise {
   /** Nós que aparecem nas equações, com o número mostrado. O terra é 0. */
   numeros(f = 1): Map<number, number> {
     const m = new Map([[0, 0]]);
-    this.ramos.forEach((e) => { if (e.a !== e.b && !(e.t === 'C' && f === 0)) for (const n of [e.a, e.b]) if (!m.has(n)) m.set(n, m.size); });
+    this.ramos.forEach((e) => { if ((ehAtivo(e) || e.a !== e.b) && !(e.t === 'C' && f === 0)) for (const n of ehAtivo(e) ? [e.a, e.b, e.c, e.d] : [e.a, e.b]) if (!m.has(n)) m.set(n, m.size); });
     return m;
   }
 
@@ -211,18 +284,27 @@ export class Analise {
     return r;
   }
 
-  private simbolo(e: Ramo, f: number) { return e.t === 'R' ? e.nome : e.t === 'D' ? `rd(${e.nome})` : f ? `Z(${e.nome})` : e.nome; }
+  private simbolo(e: Ramo, f: number) { return e.t === 'R' ? e.nome : e.t === 'A' ? `Ro(${e.nome})` : e.t === 'Q' || e.t === 'M' ? `ro(${e.nome.split(' ')[0]})` : e.t === 'D' ? `rd(${e.nome})` : f ? `Z(${e.nome})` : e.nome; }
 
   /** O que cada símbolo vale. */
   legenda(f: number): string[] {
-    const w = 2 * Math.PI * f, gd = f ? this.gd() : [];
+    const w = 2 * Math.PI * f, din = f ? this.din() : [];
     return this.ramos.flatMap((e, j) => {
+      if (ehAtivo(e)) {
+        const q = e.nome.split(' ')[0], l = this.ponto().din[j];
+        if (e.t === 'A') {
+          const reg = this.ponto().est[j].reg, g = sobre(cx(-e.ro), sobre(cx(1), this.gmEm(j, w, this.ponto().din)));
+          return [reg ? `${q} saturado em ${mostrarValor(reg > 0 ? e.max : e.min, 'V')}` : `A(${q}) = ${f && e.gbw < Infinity ? mostrarCx(g, '', f) : coef(g.re)}`, `Ro(${q}) = ${mostrarValor(e.ro, 'Ω')}`];
+        }
+        if (!f) return [`${q}: correntes e região na aba Tensões, em Contínua`];
+        return [`gm(${q}) = ${mostrarValor(l.gm, 'S', 4)}`, `ro(${q}) = ${mostrarValor(1 / l.go, 'Ω', 4)}`, ...(e.t === 'Q' ? [`rπ(${q}) = ${mostrarValor(1 / l.gi, 'Ω', 4)}`] : [])];
+      }
       if (e.a === e.b) return [];
       if (e.t === 'R') return [`${e.nome} = ${mostrarValor(e.r, 'Ω', 4)}`];
       if (e.t === 'C') return [f ? `Z(${e.nome}) = 1/(jωC) = −j${mostrarValor(1 / (w * e.c), 'Ω', 4)}` : `${e.nome}: aberto em CC`];
       if (e.t === 'L') return [f ? `Z(${e.nome}) = jωL = j${mostrarValor(w * e.l, 'Ω', 4)}` : `${e.nome}: curto em CC`];
       if (e.t === 'I') return [`${e.nome} = ${f ? '0' : mostrarValor(e.i, 'A', 4)}`];
-      if (e.t === 'D') return [f ? `rd(${e.nome}) = nVT/I = ${mostrarValor(1 / gd[j], 'Ω', 4)}` : `i(${e.nome}) = ${mostrarValor(e.is, 'A')}·(e^(v/${mostrarValor(e.nvt, 'V', 4)}) − 1)`];
+      if (e.t === 'D') return [f ? `rd(${e.nome}) = nVT/I = ${mostrarValor(1 / din[j].go, 'Ω', 4)}` : `i(${e.nome}) = ${mostrarValor(e.is, 'A')}·(e^(v/${mostrarValor(e.nvt, 'V', 4)}) − 1)`];
       const v = this.fonte(e, f);
       return modulo(v) ? [`${e.nome} = ${mostrarCx(v, 'V', f)}`] : [];
     });
@@ -230,10 +312,10 @@ export class Analise {
 
   /** Lei dos nós: uma equação por nó e uma por fonte de tensão (ou indutor em CC). */
   nodais(f: number): Sistema {
-    const w = 2 * Math.PI * f, num = this.numeros(f), gd = f ? this.gd() : [], s = this.fasores(f);
-    const usados = this.ramos.map((e, j) => ({ e, j, y: this.y(j, w, gd) })).filter(({ e }) => e.a !== e.b && !(e.t === 'C' && f === 0));
+    const w = 2 * Math.PI * f, num = this.numeros(f), din = f ? this.din() : this.ponto().din, s = this.fasores(f);
+    const usados = this.ramos.map((e, j) => ({ e, j, y: this.y(j, w, din) })).filter(({ e }) => (ehAtivo(e) || e.a !== e.b) && !(e.t === 'C' && f === 0));
     const alcance = new Set([0]);
-    for (let antes = 0; antes < alcance.size;) { antes = alcance.size; for (const { e } of usados) if (alcance.has(e.a) || alcance.has(e.b)) alcance.add(e.a).add(e.b); }
+    for (let antes = 0; antes < alcance.size;) { antes = alcance.size; for (const { e } of usados) { const ns = ehAtivo(e) ? [e.a, e.b, e.c, e.d] : [e.a, e.b]; if (ns.some((n) => alcance.has(n))) ns.forEach((n) => alcance.add(n)); } }
     if ([...num.keys()].some((n) => !alcance.has(n))) throw new ErroCircuito('Há uma parte do circuito sem ligação com o terra. Ligue-a para montar as equações.');
 
     const nosEq = [...num.keys()].filter((n) => n), fontes = usados.filter((u) => !u.y);
@@ -241,10 +323,11 @@ export class Analise {
     const A = Array.from({ length: total }, () => Array.from({ length: total }, () => cx(0))), z = Array.from({ length: total }, () => cx(0));
     const V = (n: number) => `V${num.get(n)}`, dif = (a: number, b: number) => (b ? `${V(a)} − ${V(b)}` : V(a));
     const incognitas = [...nosEq.map(V), ...fontes.map(({ e }) => `I(${e.nome})`)];
-    const naoLinear = f === 0 && this.temDiodo;
+    const naoLinear = this.naoLinear(f);
     const equacoes: Equacao[] = nosEq.map((n) => {
       let texto = '';
-      for (const { e, y } of usados) {
+      for (const { e, j, y } of usados) {
+        if (ehAtivo(e)) { texto = this.ativoNoNo(texto, e, j, n, f, din, dif, (m, g) => { if (m) A[col(n)][col(m)] = soma(A[col(n)][col(m)], g); }); continue; }
         if (e.a !== n && e.b !== n) continue;
         const o = e.a === n ? e.b : e.a, sai = e.a === n;
         if (e.t === 'I') {
@@ -274,18 +357,37 @@ export class Analise {
     };
   }
 
+  /** Parcelas de um transistor ou amplificador na equação do nó n. */
+  private ativoNoNo(texto: string, e: Ramo & Ativo, j: number, n: number, f: number, din: Lin[], dif: (a: number, b: number) => string, poe: (m: number, g: Cx) => void): string {
+    const q = e.nome.split(' ')[0], l = din[j], vai = (sai: number, x: string) => { if (sai) texto += `${sai > 0 ? (texto ? ' + ' : '') : texto ? ' − ' : '−'}${x}`; };
+    const D = (a: number, b: number) => (a ? dif(a, b) : `−${dif(b, 0)}`), sa = Number(e.a === n) - Number(e.b === n), sc = Number(e.c === n) - Number(e.d === n);
+    const parte = (sai: number, a: number, b: number, g: Cx) => { poe(a, escala(g, sai)); poe(b, escala(g, -sai)); };
+    const gm = this.gmEm(j, 2 * Math.PI * f, din);
+    parte(sa, e.a, e.b, cx(l.go)); parte(sa, e.c, e.d, gm);
+    const volta = Math.abs(l.gr) > 1e-6 * l.gi; // fora da saturação é desprezível e só polui a equação
+    if (e.t === 'Q') { parte(sc, e.c, e.d, cx(l.gi)); if (volta) parte(sc, e.a, e.b, cx(l.gr)); }
+    if (e.t === 'A') vai(sa, `(${D(e.a, e.b)} − ${this.ponto().est[j].reg ? `Vsat(${q})` : `A(${q})·(${D(e.c, e.d)})`})/Ro(${q})`);
+    else if (!f) { vai(sa, `${e.t === 'Q' ? 'IC' : 'ID'}(${q})`); if (e.t === 'Q') vai(sc, `IB(${q})`); }
+    else {
+      vai(sa, `(${D(e.a, e.b)})/ro(${q})`); vai(sa, `gm(${q})·(${D(e.c, e.d)})`);
+      if (e.t === 'Q') { vai(sc, `(${D(e.c, e.d)})/rπ(${q})`); if (volta) vai(sc, `gr(${q})·(${D(e.a, e.b)})`); }
+    }
+    return texto;
+  }
+
   /** Lei das malhas, com as menores malhas independentes do desenho, no sentido horário. */
   malhas(f: number): Sistema {
-    const w = 2 * Math.PI * f, gd = f ? this.gd() : [], s = this.fasores(f);
+    const w = 2 * Math.PI * f, din = f ? this.din() : this.ponto().din, s = this.fasores(f);
     const ar = this.ramos.map((e, j) => ({ e, j })).filter(({ e }) => e.a !== e.b && !(e.t === 'C' && f === 0));
     if (ar.some(({ e }) => e.t === 'I')) throw new ErroCircuito('Com fonte de corrente, a corrente de uma malha já é conhecida. Use a lei dos nós.');
+    if (this.ativos.length) throw new ErroCircuito('Com transistor ou amp-op, use a lei dos nós: a corrente de saída deles depende de uma tensão.');
     const ciclos = this.ciclos(ar.map(({ e }) => e));
     const A = ciclos.map(() => ciclos.map(() => cx(0))), z = ciclos.map(() => cx(0)), incognitas = ciclos.map((_, k) => `I${k + 1}`);
     const sinalEm = ciclos.map((c) => new Map(c.map(([k, sg]) => [k, sg])));
     const equacoes: Equacao[] = ciclos.map((c, l) => {
       let esq = '', dir = '';
       for (const [k, sg] of c) {
-        const { e, j } = ar[k], y = this.y(j, w, gd), junta = (t: string, neg: boolean, x: string) => t + (neg ? (t ? ' − ' : '−') : t ? ' + ' : '') + x;
+        const { e, j } = ar[k], y = this.y(j, w, din), junta = (t: string, neg: boolean, x: string) => t + (neg ? (t ? ' − ' : '−') : t ? ' + ' : '') + x;
         if (!y || (e.t === 'D' && f === 0)) {
           const v = y ? menos(s.v[e.a], s.v[e.b]) : this.fonte(e, f);
           z[l] = menos(z[l], escala(v, sg));
@@ -305,7 +407,7 @@ export class Analise {
       }
       return { titulo: `Malha ${l + 1}: ${c.map(([k]) => ar[k].e.nome).join(', ')}`, texto: `${esq || '0'} = ${dir || '0'}` };
     });
-    const naoLinear = f === 0 && this.temDiodo;
+    const naoLinear = this.naoLinear(f);
     if (!naoLinear) equacoes.forEach((q, l) => { q.numeros = linhaNumerica(A[l], incognitas, z[l], f); });
     const valores = ciclos.length ? resolverCx(A.map((l) => [...l]), [...z]) : [];
     return { equacoes, incognitas, valores, unidades: ciclos.map(() => 'A'), ...(!naoLinear && { A, z }) };

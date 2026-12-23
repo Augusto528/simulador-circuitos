@@ -1,6 +1,7 @@
 // Junta o desenho, a conta analógica e o Uno.
-import { Circuito, type Elemento } from './mna.ts';
-import { TIPOS } from './pecas.ts';
+import { ehAtivo } from './ativos.ts';
+import { Circuito, FECHADO, type Elemento, type Vivo } from './mna.ts';
+import { nomeCurto, TIPOS } from './pecas.ts';
 import { OSC_PADRAO, type Projeto } from './projeto.ts';
 import { Registro } from './registro.ts';
 import { Uno } from './uno.ts';
@@ -48,6 +49,7 @@ export class Simulacao {
   registro: Registro | null = null;
   private canais: { a: number; b: number }[] = [];
   private medidores: { id: string; valor: () => number; rms: boolean; s: number; antes: number; lido: number | null }[] = [];
+  private ativos: { e: Vivo; nome: string }[] = [];
   private medidoEm = 0;
   private tMedida = 0.1;
   private p: Projeto;
@@ -79,6 +81,7 @@ export class Simulacao {
     for (const q of p.pecas) {
       if (q.tipo === 'canal') this.canais.push({ a: no.get(chave(q.id, '+'))!, b: no.get(chave(q.id, '−'))! });
       const e = this.circ.els[this.faixa.get(q.id)![0]], e2 = this.circ.els[this.faixa.get(q.id)![0] + 1];
+      if (e && ehAtivo(e) && q.tipo !== 'lm35') this.ativos.push({ e, nome: nomeCurto(q) });
       const valor = q.tipo === 'voltimetro' ? () => e.v0 : q.tipo === 'amperimetro' ? () => e.i0 : q.tipo === 'wattimetro' ? () => e.i0 * e2.v0 : null;
       if (valor) this.medidores.push({ id: q.id, valor, rms: q.v.modo === 'rms', s: 0, antes: NaN, lido: null });
     }
@@ -119,6 +122,10 @@ export class Simulacao {
       if (Number.isNaN(m.antes)) m.antes = x;
       m.s += h * (m.rms ? (m.antes * m.antes + m.antes * x + x * x) / 3 : (m.antes + x) / 2);
       m.antes = x;
+    }
+    for (const { e, nome } of this.ativos) {
+      if (e.t === 'A') { if (Math.abs(e.i0) > 0.04) this.avisos.add(`Saída de ${nome} acima de 40 mA: um amp-op comum não fornece isso. Use um transistor.`); }
+      else if (Math.abs(e.v0) > 60) this.avisos.add(`Mais de 60 V em ${nome}: na bancada um transistor comum queimaria. Com relé ou motor, ponha um diodo em paralelo com a bobina.`);
     }
     const dt = circ.t - this.medidoEm;
     if (dt < this.tMedida - 1e-9) return;
@@ -181,7 +188,10 @@ export class Simulacao {
       this.medidoEm = this.circ.t;
     }
     const [ini] = this.faixa.get(id)!;
-    TIPOS[q.tipo].elementos(q.v, this.noDe(id, () => 0)).forEach((e, i) => Object.assign(this.circ.els[ini + i], e));
+    TIPOS[q.tipo].elementos(q.v, this.noDe(id, () => 0)).forEach((e, i) => {
+      const vivo = this.circ.els[ini + i];
+      Object.assign(vivo, e, e.t === 'R' && e.bob && vivo.t === 'R' ? { r: vivo.r } : {}); // contato de relé fica como está
+    });
     this.passoMax = this.calcularPasso();
     this.circ.degrau();
   }
@@ -203,6 +213,11 @@ export class Simulacao {
     }
   }
 
+  ligado(id: string) {
+    const [ini, fim] = this.faixa.get(id)!, na = this.circ.els.slice(ini, fim).find((e) => e.t === 'R' && e.bob);
+    return na?.t === 'R' && na.r === FECHADO;
+  }
+
   correnteAgora(id: string) { return this.circ.els[this.faixa.get(id)![0]].i0; }
   corrente(id: string) { return this.correntes(id)[0] ?? 0; }
   /** Corrente média de cada elemento da peça. */
@@ -213,6 +228,7 @@ export class Simulacao {
 function passoPara(els: Elemento[]): number {
   let h = PASSO_MAX, lMin = Infinity, cMin = Infinity, rMin = Infinity;
   for (const e of els) {
+    if (e.lento) continue;
     if (e.t === 'L') lMin = Math.min(lMin, e.l);
     if (e.t === 'C') cMin = Math.min(cMin, e.c);
     if (e.t === 'R' && e.r >= 10) rMin = Math.min(rMin, e.r);

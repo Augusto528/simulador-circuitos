@@ -62,6 +62,6 @@ test('exemplos abrem, compilam e rodam sem aviso', async () => {
     const s = new Simulacao(p, placa ? await hexDe(p.codigo) : undefined);
     s.rodar(0.05); s.medir();
     assert.deepEqual([...s.avisos], [], p.nome);
-    const a = new Analise(p); if (!placa) for (const f of a.frequencias()) { a.linhas(f); a.nodais(f); a.malhas(f); }
+    const a = new Analise(p); if (!placa) for (const f of a.frequencias()) { a.linhas(f); a.nodais(f); if (!a.ativos.length) a.malhas(f); }
   }
 });

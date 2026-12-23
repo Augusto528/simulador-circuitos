@@ -261,7 +261,7 @@ export class Esquema {
     this.gPecas.innerHTML = this.p.pecas.map((q, i) => {
       const t = TIPOS[q.tipo], [x, y, w, h] = t.caixa;
       return `<g class="peca" data-i="${i}" transform="translate(${q.x} ${q.y})"><g class="giro" style="--giro:${q.rot}" transform="rotate(${q.rot * 90})"><rect class="toque" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><g class="corpo"></g>${
-        t.pinos.map((k) => `<circle class="pino" cx="${k.x}" cy="${k.y}" r="${q.tipo === 'no' ? 6 : 5}"/>`).join('')}</g><text class="rotulo${q.rot & 1 ? ` lado" x="${(q.rot === 1 ? -y : y + h) + 6}" y="5"` : `" y="${Math.max(36, y + h + 18)}"`}></text></g>`;
+        t.pinos.map((k) => `<circle class="pino" cx="${k.x}" cy="${k.y}" r="${q.tipo === 'no' ? 6 : 5}"/>`).join('')}</g><text class="rotulo${!!(q.rot & 1) !== !!t.emPe ? ` lado" x="${[x + w, -y, -x, y + h][q.rot & 3] + 6}" y="5"` : `" y="${Math.max(36, (t.emPe ? w / 2 + 2 : y + h) + 18)}"`}></text></g>`;
     }).join('');
     this.p.pecas.forEach((q, i) => {
       const g = this.gPecas.children[i];
@@ -283,7 +283,7 @@ export class Esquema {
     let canais = 0;
     this.p.pecas.forEach((q, i) => {
       const t = TIPOS[q.tipo], g = this.gPecas.children[i];
-      const l: Leitura | undefined = s ? { corrente: s.corrente(q.id), correntes: s.correntes(q.id), led13: s.uno?.led13, tensao: (k) => s.tensao(q.id, k) } : undefined;
+      const l: Leitura | undefined = s ? { corrente: s.corrente(q.id), correntes: s.correntes(q.id), led13: s.uno?.led13, ligado: s.ligado(q.id), tensao: (k) => s.tensao(q.id, k) } : undefined;
       const corpo = g.querySelector<SVGGElement>('.corpo')!, html = t.desenho(q.v, l);
       if (corpo.dataset.d !== html) { corpo.innerHTML = html; corpo.dataset.d = html; }
       const r = g.querySelector('.rotulo')!;
@@ -291,7 +291,7 @@ export class Esquema {
       const c = t.campos[0];
       const canal = q.tipo === 'canal' ? `CH${++canais}` : '';
       if (canal) r.closest<SVGGElement>('g')!.style.setProperty('--canal', CORES_CANAL[canais - 1]);
-      const valor = t.rotulo?.(q.v) || (c && !c.opcoes && !medido ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
+      const valor = t.rotulo?.(q.v, l) || (c && !c.opcoes && !medido ? mostrarValor(Number(q.v[c.id]), c.unid) : q.tipo === 'gerador' ? mostrarValor(Number(q.v.f), 'Hz') : '');
       r.textContent = medido || canal || `${nomeCurto(q)} ${valor}`.trim();
       r.classList.toggle('leitura', !!medido);
     });

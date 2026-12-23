@@ -1,5 +1,5 @@
 // Catálogo de peças: pinos, campos editáveis, desenho e o que cada uma vira na conta.
-import type { Elemento } from './mna.ts';
+import { ABERTO, FECHADO, type Elemento } from './mna.ts';
 
 export interface Peca { id: string; tipo: string; x: number; y: number; rot: number; v: Record<string, number | string> }
 export interface Pino { n: string; x: number; y: number }
@@ -10,7 +10,7 @@ export interface Campo {
   se?: (v: Peca['v']) => boolean;
 }
 /** Leituras que o desenho usa durante a simulação. */
-export interface Leitura { tensao: (pino: string) => number; corrente: number; correntes: number[]; led13?: boolean }
+export interface Leitura { tensao: (pino: string) => number; corrente: number; correntes: number[]; led13?: boolean; /** Relé atracado. */ ligado?: boolean }
 export interface Tipo {
   nome: string; grupo: string; pinos: Pino[]; campos: Campo[];
   /** Área de toque: x, y, largura, altura. */
@@ -21,6 +21,8 @@ export interface Tipo {
   rotulo?: (v: Peca['v'], l?: Leitura) => string;
   /** Letra do nome curto (R1, C2) e, se há mais de um elemento, o nome de cada um. */
   sigla?: string; partes?: string[];
+  /** Pinos em cima e embaixo: o nome vai ao lado. */
+  emPe?: true;
   /** Tem microcontrolador: roda o código. */
   placa?: true;
 }
@@ -56,6 +58,46 @@ const pinosNano: Pino[] = [
   ...['13', '3V3', '', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', '5V', '', 'GND', ''].map((n, i) => ({ n, x: -140 + 20 * i, y: -50 })),
   ...['12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', 'GND2', '', '0', '1'].map((n, i) => ({ n, x: -140 + 20 * i, y: 50 })),
 ].filter((p) => p.n);
+
+/** Valores típicos arredondados de folha de dados; alto e baixo são o quanto a saída fica longe da alimentação. */
+const AMPOPS: Record<string, { ganho: number; gbw: number; sr: number; alto: number; baixo: number; ro: number }> = {
+  LM741: { ganho: 2e5, gbw: 1e6, sr: 0.5e6, alto: 1, baixo: 1, ro: 75 },
+  LM358: { ganho: 1e5, gbw: 0.7e6, sr: 0.3e6, alto: 1.5, baixo: 0, ro: 75 },
+  TL072: { ganho: 2e5, gbw: 3e6, sr: 13e6, alto: 1.5, baixo: 1.5, ro: 75 },
+};
+/** Bobina real amortece o próprio pico: L/R desta perda é 25 µs. */
+const PERDA = 25e-6;
+/** Velocidade do motor em rad/s. */
+const rotacao = (v: Peca['v'], l: Leitura) => (l.tensao('#e') - l.tensao('−')) / num(v.k);
+
+function bipolar(pol: 1 | -1): Tipo {
+  // No PNP o emissor fica em cima, como no papel.
+  const [c, e] = pol > 0 ? [-40, 40] : [40, -40];
+  return {
+    nome: pol > 0 ? 'Transistor NPN' : 'Transistor PNP', grupo: 'Transistores e amp-op', sigla: pol > 0 ? 'QN' : 'QP', partes: ['C–E'], caixa: [-26, -28, 56, 56], emPe: true,
+    pinos: [{ n: 'C', x: 20, y: c }, { n: 'B', x: -40, y: 0 }, { n: 'E', x: 20, y: e }],
+    campos: [{ id: 'beta', rotulo: 'Ganho β', padrao: 200, min: 1 }, { id: 'va', rotulo: 'Tensão de Early', padrao: 100, unid: 'V', min: 1 }],
+    desenho: () => `<circle class="fundo" cx="4" r="24"/><path d="M-40 0H-8M-8-15V15M-8-7L20-20V-40M-8 7L20 20V40"/><path class="cheio" d="${pol > 0 ? 'M16 18l-10-1 4-7z' : 'M-4-9l10 1-4-7z'}"/>`,
+    // shortcut: sem as capacitâncias internas, então o Bode não cai em alta frequência; desenhe Cπ e Cµ por fora se precisar.
+    elementos: (v, no) => [{ t: 'Q', a: no('C'), b: no('E'), c: no('B'), d: no('E'), pol, is: 1e-14, bf: num(v.beta), br: 1, va: num(v.va) }],
+    rotulo: (v) => `β ${v.beta}`,
+  };
+}
+function mosfet(pol: 1 | -1): Tipo {
+  const [d, s] = pol > 0 ? [-40, 40] : [40, -40];
+  return {
+    nome: pol > 0 ? 'MOSFET canal N' : 'MOSFET canal P', grupo: 'Transistores e amp-op', sigla: pol > 0 ? 'MN' : 'MP', partes: ['D–S', 'diodo'], caixa: [-26, -28, 56, 56], emPe: true,
+    pinos: [{ n: 'D', x: 20, y: d }, { n: 'G', x: -40, y: 0 }, { n: 'S', x: 20, y: s }],
+    campos: [
+      { id: 'vth', rotulo: 'Tensão de limiar', padrao: 2, unid: 'V', min: 0.1 }, { id: 'k', rotulo: 'kn = µCox·W/L (A/V²)', padrao: 0.2, min: 1e-6 }, { id: 'lam', rotulo: 'λ (1/V)', padrao: 0.01, min: 0 },
+    ],
+    desenho: () => `<circle class="fundo" cx="4" r="24"/><path d="M-40 0H-13M-13-13V13M-6-17V-9M-6-4V4M-6 9V17M-6-13H20V-40M-6 13H20V40M-6 0H20V${pol > 0 ? 13 : -13}"/><path class="cheio" d="${pol > 0 ? 'M-5 0l10-4v8z' : 'M18 0l-10-4v8z'}"/>`,
+    // Diodo de corpo: da fonte para o dreno no canal N.
+    elementos: (v, no) => [{ t: 'M', a: no('D'), b: no('S'), c: no('G'), d: no('S'), pol, vth: num(v.vth), kn: num(v.k), lam: num(v.lam) },
+      { t: 'D', a: no(pol > 0 ? 'S' : 'D'), b: no(pol > 0 ? 'D' : 'S'), is: 1e-14, nvt: 0.02585 }],
+    rotulo: (v) => `Vt ${String(v.vth).replace('.', ',')} V`,
+  };
+}
 
 const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia" x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND')}</text>`).join('');
 
@@ -180,6 +222,62 @@ export const TIPOS: Record<string, Tipo> = {
       }).join(''),
     elementos: (v, no) => SEGS.flatMap((k) => (v.comum === 'A' ? ledEm(no('comum'), no(`#${k}`), no(k), 1.9) : ledEm(no(k), no(`#${k}`), no('comum'), 1.9))),
   },
+  npn: bipolar(1),
+  pnp: bipolar(-1),
+  nmos: mosfet(1),
+  pmos: mosfet(-1),
+  ampop: {
+    nome: 'Amplificador operacional', grupo: 'Transistores e amp-op', sigla: 'U', caixa: [-34, -36, 68, 72],
+    pinos: [{ n: '−', x: -60, y: -20 }, { n: '+', x: -60, y: 20 }, { n: 'saída', x: 60, y: 0 }],
+    campos: [
+      { id: 'modelo', rotulo: 'Modelo', padrao: 'LM741', opcoes: [...Object.keys(AMPOPS), 'Ideal'].map((k) => [k, k]) },
+      { id: 'vp', rotulo: 'Alimentação +', padrao: 15, unid: 'V' }, { id: 'vn', rotulo: 'Alimentação −', padrao: -15, unid: 'V' },
+    ],
+    desenho: () => '<path d="M-60-20H-32M-60 20H-32M34 0H60"/><path class="fundo" d="M-32-36V36L34 0Z"/><path d="M-26-20h9M-26 20h9M-21.5 15.5v9"/>',
+    // shortcut: a alimentação é número, não pino, e a corrente da saída volta pelo terra; criar os pinos V+ e V− quando for medir consumo.
+    elementos: (v, no) => {
+      const m = AMPOPS[v.modelo] ?? { ganho: 1e6, gbw: Infinity, sr: Infinity, alto: 0, baixo: 0, ro: 1 }, hi = num(v.vp) - m.alto, lo = num(v.vn) + m.baixo;
+      return [{ t: 'A', a: no('saída'), b: 0, c: no('+'), d: no('−'), ganho: m.ganho, gbw: m.gbw, sr: m.sr, ro: m.ro, min: Math.min(lo, hi), max: Math.max(lo, hi) }];
+    },
+    rotulo: (v) => String(v.modelo),
+  },
+  rele: {
+    nome: 'Relé', grupo: 'Relé e motor', sigla: 'K', partes: ['bobina R', 'bobina L', 'bobina perda', 'NA', 'NF'], caixa: [-46, -46, 92, 92],
+    pinos: [{ n: 'A1', x: -60, y: -20 }, { n: 'A2', x: -60, y: 20 }, { n: 'NA', x: 60, y: -40 }, { n: 'COM', x: 60, y: 0 }, { n: 'NF', x: 60, y: 40 }],
+    campos: [{ id: 'v', rotulo: 'Tensão da bobina', padrao: 5, unid: 'V', min: 0.1 }, { id: 'r', rotulo: 'Resistência da bobina', padrao: 70, unid: 'Ω', min: 0.1 }],
+    desenho: (v, l) => {
+      const on = l?.ligado;
+      return `<path d="M-60-20H-30V-14M-60 20H-30V14"/><rect class="${on ? 'cheio' : 'fundo'}" x="-40" y="-14" width="20" height="28"/><path stroke-dasharray="4 4" d="M-20 0H18"/>` +
+        `<path d="M60-40H34V-22M60 40H34V22M60 0H46L${on ? '34-20' : '34 20'}"/><circle cx="34" cy="-20" r="3"/><circle cx="34" cy="20" r="3"/>` +
+        '<text class="letra peq" x="50" y="-27">NA</text><text class="letra peq" x="50" y="34">NF</text>';
+    },
+    // Liga com 70 % da corrente nominal e solta com 20 %, valores comuns em folha de dados. Sem tempo de comutação nem repique.
+    elementos: (v, no) => {
+      const i = num(v.v) / num(v.r), l = 0.1, contato = (nf?: true): Partial<Elemento> => ({ r: nf ? FECHADO : ABERTO, bob: { em: nf ? -3 : -2, liga: 0.7 * i, solta: 0.2 * i, ...(nf && { nf }) } });
+      return [{ t: 'R', a: no('A1'), b: no('#m'), r: num(v.r), lento: true }, { t: 'L', a: no('#m'), b: no('A2'), l, lento: true }, { t: 'R', a: no('#m'), b: no('A2'), r: l / PERDA, lento: true },
+        { t: 'R', a: no('COM'), b: no('NA'), ...contato() } as Elemento, { t: 'R', a: no('COM'), b: no('NF'), ...contato(true) } as Elemento];
+    },
+  },
+  motor: {
+    nome: 'Motor DC', grupo: 'Relé e motor', sigla: 'M', partes: ['armadura', 'indutância', 'perda', 'inércia', 'atrito e carga'], pinos: maisMenos, caixa: [-26, -26, 52, 52],
+    campos: [
+      { id: 'k', rotulo: 'Constante K (V·s/rad = N·m/A)', padrao: 0.01, min: 1e-6 }, { id: 'r', rotulo: 'Resistência da armadura', padrao: 4, unid: 'Ω', min: 0.01 },
+      { id: 'l', rotulo: 'Indutância da armadura', padrao: 2e-3, unid: 'H', min: 1e-7 }, { id: 'j', rotulo: 'Inércia (kg·m²)', padrao: 1e-6, min: 1e-10 },
+      { id: 'b', rotulo: 'Atrito e carga (N·m·s/rad)', padrao: 2e-6, min: 1e-10 },
+    ],
+    desenho: (v, l) => {
+      const w = l ? rotacao(v, l) : 0;
+      return pernas(22) + `<circle class="fundo" r="22"/><path d="M-32-14h8M-28-18v8"/><text class="letra" y="6">M</text>${Math.abs(w) > 1 ? `<path class="som" d="${w > 0 ? 'M-20-24Q0-42 20-24m0-9v9h-9' : 'M20-24Q0-42-20-24m0-9v9h9'}"/>` : ''}`;
+    },
+    // Parte mecânica vista do lado elétrico: inércia = capacitor J/K², atrito = resistor K²/b, velocidade = tensão/K.
+    // shortcut: sem torque de carga constante nem atrito seco; incluir com a parte de conversão de energia (1.0).
+    elementos: (v, no) => {
+      const k2 = num(v.k) ** 2, l = num(v.l);
+      return [{ t: 'R', a: no('+'), b: no('#m'), r: num(v.r), lento: true }, { t: 'L', a: no('#m'), b: no('#e'), l, lento: true }, { t: 'R', a: no('#m'), b: no('#e'), r: l / PERDA, lento: true },
+        { t: 'C', a: no('#e'), b: no('−'), c: num(v.j) / k2, lento: true }, { t: 'R', a: no('#e'), b: no('−'), r: k2 / num(v.b), lento: true }];
+    },
+    rotulo: (v, l) => (l ? `${Math.round((rotacao(v, l) * 30) / Math.PI)} rpm` : ''),
+  },
   ldr: {
     nome: 'Sensor de luz (LDR)', grupo: 'Sensores e som', sigla: 'LDR', pinos: dois, caixa: [-32, -34, 64, 54],
     campos: [{ id: 'luz', rotulo: 'Luz', padrao: 50, unid: '%', barra: true }],
@@ -196,12 +294,13 @@ export const TIPOS: Record<string, Tipo> = {
     elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: num(v.r25) * Math.exp(3950 * (1 / (num(v.temp) + 273.15) - 1 / 298.15)) }],
   },
   lm35: {
-    nome: 'Sensor LM35', grupo: 'Sensores e som', sigla: 'LM', partes: ['saída', 'consumo'], caixa: [-26, -24, 52, 44],
+    nome: 'Sensor LM35', grupo: 'Sensores e som', sigla: 'LM', partes: ['saída', 'corte', 'consumo'], caixa: [-26, -24, 52, 44],
     pinos: [{ n: 'VS', x: -40, y: 0 }, { n: 'OUT', x: 0, y: 40 }, { n: 'GND', x: 40, y: 0 }],
     campos: [{ id: 'temp', rotulo: 'Temperatura', padrao: 25, unid: '°C', min: 0, max: 150, barra: true }],
     desenho: () => pernas(24) + '<path d="M0 18V40"/><rect class="fundo" x="-24" y="-20" width="48" height="38" rx="5"/><text class="letra peq" y="4">LM35</text><text class="letra peq" x="-33" y="-6">+</text><text class="letra peq" x="33" y="-6">−</text>',
-    // shortcut: 10 mV/°C ideal mesmo sem alimentação; modelar a alimentação quando houver fonte controlada (0.4).
-    elementos: (v, no) => [{ t: 'V', a: no('OUT'), b: no('GND'), v: () => 0.01 * num(v.temp) }, { t: 'R', a: no('VS'), b: no('GND'), r: 83e3 }],
+    // 10 mV/°C com VS de 4 V ou mais; abaixo disso a saída não passa de VS − 2,5 V.
+    elementos: (v, no) => [{ t: 'A', a: no('OUT'), b: no('GND'), c: no('VS'), d: no('#corte'), ganho: 1, min: 0, max: 0.01 * num(v.temp), ro: 0.5, gbw: Infinity, sr: Infinity },
+      { t: 'V', a: no('#corte'), b: no('GND'), v: () => 2.5 }, { t: 'R', a: no('VS'), b: no('GND'), r: 83e3 }],
   },
   buzzer: {
     nome: 'Buzzer', grupo: 'Sensores e som', sigla: 'BZ', pinos: maisMenos, caixa: [-24, -24, 48, 48], campos: [],
@@ -300,7 +399,7 @@ export const TIPOS: Record<string, Tipo> = {
 };
 
 /** Nome curto da peça, como no papel: R1, C2. */
-export const nomeCurto = (p: Peca) => TIPOS[p.tipo].sigla ? TIPOS[p.tipo].sigla + (/\d+$/.exec(p.id)?.[0] ?? '') : '';
+export const nomeCurto = (p: Peca) => TIPOS[p.tipo].sigla ? TIPOS[p.tipo].sigla + (/\d+$/.exec(p.id.replace(p.tipo, ''))?.[0] ?? '') : '';
 
 export function pinoNoMundo(p: Peca, pino: Pino): { x: number; y: number } {
   const [c, s] = [[1, 0], [0, 1], [-1, 0], [0, -1]][p.rot & 3];

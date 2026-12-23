@@ -8,7 +8,7 @@ import { cpp } from '@codemirror/lang-cpp';
 import { TelaAnalise } from './telaAnalise.ts';
 import { compilar } from './compilador.ts';
 import { Esquema } from './esquema.ts';
-import { abrirCurva, TEM_CURVA } from './telaCurva.ts';
+import { abrirCurva, TEM_CURVA, TRANSISTOR } from './telaCurva.ts';
 import * as guardar from './guardar.ts';
 import { ligarInicio, mostrarProjetos, type AcoesInicio } from './inicio.ts';
 import { Osciloscopio } from './osciloscopio.ts';
@@ -306,7 +306,7 @@ function ficha() {
     }
     f.append(l);
   }
-  if (TEM_CURVA.has(q.tipo)) f.append(botao('Curva I×V', () => abrirCurva($<HTMLDialogElement>('#curva'), q, sim)));
+  if (TEM_CURVA.has(q.tipo)) f.append(botao(TRANSISTOR.has(q.tipo) ? 'Curvas de saída' : 'Curva I×V', () => abrirCurva($<HTMLDialogElement>('#curva'), q, sim)));
   f.append(botao('Girar', () => esquema.girar()), botao('Apagar', () => { if (sim) parar(); esquema.apagarSel(); }));
 }
 $('#ficha').onsubmit = (e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); };

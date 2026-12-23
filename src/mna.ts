@@ -1,21 +1,31 @@
-// Motor analógico: análise nodal modificada (MNA) no tempo, passo trapezoidal, Newton nos diodos.
+// Motor analógico: análise nodal modificada (MNA) no tempo, passo trapezoidal, Newton nos semicondutores.
 // O nó 0 é o terra. Cada elemento conduz de `a` para `b`.
-export type Elemento =
-  | { t: 'R'; a: number; b: number; r: number }
+import { avancar, ehAtivo, limitar, linear, saida, trecho, type Ativo, type Estado } from './ativos.ts';
+
+export type Elemento = (
+  | { t: 'R'; a: number; b: number; r: number;
+      /** Contato de relé: fecha com |i| do elemento `em` posições adiante acima de `liga` e abre abaixo de `solta`; `nf` inverte. */
+      bob?: { em: number; liga: number; solta: number; nf?: true } }
   | { t: 'C'; a: number; b: number; c: number }
   | { t: 'L'; a: number; b: number; l: number }
   | { t: 'V'; a: number; b: number; v: (t: number) => number; trecho?: (t: number) => number;
       /** Para a análise: parte contínua (sem ela, v(0)) e senoide fundamental, com fase em radianos sobre o seno. */
       cc?: number; ac?: { amp: number; fase: number; f: number } }
   | { t: 'I'; a: number; b: number; i: number }
-  | { t: 'D'; a: number; b: number; is: number; nvt: number };
+  | { t: 'D'; a: number; b: number; is: number; nvt: number }
+  | Ativo
+) & {
+  /** De dentro de motor ou relé: não pede passo menor. */
+  lento?: true;
+};
 
 /** Elemento com estado: tensão e corrente atuais, e a carga (∫i dt) desde a última leitura. */
-export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number };
+export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s: Estado; y: number };
 
 export class ErroCircuito extends Error {}
 
 const GMIN = 1e-10;
+export const [FECHADO, ABERTO] = [0.05, 1e9];
 
 export class Circuito {
   t = 0;
@@ -34,13 +44,13 @@ export class Circuito {
   /** `nos` conta o terra. */
   constructor(nos: number, els: Elemento[]) {
     let k = nos - 1;
-    this.els = els.map((e) => Object.assign({}, e, { v0: 0, i0: 0, q: 0, k: e.t === 'V' ? k++ : -1 }));
+    this.els = els.map((e) => Object.assign({}, e, { v0: 0, i0: 0, q: 0, y: 0, s: { vc: 0, vo: 0, reg: 0 }, k: e.t === 'V' ? k++ : -1 }));
     this.n = k;
     this.nos = nos;
     this.x = new Float64Array(k);
     this.A = new Float64Array(k * k);
     this.z = new Float64Array(k);
-    this.naoLinear = els.some((e) => e.t === 'D');
+    this.naoLinear = els.some((e) => e.t === 'D' || ehAtivo(e));
   }
 
   tensao(no: number): number {
@@ -71,6 +81,23 @@ export class Circuito {
     if (b) this.z[b - 1] += i;
   }
 
+  /** Corrente i de a para b mandada pela tensão de c para d. */
+  private gm(a: number, b: number, c: number, d: number, g: number) {
+    const { A, n } = this;
+    for (const [l, sl] of [[a, 1], [b, -1]]) for (const [k, sk] of [[c, 1], [d, -1]]) if (l && k) A[(l - 1) * n + k - 1] += sl * sk * g;
+  }
+
+  /** Abre e fecha os contatos de relé conforme a corrente da bobina. */
+  private contatos() {
+    this.els.forEach((e, j) => {
+      if (e.t !== 'R' || !e.bob) return;
+      const i = Math.abs(this.els[j + e.bob.em].i0), ligado = (e.r === FECHADO) !== !!e.bob.nf;
+      if (ligado ? i >= e.bob.solta : i <= e.bob.liga) return;
+      e.r = e.r === FECHADO ? ABERTO : FECHADO;
+      this.suave = false;
+    });
+  }
+
   passo(h: number) {
     const { A, z, n } = this;
     const t = this.t + h;
@@ -84,6 +111,8 @@ export class Circuito {
     });
     const m = this.suave ? 2 : 1;
     const vd = this.els.map((e) => (e.t === 'D' ? e.v0 : 0));
+    const est = this.els.map((e): Estado => (e.t === 'A' ? { ...e.s, reg: 2 } : e.s));
+    const tr = this.els.map((e) => (ehAtivo(e) ? trecho(e, e.y, h) : null));
 
     for (let volta = 0; ; volta++) {
       if (volta > 200) throw new ErroCircuito('A conta não convergiu. Veja se há componente ligado de forma incomum.');
@@ -106,6 +135,16 @@ export class Circuito {
           const g = (e.is / e.nvt) * ex + GMIN;
           this.g(a, b, g);
           this.i(a, b, e.is * (ex - 1) + GMIN * vd[j] - g * vd[j]);
+        } else if (ehAtivo(e)) {
+          const s = est[j], l = linear(e, s, tr[j]!);
+          this.g(a, b, l.go);
+          this.gm(a, b, e.c, e.d, l.gm);
+          this.i(a, b, l.i - l.go * s.vo - l.gm * s.vc);
+          if (e.t === 'Q') {
+            this.g(e.c, e.d, l.gi);
+            this.gm(e.c, e.d, a, b, l.gr);
+            this.i(e.c, e.d, l.j - l.gi * s.vc - l.gr * s.vo);
+          }
         } else {
           if (a) { A[(a - 1) * n + e.k] += 1; A[e.k * n + a - 1] += 1; }
           if (b) { A[(b - 1) * n + e.k] -= 1; A[e.k * n + b - 1] -= 1; }
@@ -118,6 +157,10 @@ export class Circuito {
       if (!this.naoLinear) break;
       let ok = true;
       this.els.forEach((e, j) => {
+        if (ehAtivo(e)) {
+          const p = avancar(e, est[j], this.tz(e.c) - this.tz(e.d), this.tz(e.a) - this.tz(e.b), tr[j]!);
+          est[j] = p.s; if (!p.ok) ok = false;
+        }
         if (e.t !== 'D') return;
         const novo = this.tz(e.a) - this.tz(e.b);
         const lim = limitar(novo, vd[j], e.nvt, e.nvt * Math.log(e.nvt / (Math.SQRT2 * e.is)));
@@ -135,6 +178,11 @@ export class Circuito {
       else if (e.t === 'C') i = ((m * e.c) / h) * (v - e.v0) - (m === 2 ? e.i0 : 0);
       else if (e.t === 'L') i = e.i0 + (h / (m * e.l)) * (v + (m === 2 ? e.v0 : 0));
       else if (e.t === 'D') i = e.is * (Math.exp(vd[j] / e.nvt) - 1);
+      else if (ehAtivo(e)) {
+        e.s = est[j];
+        i = linear(e, e.s, tr[j]!).i;
+        e.y = saida(e.s, tr[j]!);
+      }
       else i = e.t === 'I' ? e.i : this.x[e.k];
       e.v0 = v;
       e.i0 = i;
@@ -142,6 +190,7 @@ export class Circuito {
     });
     this.t = t;
     this.suave = true;
+    this.contatos();
     this.aoPassar?.(h);
   }
 
@@ -177,16 +226,4 @@ export class Circuito {
       z[l] = s / A[l * n + l];
     }
   }
-}
-
-/** Evita que a exponencial do diodo estoure entre duas voltas do Newton. */
-export function limitar(novo: number, velho: number, vt: number, vcrit: number): number {
-  if (novo > vcrit && Math.abs(novo - velho) > 2 * vt) {
-    if (velho > 0) {
-      const arg = 1 + (novo - velho) / vt;
-      return arg > 0 ? velho + vt * Math.log(arg) : vcrit;
-    }
-    return vt * Math.log(novo / vt);
-  }
-  return novo;
 }

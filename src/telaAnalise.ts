@@ -54,7 +54,7 @@ export class TelaAnalise {
       this[this.modo](a, topo);
       const notas = [
         fs.length > 1 && this.modo !== 'bode' ? 'Cada frequência é resolvida sozinha (superposição).' : '',
-        a.temDiodo && (this.modo === 'bode' || this.f) ? 'LED e diodo entram como a resistência dinâmica no ponto de operação: vale para sinais pequenos.' : '',
+        (a.temDiodo || a.ativos.length) && (this.modo === 'bode' || this.f) ? 'Diodo, LED, transistor e amp-op entram linearizados no ponto de operação: vale para sinais pequenos, que não saturam.' : '',
         this.modo !== 'bode' && this.f && p.pecas.some((q) => q.tipo === 'gerador' && q.v.onda !== 'seno') ? 'De onda não senoidal entra só a fundamental.' : '',
         p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'Do Arduino entram só 5V e 3V3; os pinos digitais contam como desligados.' : '',
         this.modo !== 'bode' ? 'Voltímetros, wattímetros e canais não carregam o circuito nesta conta.' : '',
@@ -102,6 +102,10 @@ export class TelaAnalise {
       t.append(h('tr', '', '', h('td', '', '', nome), ...[mostrarCx(esc(l.v), 'V', f), l.i ? mostrarCx(esc(l.i), 'A', f) : '', ...(s ? [pot(s.re, 'W'), ...(f ? [pot(s.im, 'var')] : [])] : [''])].map((x) => h('td', x))));
     });
     this.corpo.append(h('div', '', 'rola', t), h('p', 'Corrente positiva entra pelo primeiro pino da peça (+ nas fontes). Potência negativa: a peça fornece.', 'nota'));
+    const ativos = a.pequenos();
+    if (!ativos.length) return;
+    this.corpo.append(h('h3', 'Ponto de operação e pequenos sinais'));
+    for (const q of ativos) this.corpo.append(h('div', '', 'eq', h('small', `${q.nome}: ${q.regiao}`), q.ponto.join(';  '), ...(q.sinais.length ? [h('span', q.sinais.join(';  '))] : [])));
   }
 
   // ---- Bode
@@ -148,7 +152,7 @@ export class TelaAnalise {
     L.append(h('p', `In = ${mostrarCx(sobre(t.v, t.z), 'A', f)}`, 'grande'), h('p', `${z}n = ${mostrarRet(t.z, 'Ω')}`, 'grande'), h('h3', 'Máxima transferência de potência'));
     const casada = cx(t.z.re, -t.z.im), pmax = modulo(t.v) ** 2 / ((f ? 8 : 4) * t.z.re);
     L.append(h('p', t.z.re < 1e-9 * modulo(t.z) ? 'Sem parte resistiva, não há limite.' : `Carga de ${mostrarRet(casada, 'Ω')}, que recebe ${mostrarValor(pmax, 'W', 4)}.`));
-    if (a.temDiodo) L.append(h('p', 'Há diodo no circuito: o equivalente vale perto da tensão em aberto, não para qualquer carga.', 'nota'));
+    if (a.temDiodo || a.ativos.length) L.append(h('p', 'Há semicondutor no circuito: o equivalente vale perto da tensão em aberto, não para qualquer carga.', 'nota'));
   }
 
   // ---- equações
@@ -167,7 +171,7 @@ export class TelaAnalise {
     L.append(h('p', 'I(E1) é a corrente que entra pelo + da fonte: sai negativa quando ela fornece.', 'nota'));
     bloco('Lei das malhas', () => a.malhas(f));
     L.append(h('p', 'Correntes de malha no sentido horário.', 'nota'));
-    if (a.temDiodo && !f) L.append(h('p', 'Com diodo o sistema não é linear: a solução foi achada por tentativas (Newton).', 'nota'));
+    if ((a.temDiodo || a.ativos.length) && !f) L.append(h('p', 'Com semicondutor o sistema não é linear: a solução foi achada por tentativas (Newton).', 'nota'));
     L.append(h('h3', 'Onde'), ...a.legenda(f).map((t) => h('div', t)));
   }
 }
