@@ -2,7 +2,7 @@
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
-import { lerProjeto, type Projeto } from './projeto.ts';
+import { escreverProjeto, lerProjeto, type Projeto } from './projeto.ts';
 
 const PASTA = 'projetos';
 const em = { directory: Directory.Data, encoding: Encoding.UTF8 };
@@ -28,7 +28,7 @@ export async function carregar(id: string): Promise<Projeto> {
 let fila: Promise<unknown> = Promise.resolve();
 /** Uma gravação por vez; grava ao lado e troca, para uma queda no meio não estragar o projeto. */
 export function salvar(id: string, p: Projeto): Promise<void> {
-  const data = JSON.stringify(p);
+  const data = escreverProjeto(p);
   const r = fila.catch(() => {}).then(async () => {
     const tmp = `${PASTA}/${id}.tmp`;
     await Filesystem.writeFile({ path: tmp, data, recursive: true, ...em });
@@ -45,7 +45,7 @@ export async function apagar(id: string) {
 
 export async function exportar(p: Projeto) {
   const nome = `${p.nome.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'projeto'}.json`;
-  const data = JSON.stringify(p, null, 1);
+  const data = escreverProjeto(p, 1);
   if (!Capacitor.isNativePlatform()) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));

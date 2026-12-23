@@ -7,6 +7,7 @@ import { linha, preparar } from './grafico.ts';
 import { ErroPolinomio, escreverPol, fatorar, juntar, lerRacional, numero, resposta, type Fatores } from './polinomio.ts';
 import type { Projeto } from './projeto.ts';
 import { aoVer, blocoBode, h } from './telaAnalise.ts';
+import { copiar } from './telaComponente.ts';
 import { lerValor, mostrarValor } from './valor.ts';
 
 const rico = (tag: 'p' | 'div' | 'td', texto: string, classe = '') => { const e = h(tag, '', classe); e.innerHTML = escrever(texto); return e; };
@@ -157,8 +158,8 @@ export function telaFiltros(L: HTMLElement, est: EstadoFiltro, refazer: () => vo
       const cv = h('canvas'); cv.setAttribute('aria-label', 'Zeros no plano z'); if (hn.length <= 61) { plano(cv, zerosFir(hn), true); L.append(h('h3', 'Zeros'), cv); }
       L.append(h('p', `Fase linear: atraso igual de ${mostrarValor((hn.length - 1) / 2 / p.fs, 's', 4)} para todas as frequências. Todo FIR é estável.`));
     } else polosDe(L, f!, 'z');
-    const texto = sketch(p, k), pre = h('pre', texto, 'codigo'), copiar = botao('Copiar', () => { navigator.clipboard.writeText(texto).then(() => { copiar.textContent = 'Copiado'; }, () => { copiar.textContent = 'Não consegui copiar'; }); });
-    L.append(h('h3', 'Programa para o Uno'), h('div', '', 'linha', botao('Criar projeto com o Uno', () => criar(projetoSketch(p, k))), copiar), pre);
+    const texto = sketch(p, k), pre = h('pre', texto, 'codigo'), bCopia = botao('Copiar', () => void copiar(texto).then((ok) => { bCopia.textContent = ok ? 'Copiado' : 'Não consegui copiar'; }));
+    L.append(h('h3', 'Programa para o Uno'), h('div', '', 'linha', botao('Criar projeto com o Uno', () => criar(projetoSketch(p, k))), bCopia), pre);
     if (p.fs > 2000) L.append(h('p', 'Acima de uns 2 kHz de amostragem as contas podem não caber no período do Uno: o LED 13 aceso avisa.', 'nota'));
   } catch (x) { if (!(x instanceof ErroFiltro)) throw x; L.append(h('p', x.message)); }
 }

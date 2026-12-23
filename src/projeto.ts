@@ -1,4 +1,5 @@
 import { NOME_ABA, type Aba } from './compilador.ts';
+import { lerComponente, usados } from './componente.ts';
 import { MAX_CANAIS, MAX_SONDAS, TIPOS, type Peca } from './pecas.ts';
 
 export interface Ponta { peca: string; pino: string }
@@ -46,6 +47,12 @@ export function exemploBlink(): Projeto {
   return p;
 }
 
+/** Texto do arquivo: leva junto os componentes em JSON que o circuito usa. */
+export function escreverProjeto(p: Projeto, recuo?: number): string {
+  const componentes = usados(p.pecas);
+  return JSON.stringify(componentes.length ? { ...p, componentes } : p, null, recuo);
+}
+
 /** Lê um projeto de fora (arquivo aberto pela pessoa). Recusa o que não entende em vez de consertar calado. */
 export function lerProjeto(texto: string): Projeto {
   const erro = (m: string): never => { throw new Error(m); };
@@ -55,6 +62,8 @@ export function lerProjeto(texto: string): Projeto {
   if (d.versao !== 1) erro('O projeto foi feito numa versão mais nova do app.');
   if (typeof d.nome !== 'string' || typeof d.codigo !== 'string' || !Array.isArray(d.pecas) || !Array.isArray(d.fios)) erro('O projeto está incompleto.');
   const fin = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+  if (d.componentes !== undefined && (!Array.isArray(d.componentes) || d.componentes.length > 100)) erro('O projeto traz componentes com dados inválidos.');
+  for (const c of d.componentes ?? []) lerComponente(c);
   const ids = new Map<string, string>();
   const pecas: Peca[] = d.pecas.map((q: any) => {
     const tipo = Object.hasOwn(TIPOS, q?.tipo) ? TIPOS[q.tipo] : erro(`Peça desconhecida: ${q?.tipo}`);

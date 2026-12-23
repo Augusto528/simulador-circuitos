@@ -11,6 +11,7 @@ import { TelaAnalise } from './telaAnalise.ts';
 import { compilar, NOME_ABA, type ErroLinha } from './compilador.ts';
 import { Depuracao } from './depurar.ts';
 import { Esquema } from './esquema.ts';
+import { abrirComponentes, biblioteca, miniatura } from './telaComponente.ts';
 import { abrirCurva, TEM_CURVA, TRANSISTOR } from './telaCurva.ts';
 import * as guardar from './guardar.ts';
 import { abrirParte, ligarEstudos, voltarLicao } from './telaEstudos.ts';
@@ -401,7 +402,19 @@ for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
   }
   $('#paleta').append(h, d);
 }
-$('#mais').onclick = () => { $('#paleta').hidden = !$('#paleta').hidden; };
+const adicionar = (k: string) => { if (sim) parar(); $('#paleta').hidden = true; esquema.adicionar(k); };
+const meus = document.createElement('div'), tituloMeus = document.createElement('h3');
+tituloMeus.textContent = 'Meus componentes';
+$('#paleta').prepend(tituloMeus, meus);
+/** Refeito a cada abertura: a biblioteca muda com o app aberto. */
+function listarMeus() {
+  const novo = botao('Criar com JSON', () => { $('#paleta').hidden = true; abrirComponentes($<HTMLDialogElement>('#componente'), { por: adicionar, abrir: (p) => void tentar(() => criar(p)) }); });
+  novo.className = 'novo'; novo.innerHTML = '<svg viewBox="0 0 24 24"><g class="peca"><path d="M12 6v12M6 12h12"/></g></svg>Criar com JSON';
+  // Entram também os que vieram num projeto de outro aparelho.
+  const chaves = new Set([...biblioteca().map((c) => c.chave), ...projeto.pecas.map((q) => q.tipo).filter((t) => t.startsWith('json-'))]);
+  meus.replaceChildren(novo, ...[...chaves].map((k) => { const b = botao('', () => adicionar(k)); b.innerHTML = miniatura(k); b.append(TIPOS[k].nome); return b; }));
+}
+$('#mais').onclick = () => { $('#paleta').hidden = !$('#paleta').hidden; if (!$('#paleta').hidden) listarMeus(); };
 document.querySelector('#tela')!.addEventListener('pointerdown', () => { $('#paleta').hidden = true; (document.activeElement as HTMLElement | null)?.blur(); });
 $('#enquadrar').onclick = () => esquema.enquadrar();
 

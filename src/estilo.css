@@ -76,7 +76,7 @@ nav [aria-selected=true] { background: var(--casca2); border-color: var(--claro2
 #estudos :is(sub, sup) { font-size: .72em; line-height: 0; }
 #estudos .pratica { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 4px 18px; align-items: center; background: var(--painel); border: 1.5px solid var(--borda); border-radius: 10px; overflow: hidden; } #estudos .pratica .cena { height: 100%; min-height: 170px; border: 0; } #estudos .pratica > div { padding: 6px 16px 14px 0; }
 #estudos .exercicio { border: 1.5px solid var(--borda); border-radius: 10px; background: var(--painel); padding: 6px 16px 14px; margin: 12px 0; } #estudos .exercicio form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } #estudos .exercicio input { width: 180px; } #estudos .exercicio output { flex: 1 1 100%; font-size: 17px; } #estudos .exercicio [data-certo=true] { color: var(--certo); font-weight: 700; } #estudos .exercicio [data-certo=false] { color: var(--errado); font-weight: 700; }
-#estudos .principal { background: var(--amarelo); border-color: var(--amarelo); color: #1c1500; }
+#estudos .principal, #componente .principal { background: var(--amarelo); border-color: var(--amarelo); color: #1c1500; }
 #estudos .passar { display: flex; justify-content: space-between; gap: 10px; margin-top: 28px; }
 @media (max-width: 700px) { #estudos .pratica { grid-template-columns: 1fr; } #estudos .pratica > div { padding: 0 16px 14px; } }
 
@@ -197,6 +197,14 @@ dialog::backdrop { background: rgb(4 14 26 / .7); }
 dialog h2 { margin: 0 0 12px; font-size: 21px; }
 #curva canvas { width: 100%; height: min(360px, 48vh); display: block; border-radius: 8px; touch-action: none; }
 #curva output { display: block; min-height: 26px; margin: 10px 0; font-variant-numeric: tabular-nums; }
+
+/* ---- componentes em JSON */
+#componente textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px; border: 2px solid var(--borda); border-radius: 8px; background: var(--painel); color: var(--tinta); resize: vertical; }
+#componente p { margin: 14px 0 8px; } #componente ul { padding-left: 20px; margin: 8px 0; overflow-wrap: anywhere; } #componente li { margin: 4px 0; } #componente h3 { margin: 20px 0 6px; }
+#componente .ruim { color: var(--errado); font-weight: 700; } #componente .bom { color: var(--certo); font-weight: 700; } #componente .nota { font-size: 14px; color: var(--suave); }
+#componente .retrato svg { display: block; width: 100%; height: 220px; } #componente label { margin-bottom: 8px; }
+#componente .meus .linha { align-items: center; margin: 6px 0; } #componente .meus b { flex: 1 1 160px; }
+#componente > .linha:last-child { margin-top: 18px; }
 
 /* ---- 8086 */
 #painelCpu { flex: 3; min-height: 0; min-width: 0; display: flex; flex-direction: column; border-top: 2px solid var(--borda); }

@@ -116,7 +116,8 @@ export class Simulacao {
   private ligar(q: Projeto['pecas'][number]): Modulo {
     const { circ } = this, [ini] = this.faixa.get(q.id)!, no = new Map(TIPOS[q.tipo].pinos.map((k) => [k.n, this.no.get(chave(q.id, k.n))!]));
     return TIPOS[q.tipo].modulo!({
-      campos: q.v, ordem: this.modulos.size, total: this.p.pecas.filter((k) => TIPOS[k.tipo].modulo).length, v: (pino) => circ.tensao(no.get(pino)!),
+      campos: q.v, ordem: this.modulos.size, total: this.p.pecas.filter((k) => TIPOS[k.tipo].modulo).length, // Componente em JSON também lê nós de dentro dele.
+      v: (pino) => circ.tensao(no.get(pino) ?? this.no.get(chave(q.id, pino))!),
       aciona: (k, m) => {
         const e = circ.els[ini + k];
         if (e.t === 'P' && m.v !== undefined && e.v !== m.v) { e.v = m.v; circ.degrau(); }
