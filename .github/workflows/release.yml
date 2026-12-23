@@ -37,6 +37,8 @@ jobs:
           [ -n "$CHAVE" ] || { echo "::error::Falta o segredo CHAVE_ASSINATURA"; exit 1; }
           mkdir -p ~/.android
           printf %s "$CHAVE" | base64 -di > ~/.android/debug.keystore
+          keytool -exportcert -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | sha256sum | tee certificado.txt
+          grep -qF "$CERTIFICADO" certificado.txt || { echo "::error::O segredo CHAVE_ASSINATURA não é a chave das versões anteriores"; exit 1; }
       - uses: actions/setup-node@v7
         if: steps.v.outputs.nova
         with: { node-version: 22, cache: npm }
@@ -58,7 +60,8 @@ jobs:
         run: |
           apk="simulador-$V.apk"
           cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | grep -F "SHA-256 digest: $CERTIFICADO"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | tee assinatura.txt
+          grep -qF "$CERTIFICADO" assinatura.txt || { echo "::error::O APK saiu com outra assinatura"; exit 1; }
           # O texto da release é a linha da versão no README.
           grep -F -- "- **$V**" README.md > notas.md || echo "Versão $V" > notas.md
           gh release create "v$V" "$apk" --target "$GITHUB_SHA" --title "Versão $V" --notes-file notas.md
