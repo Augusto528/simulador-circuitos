@@ -33,9 +33,10 @@
       <button id="abrirArquivo"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h6l2 3h10v11z"/></svg><span>Abrir arquivo<small>Projeto, .ino ou Wokwi</small></span></button>
     </div>
     <div id="vitrine">
-      <canvas role="img" aria-label="Tensão no capacitor de um circuito RLC depois de cada degrau"></canvas>
-      <div class="painel"><label>Resistor do RLC <output></output><input type="range" min="10" max="300" step="10" value="30"></label>
-      <button type="button">Abrir este circuito</button></div><p aria-live="polite"></p>
+      <div class="nome"><h2></h2><button type="button" class="outro">Outro circuito</button></div>
+      <canvas role="img"></canvas>
+      <div class="painel"><label><span></span> <output></output><input type="range"></label>
+      <button type="button" class="abre">Abrir este circuito</button></div><p aria-live="polite"></p>
     </div>
   </div></div>
   <div class="bancada"><h2>Meus projetos</h2>
@@ -124,6 +125,16 @@
 <dialog id="componente"></dialog>
 <dialog id="ajustes" aria-labelledby="tituloAjustes">
   <h2 id="tituloAjustes">Configurações</h2>
+  <div class="amostra" aria-hidden="true">
+    <div class="topo"><b>Meu projeto</b><span class="rodar">Rodar</span></div>
+    <svg viewBox="0 0 236 130"></svg>
+    <pre><i class="nota">// Pisca o LED</i>
+<i class="tipo">void</i> <i class="nome">loop</i>() {
+  <i class="chave">if</i> (x &gt; <i class="num">13</i>)
+    <i class="nome">print</i>(<i class="texto">"oi"</i>);
+}</pre>
+    <div class="pe"><span class="principal">Componentes</span><span class="comum">Análise</span><span class="destaque">Aberto</span></div>
+  </div>
   <div class="itens"></div>
   <div class="linha"><button class="padrao" type="button">Voltar ao padrão</button><button class="fechar" type="button">Fechar</button></div>
 </dialog>

@@ -428,8 +428,68 @@ while True:
 const ESP_TEMPERATURA = PICO_TEMPERATURA.replace('no GP22 e', 'no pino 27 e').replace('SDA no GP4, SCL no GP5', 'SDA no 21, SCL no 22').replace('Pin(22, Pin.IN', 'Pin(27, Pin.IN')
   .replace('sda=Pin(4), scl=Pin(5)', 'sda=Pin(21), scl=Pin(22)').replace('"Pico", 48', '"ESP32", 44');
 
+const SEMAFORO = `// Semáforo: verde 4 s, amarelo 1 s, vermelho 5 s
+const int VERMELHO = 12, AMARELO = 11, VERDE = 10;
+
+void setup() {
+  pinMode(VERMELHO, OUTPUT);
+  pinMode(AMARELO, OUTPUT);
+  pinMode(VERDE, OUTPUT);
+}
+
+void acende(int pino, int ms) {
+  digitalWrite(pino, HIGH);
+  delay(ms);
+  digitalWrite(pino, LOW);
+}
+
+void loop() {
+  acende(VERDE, 4000);
+  acende(AMARELO, 1000);
+  acende(VERMELHO, 5000);
+}
+`;
+
+const THEREMIN = `// Theremin de luz: a luz no LDR muda a nota do buzzer
+void setup() {
+  Serial.begin(9600);
+}
+
+void loop() {
+  int luz = analogRead(A0);
+  int nota = map(luz, 0, 1023, 100, 1500);
+  tone(8, nota);
+  Serial.print(nota);
+  Serial.println(" Hz");
+  delay(100);
+}
+`;
+
+const POSTE = `// Luz de poste: acende quando escurece, com folga para não piscar
+const int LED = 9;
+bool acesa = false;
+
+void setup() {
+  pinMode(LED, OUTPUT);
+}
+
+void loop() {
+  int luz = analogRead(A0);
+  if (luz < 300) acesa = true;
+  if (luz > 500) acesa = false;
+  digitalWrite(LED, acesa);
+  delay(50);
+}
+`;
+
 export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'digital'; sobre: string; projeto: () => Projeto }[] = [
   { grupo: 'arduino', sobre: 'Primeiro programa do Arduino', projeto: () => { const p = exemploBlink(); colorir(p); return p; } },
+  { grupo: 'arduino', sobre: 'Três LEDs com o tempo de cada fase', projeto: () => monta('Semáforo', [['uno', 0, 0], ...['vermelho', 'amarelo', 'verde'].flatMap((cor, i): P[] => [['resistor', -100 + 140 * i, -210, 3, { r: 220 }], ['led', -100 + 140 * i, -310, 3, { cor }]])],
+    ['uno1.12 resistor1.a', 'uno1.11 resistor2.a -80,-150 40,-150', 'uno1.10 resistor3.a -60,-130 180,-130', ...[1, 2, 3].map((k) => `resistor${k}.b led${k}.a`), 'led1.b led2.b', 'led2.b led3.b', 'led1.b uno1.GND -190,-350 -190,-130 -140,-130'], { codigo: SEMAFORO }) },
+  { grupo: 'arduino', sobre: 'Toque no sensor e mude a luz: a nota do buzzer muda', projeto: () => monta('Theremin de luz', [['uno', 0, 0], ['ldr', 160, 180], ['resistor', 40, 180, 0, { r: 10000 }], ['buzzer', 40, -180]],
+    ['uno1.5V ldr1.b -40,240 200,240', 'resistor1.b ldr1.a', 'uno1.A0 resistor1.b 60,140 80,140', 'resistor1.a uno1.GND3', 'uno1.8 buzzer1.+ 0,-130', 'buzzer1.− uno1.GND 80,-240 -140,-240'], { codigo: THEREMIN }) },
+  { grupo: 'arduino', sobre: 'O LED acende quando você escurece o sensor', projeto: () => monta('Luz de poste automática', [['uno', 0, 0], ['ldr', 160, 180], ['resistor', 40, 180, 0, { r: 10000 }], ['resistor', 40, -170, 0, { r: 220 }], ['led', 160, -170]],
+    ['uno1.5V ldr1.b -40,240 200,240', 'resistor1.b ldr1.a', 'uno1.A0 resistor1.b 60,140 80,140', 'resistor1.a uno1.GND3', 'uno1.9 resistor2.a -40,-130 0,-130', 'resistor2.b led1.a', 'led1.b uno1.GND 200,-230 -140,-230'], { codigo: POSTE }) },
   { grupo: 'arduino', sobre: 'Entrada analógica e monitor serial', projeto: () => monta('Potenciômetro na serial', [['uno', 0, 0], ['pot', 0, 190]], ['uno1.5V pot1.a', 'uno1.GND3 pot1.b', 'uno1.A0 pot1.cursor'], { codigo: POT }) },
   { grupo: 'arduino', sobre: 'PWM com Arduino Nano', projeto: () => monta('Cores com LED RGB', [['nano', 0, 0], ['resistor', -200, 130, 1, { r: 220 }], ['resistor', -100, 130, 1, { r: 220 }], ['resistor', 0, 130, 1, { r: 220 }], ['rgb', 160, 230]],
     ['nano1.11 resistor1.a', 'nano1.10 resistor2.a', 'nano1.9 resistor3.a', 'resistor1.b rgb1.B', 'resistor2.b rgb1.G', 'resistor3.b rgb1.R', 'nano1.GND2 rgb1.K 80,90 200,90'], { codigo: RGB }) },

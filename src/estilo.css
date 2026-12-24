@@ -84,6 +84,7 @@ nav [aria-selected=true] { background: var(--casca2); border-color: var(--claro2
 #comecar button:active { border-color: var(--amarelo); }
 /* O aparelho: gabinete claro, tela funda, botões embaixo. */
 #vitrine { background: var(--caixa); color: var(--tinta); border-radius: 18px; padding: 16px 16px 10px; border-bottom: 6px solid var(--caixa2); }
+#vitrine .nome { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 0; } #vitrine .outro { flex: none; white-space: nowrap; padding: 0 10px; } #vitrine h2 { margin: 0; font-size: calc(20px * var(--txt)); color: var(--tinta); }
 #vitrine canvas { display: block; width: 100%; height: clamp(190px, 27vw, 290px); border-radius: 10px; border: 4px solid #22343a; background: var(--visor); }
 #vitrine .painel { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: end; margin-top: 12px; } #vitrine label { flex: 1 1 200px; display: grid; grid-template-columns: 1fr auto; font-size: calc(16px * var(--txt)); color: var(--tinta); } #vitrine output { font-weight: 700; font-variant-numeric: tabular-nums; }
 #vitrine p { margin: 8px 0 4px; font-size: calc(16px * var(--txt)); min-height: 1.4em; } #vitrine button { background: var(--painel); }
@@ -203,9 +204,9 @@ html:not([data-modo=abas]) :is(main:not([data-canais]) #painelOsc, main:not([dat
 #entrada { flex: 1; }
 
 /* ---- desenho */
-#tela { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; background-image: radial-gradient(var(--grade) 1.5px, transparent 1.7px); }
-[data-grade=nenhuma] #tela { background-image: none; }
-[data-grade=linhas] #tela { background-image: linear-gradient(var(--grade) 1px, transparent 1px), linear-gradient(90deg, var(--grade) 1px, transparent 1px); }
+#tela { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; } #tela, .amostra svg { background-image: radial-gradient(var(--grade) 1.5px, transparent 1.7px); }
+[data-grade=nenhuma] :is(#tela, .amostra svg) { background-image: none; }
+[data-grade=linhas] :is(#tela, .amostra svg) { background-image: linear-gradient(var(--grade) 1px, transparent 1px), linear-gradient(90deg, var(--grade) 1px, transparent 1px); }
 g.peca { stroke: var(--tinta); stroke-width: 3; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 /* O alvo do toque é sempre o svg: redesenhar no meio do gesto apagaria o alvo. */
 #mundo { pointer-events: none; }
@@ -291,6 +292,15 @@ dialog::backdrop { background: rgb(4 14 26 / .7); }
 #ajustes { width: min(720px, 96vw); } #ajustes[open] { display: flex; flex-direction: column; } #ajustes .itens { overflow: auto; min-height: 0; padding: 3px; } #ajustes .linha { margin-top: 14px; }
 #ajustes h3 { font: 700 calc(18px * var(--txt))/1.2 var(--titulo); margin: 20px 0 8px; } #ajustes section:first-child h3 { margin-top: 0; }
 #ajustes label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; margin-bottom: 8px; }
+.amostra { flex: none; display: grid; grid-template: 'topo topo' auto 'desenho codigo' 1fr 'pe pe' auto / 1fr 1fr; margin-bottom: 12px; border: 2px solid var(--borda); border-radius: 10px; overflow: hidden; color: var(--tinta); background: var(--painel); font-size: calc(14px * var(--txt)); }
+.amostra .topo { grid-area: topo; display: flex; align-items: center; justify-content: space-between; padding: 5px 10px; background: var(--casca); color: var(--claro); font-family: var(--titulo); } .amostra span { padding: 3px 10px; border-radius: 6px; font-weight: 700; }
+.amostra svg { grid-area: desenho; width: 100%; height: 100%; max-height: 150px; background-color: var(--papel); } .amostra .corpo { fill: none; stroke: var(--tinta); stroke-width: 2.6; stroke-linejoin: round; }
+.amostra pre { grid-area: codigo; margin: 0; padding: 6px 10px; overflow: hidden; font: calc(var(--cod) * .82)/1.4 var(--mono); border-left: 1px solid var(--borda); } .amostra pre i { font-style: normal; } .amostra .chave { color: var(--c-chave); } .amostra .tipo { color: var(--c-tipo); } .amostra .nome { color: var(--c-nome); } .amostra .texto { color: var(--c-texto); } .amostra .num { color: var(--c-num); } .amostra .nota { color: var(--c-nota); }
+.amostra .pe { grid-area: pe; display: flex; gap: 6px; padding: 6px 10px; background: var(--painel2); border-top: 1px solid var(--borda); } .amostra .rodar { background: var(--verde); color: #fff; } .amostra .principal { background: var(--amarelo); color: #1c1500; } .amostra .comum { background: var(--painel); outline: 1.5px solid var(--borda); outline-offset: -1.5px; } .amostra .destaque { background: var(--acento-fundo); outline: 1.5px solid var(--acento); outline-offset: -1.5px; }
+@media (max-height: 480px) { #ajustes .amostra { display: none; } #ajustes:has(.editorTema) .amostra { display: grid; grid-template-rows: 0 72px 0; } #ajustes .amostra :is(.topo, .pe) { display: none; } }
+#ajustes:has(.editorTema) .padrao { display: none; } @media (max-width: 560px) { .editorTema .cor input:last-child { padding: 0 6px; font-size: 14px; } .editorTema input[type=color] { width: 44px; } }
+.editorTema .cor { display: flex; gap: 8px; } .editorTema input[type=color] { flex: none; width: 56px; padding: 4px; } .editorTema .cor input:last-child { flex: 1; font-family: var(--mono); } .editorTema [aria-invalid=true] { border-color: var(--vermelho); background: var(--erro-fundo); }
+#ajustes .erroTema { color: var(--errado); margin: 8px 0 0; } #ajustes .nota { font-size: calc(14px * var(--txt)); color: var(--suave); }
 .temas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(calc(136px * var(--txt)), 45%), 1fr)); gap: 10px; }
 .temas button { display: grid; gap: 4px; padding: 10px 12px; text-align: left; background: var(--painel); color: var(--tinta); border: 2px solid var(--borda); }
 .temas button[aria-pressed=true] { outline: 4px solid var(--amarelo); outline-offset: 1px; } .temas code { font: calc(15px * var(--txt)) var(--mono); } .temas :is(i, b, u) { font: inherit; text-decoration: none; } .temas i { color: var(--c-tipo); } .temas b { color: var(--c-nome); } .temas u { color: var(--c-num); }
@@ -346,6 +356,14 @@ main[data-asm] #saida:empty::before { content: "O que o programa escrever com IN
 .unifilar.escuro { background: #0b1520; border-radius: 8px; } .unifilar.escuro path, .unifilar.escuro circle.malha, .unifilar.escuro .swr { fill: none; } .unifilar.escuro text { fill: #e8f1fa; stroke: #0b1520; }
 .unifilar .linhaCampo { stroke: #ffd23f; stroke-width: 1.6; } .unifilar .equipotencial { stroke: #4cc9f0; stroke-width: 1.2; stroke-dasharray: 5 4; opacity: 0.8; } .unifilar.escuro .seta { fill: #ffd23f; } .unifilar .ponto { stroke: #fff; stroke-width: 2.5; } .unifilar.escuro .sinalCarga { stroke: none; font-weight: 700; font-size: calc(17px * var(--txt)); }
 .unifilar .malha { stroke: #35597a; stroke-width: 1; } .unifilar .swr { stroke: #ff7aa2; stroke-width: 2; stroke-dasharray: 6 5; } .unifilar .nota { font-size: calc(11px * var(--txt)); }
+/* Cartão do fio: discreto, num canto; só os botões recebem toque. */
+#ficha.fio { inset: auto; margin: 0; display: block; width: min(262px, 60%); padding: 6px 10px; border-width: 1.5px; font-size: calc(14px * var(--txt)); pointer-events: none; background: color-mix(in srgb, var(--painel) 90%, transparent); }
+#ficha.fio.baixo { bottom: 8px; } #ficha.fio.alto { top: 64px; } #ficha.fio.dir { right: 8px; } #ficha.fio.esq { left: 8px; } #ficha.fio :is(button, summary) { pointer-events: auto; }
+#ficha.fio.recolhida { width: fit-content; } #ficha.fio.recolhida details { display: none; }
+.topoFio { display: flex; align-items: center; gap: 8px; } .topoFio .recolhe { margin: -4px -8px -4px auto; min-width: 44px; min-height: 40px; padding: 0; background: none; border: 0; font-size: 20px; }
+.medidasFio dl { display: grid; grid-template-columns: auto auto; gap: 1px 10px; margin: 0 0 2px; font-variant-numeric: tabular-nums; } .medidasFio dl[hidden] { display: none; }
+.medidasFio dt { color: var(--suave); white-space: nowrap; } @media (max-width: 560px) { #ficha.fio { font-size: calc(13px * var(--txt)); } } .medidasFio dd { margin: 0; text-align: right; font-weight: 600; } .medidasFio dd.longa { grid-column: 1 / -1; text-align: left; font-weight: 400; }
+#ficha.fio summary { padding: 6px 0; color: var(--suave); cursor: pointer; } #ficha.fio .cores button { width: 32px; min-width: 32px; height: 32px; min-height: 32px; } #ficha.fio details > button { margin: 8px 6px 2px 0; min-height: 40px; font-size: inherit; }
 /* Celular: no fim do arquivo para valer sobre as regras de cada painel. */
 @media (max-height: 480px) {
   header { padding-block: 2px; } #estado { min-height: 28px; padding-block: 1px; font-size: calc(15px * var(--txt)); } #ferramentas { top: 6px; } #paleta { max-width: none; top: 60px; max-height: calc(100% - 66px); }

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lerAjustes, OPCOES, TEMAS } from '../src/ajustes.ts';
+import { CAMPOS, contraste, escreverTema, lerTema, lerTemas, paleta, type Cores } from '../src/temaProprio.ts';
 import { simplificar } from '../src/esquema.ts';
 import { CORES_FIO, escreverProjeto, exemploBlink, lerProjeto } from '../src/projeto.ts';
 
@@ -38,4 +39,30 @@ test('fio à mão livre: simplifica o traço sem mudar a forma e vai no arquivo'
   assert.equal(simplificar([[0, 0], [30, 30], [0, 0]], 2).length, 3); // volta ao começo
   const p = exemploBlink(); p.fios[0].livre = true;
   assert.deepEqual(lerProjeto(escreverProjeto(p)).fios, p.fios);
+});
+
+test('tema próprio: qualquer escolha de cores continua legível', () => {
+  let n = 12345; const cor = () => { n = (n * 1103515245 + 12345) % 2147483648; return `#${(n % 0xffffff).toString(16).padStart(6, '0')}`; };
+  const campos = Object.keys(CAMPOS), todas = (f: () => string) => Object.fromEntries(campos.map((c) => [c, f()])) as Cores;
+  const casos = [...['#000000', '#ffffff', '#777777', '#ff0000', '#ffff00', '#0000ff'].map((c) => todas(() => c)), ...Array.from({ length: 400 }, () => todas(cor))], erros: string[] = [];
+  for (const c of casos) {
+    const { vars: v } = paleta(c), ver = (a: string, b: string, min = 4.5) => { const k = contraste(v[a] ?? a, v[b] ?? b); if (k < min) erros.push(`${a} em ${b} ${k.toFixed(2)} ${JSON.stringify(c)}`); };
+    for (const a of ['tinta', 'suave', 'acento', 'certo', 'errado', 'leitura', 'c-chave', 'c-tipo', 'c-texto', 'c-num', 'c-nota', 'c-nome']) ver(a, 'painel');
+    for (const b of ['papel', 'painel2']) { ver('tinta', b); ver('suave', b); }
+    for (const b of ['acento-fundo', 'erro-fundo']) ver('tinta', b);
+    for (const b of ['casca', 'casca2', 'manta']) ver('claro', b);
+    ver('claro2', 'casca'); ver('#1c1500', 'amarelo'); ver('fio', 'papel', 3);
+  }
+  assert.deepEqual(erros.slice(0, 5), []);
+});
+
+test('tema próprio: cores boas ficam como escolhidas, e o arquivo vai e volta', () => {
+  const dracula = { papel: '#21222c', painel: '#282a36', casca: '#191a21', tinta: '#f8f8f2', acento: '#bd93f9', amarelo: '#ffc21a', fio: '#8be9fd', 'c-chave': '#ff79c6', 'c-tipo': '#8be9fd', 'c-nome': '#50fa7b', 'c-texto': '#f1fa8c', 'c-num': '#bd93f9', 'c-nota': '#94a0cd' };
+  assert.deepEqual(paleta(dracula).mudou, []); assert.equal(paleta(dracula).base, 'escuro');
+  assert.deepEqual(paleta({ ...dracula, tinta: '#333333' }).mudou, ['tinta']);
+  const t = { nome: 'Noite', cores: dracula };
+  assert.deepEqual(lerTema(JSON.parse(escreverTema(t))), t);
+  for (const ruim of [null, 3, {}, { cores: { ...dracula, fio: 'red' } }, { cores: { ...dracula, fio: '#fff;}' } }]) assert.throws(() => lerTema(ruim), /não é um tema/);
+  assert.deepEqual(lerTemas('['), []); assert.deepEqual(lerTemas('[{"id":"x"},3]'), []); assert.deepEqual(lerTemas(JSON.stringify([{ id: 'meu-a1', ...t }])), [{ id: 'meu-a1', ...t }]);
+  assert.equal(lerAjustes('{"tema":"meu-a1"}').tema, 'meu-a1');
 });

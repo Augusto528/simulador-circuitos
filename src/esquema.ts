@@ -114,6 +114,14 @@ export class Esquema {
   }
   cancelarFio() { this.fio = null; this.desenhar(); }
   pecaSel(): Peca | undefined { const s = this.sel; return s && 'peca' in s ? this.p.pecas.find((q) => q.id === s.peca) : undefined; }
+  /** Canto do desenho com menos pinos, para o cartão do fio não cobrir o circuito. */
+  ladoLivre(): string {
+    const r = this.svg.getBoundingClientRect(), L = Math.min(270, r.width * 0.6), A = 190, pinos = [...this.svg.querySelectorAll('[data-pino]')].map((k) => k.getBoundingClientRect());
+    const cantos = { 'baixo dir': [r.right - L, r.bottom - A], 'baixo esq': [r.left, r.bottom - A], 'alto dir': [r.right - L, r.top + 60], 'alto esq': [r.left, r.top + 60] };
+    const dentro = ([x, y]: number[]) => pinos.filter((k) => k.right > x && k.left < x + L && k.bottom > y && k.top < y + A).length;
+    return Object.entries(cantos).reduce((m, c) => (dentro(c[1]) < dentro(m[1]) ? c : m))[0];
+  }
+
   selecionar(s: Sel) { this.sel = s; this.desenhar(); this.aoSelecionar(); }
 
   // ---- achar o que está sob o dedo

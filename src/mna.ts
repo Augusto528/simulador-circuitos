@@ -27,7 +27,7 @@ export type Elemento = (
 };
 
 /** Elemento com estado: tensão e corrente atuais, e a carga (∫i dt) desde a última leitura. */
-export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s: Estado; y: number; gira?: Girando };
+export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s: Estado; y: number; gira?: Girando; /** Corrente de base do bipolar. */ ib?: number };
 
 export class ErroCircuito extends Error {}
 
@@ -241,7 +241,8 @@ export class Circuito {
       else if (e.t === 'D') i = e.is * (Math.exp(vd[j] / e.nvt) - 1);
       else if (ehAtivo(e)) {
         e.s = est[j];
-        i = linear(e, e.s, tr[j]!).i;
+        const l = linear(e, e.s, tr[j]!);
+        i = l.i; e.ib = l.j;
         e.y = saida(e.s, tr[j]!);
       }
       else i = e.t === 'I' ? e.i : this.x[e.k];

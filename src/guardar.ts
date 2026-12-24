@@ -43,9 +43,9 @@ export async function apagar(id: string) {
   await Filesystem.deleteFile({ path: caminho(id), directory: Directory.Data });
 }
 
-export async function exportar(p: Projeto) {
-  const nome = `${p.nome.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'projeto'}.json`;
-  const data = escreverProjeto(p, 1);
+export const exportar = (p: Projeto) => compartilhar(p.nome, escreverProjeto(p, 1));
+export async function compartilhar(titulo: string, data: string) {
+  const nome = `${titulo.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'projeto'}.json`;
   if (!Capacitor.isNativePlatform()) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
@@ -56,5 +56,5 @@ export async function exportar(p: Projeto) {
   }
   // O Android só compartilha arquivos do cache do app.
   const { uri } = await Filesystem.writeFile({ path: nome, data, directory: Directory.Cache, encoding: Encoding.UTF8 });
-  await Share.share({ title: p.nome, files: [uri] }).catch((e) => { if (!/cancel/i.test(String(e?.message))) throw e; });
+  await Share.share({ title: titulo, files: [uri] }).catch((e) => { if (!/cancel/i.test(String(e?.message))) throw e; });
 }

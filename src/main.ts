@@ -18,6 +18,7 @@ import { abrirUsb } from './telaUsb.ts';
 import { TelaAnalise } from './telaAnalise.ts';
 import { compilar, NOME_ABA, type ErroLinha } from './compilador.ts';
 import { Depuracao } from './depurar.ts';
+import { fichaFio, lerFio } from './telaFio.ts';
 import { ligarDivisores } from './divisores.ts';
 import { Esquema } from './esquema.ts';
 import { abrirComponentes, biblioteca, miniatura } from './telaComponente.ts';
@@ -296,6 +297,7 @@ function parar() {
   $('#rodar').textContent = 'Rodar'; $('#rodar').classList.remove('parar');
   $('#ritmo').textContent = '';
   seguir(0); mostrarCpu(false);
+  if (esquema.sel && 'fio' in esquema.sel) lerFio(null, false);
   esquema.desenhar(); estado();
 }
 
@@ -423,6 +425,7 @@ function tique(t: number) {
     s.medir();
     esquema.atualizar();
     osc.desenhar(); estado();
+    if (esquema.sel && 'fio' in esquema.sel) lerFio(s.leituraFio(), true);
     const a = [...s.avisos].join(' ');
     if (a !== avisado) { avisado = a; avisar(a); }
     const pre = $('#saida');
@@ -495,12 +498,14 @@ function botao(texto: string, f: () => void) {
   b.type = 'button'; b.textContent = texto; b.onclick = f;
   return b;
 }
+let corAberta = false, fioVisto = -1;
 function ficha() {
   const f = $('#ficha');
   f.replaceChildren();
   const titulo = document.createElement('strong');
   f.append(titulo);
-  f.hidden = false;
+  f.hidden = false; f.className = '';
+  sim?.medirFio(null);
   if (esquema.ligando()) {
     titulo.textContent = 'Toque no outro pino. No vazio, faz uma dobra.';
     f.append(botao('Cancelar fio', () => { esquema.cancelarFio(); ficha(); }));
@@ -509,16 +514,21 @@ function ficha() {
   const q = esquema.pecaSel();
   if (!esquema.sel) { f.hidden = true; return; }
   if (!q) {
-    titulo.textContent = 'Fio';
-    const f0 = projeto.fios[(esquema.sel as { fio: number }).fio], cores = document.createElement('div');
+    const k = (esquema.sel as { fio: number }).fio, f0 = projeto.fios[k], cores = document.createElement('div');
     cores.className = 'cores'; cores.setAttribute('role', 'group'); cores.setAttribute('aria-label', 'Cor do fio');
     cores.append(...Object.keys(CORES_FIO).map((c) => {
       const b = botao('', () => { f0.cor = c; esquema.desenhar(); mudou(); ficha(); });
       b.style.background = `var(--f-${c})`; b.title = c; b.setAttribute('aria-label', c); b.setAttribute('aria-pressed', String(f0.cor === c));
       return b;
     }));
-    f.append(cores, botao('Colorir todos', () => { for (const k of projeto.fios) delete k.cor; colorir(projeto); esquema.desenhar(); mudou(); ficha(); }));
-    f.append(botao('Apagar', () => { if (sim) parar(); esquema.apagarSel(); }));
+    const mais = document.createElement('details'), rotulo = document.createElement('summary');
+    rotulo.textContent = 'Cor e apagar'; if (k !== fioVisto) corAberta = false; fioVisto = k; mais.open = corAberta; mais.ontoggle = () => { corAberta = mais.open; };
+    mais.append(rotulo, cores, botao('Colorir todos', () => { for (const w of projeto.fios) delete w.cor; colorir(projeto); esquema.desenhar(); mudou(); ficha(); }), botao('Apagar', () => { if (sim) parar(); esquema.apagarSel(); }));
+    titulo.remove();
+    f.append(fichaFio(projeto, k), mais);
+    f.className = `fio ${esquema.ladoLivre()}`;
+    if (sim) sim.medirFio(k);
+    lerFio(sim?.leituraFio() ?? null, !!sim);
     return;
   }
   const t = TIPOS[q.tipo];

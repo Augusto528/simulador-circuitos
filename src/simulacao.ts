@@ -4,6 +4,7 @@ import { Circuito, FECHADO, type Elemento, type Vivo } from './mna.ts';
 import type { Modulo } from './modulos.ts';
 import { nomeCurto, TIPOS } from './pecas.ts';
 import { OSC_PADRAO, type Projeto } from './projeto.ts';
+import { MedidaFio } from './medidaFio.ts';
 import { Registro } from './registro.ts';
 import { Uno } from './uno.ts';
 import type { EEPROMMemoryBackend } from 'avr8js';
@@ -53,6 +54,7 @@ export class Simulacao {
   passoMax = PASSO_MAX;
   private no: Map<string, number>;
   private faixa = new Map<string, [number, number]>();
+  private elsPlaca: [string, number][] = [];
   private pinosUno: { pino: string; no: number; el: number }[] = [];
   private carga = new Map<string, { q: number[]; t: number; i: number[] }>();
   registro: Registro | null = null;
@@ -62,6 +64,7 @@ export class Simulacao {
   private ativos: { e: Vivo; nome: string }[] = [];
   private medidoEm = 0;
   private tMedida = 0.1;
+  private fio: MedidaFio | null = null;
   private p: Projeto;
   private olhar: string[] = [];
   /** Pinos que o programa já usou como saída desde que ligou, e onde eles chegam. */
@@ -88,6 +91,7 @@ export class Simulacao {
       const a = no.get(chave(uno.id, n))!;
       if (!ALIMENTA[n]) this.pinosUno.push({ pino: n, no: a, el: els.length });
       const v = ALIMENTA[n] ?? 0;
+      this.elsPlaca.push([n, els.length]);
       els.push({ t: 'P', a, b: 0, v, r: v ? 0.05 : 1e9 });
     }
     if (uno && this.uno && !this.kit) this.olhar = TIPOS[uno.tipo].pinos.map((k) => k.n).filter((n) => this.uno instanceof Uno || /^(GP|IO)\d/.test(n));
@@ -174,6 +178,7 @@ export class Simulacao {
       if (e.t === 'A') { if (Math.abs(e.i0) > 0.04) this.avisos.add(`Saída de ${nome} acima de 40 mA: um amp-op comum não fornece isso. Use um transistor.`); }
       else if (Math.abs(e.v0) > 60) this.avisos.add(`Mais de 60 V em ${nome}: na bancada um transistor comum queimaria. Com relé ou motor, ponha um diodo em paralelo com a bobina.`);
     }
+    this.fio?.passo(circ.t, h, this.tMedida);
     const dt = circ.t - this.medidoEm;
     if (dt < this.tMedida - 1e-9) return;
     for (const m of this.medidores) { m.lido = this.fechar(m, dt); m.s = 0; if (m.ui) m.ui.su = m.ui.si = 0; }
@@ -191,6 +196,13 @@ export class Simulacao {
     if (!m) return 0;
     return m.lido ?? (dt > 0 ? this.fechar(m, dt) : 0);
   }
+
+  /** Começa a medir o fio de número `k`; null para de medir. */
+  medirFio(k: number | null) {
+    const f = k === null ? null : this.p.fios[k], no = f && this.no.get(chave(f.a.peca, f.a.pino))!, placa = this.p.pecas.find((q) => TIPOS[q.tipo].placa);
+    this.fio = f && new MedidaFio(this.p, k!, this.circ.els, () => this.circ.tensao(no!), (id) => this.faixa.get(id)![0], new Map(placa ? this.elsPlaca.map(([n, el]) => [chave(placa.id, n), el]) : []));
+  }
+  leituraFio() { return this.fio?.lido ?? null; }
 
   private noDe(id: string, novo: () => number) {
     return (pino: string) => {

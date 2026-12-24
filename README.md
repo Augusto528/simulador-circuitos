@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **2.8** (24/12/2026): toque num fio e veja tensão, corrente, sentido, potência e resistência num cartão no canto; tema próprio com amostra ao vivo, exportar e importar; sete circuitos sorteados na tela inicial; exemplos Semáforo, Theremin de luz e Luz de poste automática.
 - **2.7** (24/12/2026): no celular, ferramentas da Análise numa linha que rola, cabeçalho mais baixo e aba Análise; alças para redimensionar circuito, código, sinais e serial; rótulos dos fasores sem sobreposição.
 - **2.6** (24/12/2026): Estudos com 500 exercícios novos, em quatro níveis por disciplina: Iniciante, Mediano, Difícil e Desafio. Vários trazem um segundo caminho de solução, e alguns abrem direto no simulador ou numa calculadora.
 - **2.5** (24/12/2026): Configurações no lugar do botão de tema: dez temas (com Dracula, Monokai, One Dark, Nord, Solarized e GitHub), letras do app e do código, tamanhos, grade e fios à mão livre. As letras novas têm licença SIL OFL 1.1.
