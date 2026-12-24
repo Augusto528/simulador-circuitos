@@ -1,7 +1,7 @@
 // Cada número das lições é refeito por outro caminho: o motor no tempo, a análise por equações ou a CPU emulada.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { menos, polar, sobre, soma } from '../src/complexo.ts';
+import { menos, polar, sobre, soma, vezes } from '../src/complexo.ts';
 import { bessel } from '../src/espectro.ts';
 import { campoDe, eixoBobina, entradaLinha, fresnel, laplace, meio } from '../src/ferramentasOndas.ts';
 import { erroBit } from '../src/ferramentasSinal.ts';
@@ -11,11 +11,13 @@ import { espectro, fft, harmonicas } from '../src/espectro.ts';
 import { analogico, circuitoLC, emFir, emS, fir, iir, type Pedido } from '../src/filtros.ts';
 import { lerFuncao, minimizar, produtos } from '../src/booleana.ts';
 import { ackermann, desempenho, discretizar, erros, estavelZ, fechar, lugar, margens, nyquist, pid, polosCom, routh, znOscilacao } from '../src/controle.ts';
-import { lerRacional as R, raizes, valer } from '../src/polinomio.ts';
+import { fatorar, lerRacional as R, mult, raizes, resposta, valer } from '../src/polinomio.ts';
 import { corrigir, escrever, lerResposta } from '../src/corrigir.ts';
 import { EMENTAS } from '../src/ementas.ts';
 import { EXEMPLOS } from '../src/exemplos.ts';
-import { LICOES, type Licao } from '../src/licoes.ts';
+import { LICOES, type Exercicio, type Licao, type Pratica } from '../src/licoes.ts';
+import { TREINOS } from '../src/licoesNiveis.ts';
+import { NIVEIS, type Nivel } from '../src/licoesTreino.ts';
 import { montar as montarAsm } from '../src/montador.ts';
 import { dadosInducao, TIPOS } from '../src/pecas.ts';
 import { regime } from '../src/maquina.ts';
@@ -538,16 +540,30 @@ test('todo exercício numérico confere com o simulador', async () => {
   assert.deepEqual(erros, []);
 });
 
+/** A resolução escreve a resposta, e a correção aceita o valor. */
+function trazResposta(e: Exercicio) {
+  if ('logica' in e) return corrigir(e, e.logica).certo && e.resolucao.replace(/\s/g, '').includes(e.logica.replace(/\s/g, ''));
+  assert.ok(corrigir(e, String(e.resposta).replace('.', ',')).certo, e.pergunta);
+  // Algum "número unidade" da resolução tem de ser aceito como resposta.
+  const nums = e.resolucao.replace(/[−]/g, '-').replace(/(\d) (?=\d{3}(?!\d))/g, '$1').match(/-?[\dA-F]+(?:,\d+)?h?(?: ?[pµnmkMG])?(?=\s?[ΩVAWHFzs°%d]|\b)/g) ?? [];
+  return nums.some((n) => { const v = lerResposta(n); return v !== null && corrigir(e, n).certo; });
+}
+/** O texto como aparece, sem as marcas que viram fração, índice e expoente. */
+const limpar = (t: string) => escrever(t).replace(/<[^>]*>|INPUT_PULLUP|\[[nk\d]( ?− ?[k\d])?\]/g, '');
+const jaTestados = new Set(EXEMPLOS.map((e) => e.projeto().nome));
+async function praticaRoda(q: Pratica, id: string) {
+  if (!('projeto' in q)) { const f = FERRAMENTAS.find((k) => k.id === q.ferramenta); assert.ok(f, q.ferramenta); for (const k of Object.keys(q.v ?? {})) assert.ok(f.campos.some((c) => c.id === k), `${q.ferramenta}.${k}`); calcular(q.ferramenta, q.v); return; }
+  const p = lerProjeto(JSON.stringify(q.projeto()));
+  if (jaTestados.has(p.nome)) return;
+  const placa = p.pecas.some((q) => TIPOS[q.tipo].placa), s = corrida(p, 0.1, placa ? (await firmware(p.codigo, p.abas)).hex : undefined);
+  assert.deepEqual([...s.avisos], [], id);
+  // Todo pino das peças de dois terminais está ligado.
+  const ligados = new Set(p.fios.flatMap((f) => [`${f.a.peca}.${f.a.pino}`, `${f.b.peca}.${f.b.pino}`]));
+  for (const q of p.pecas) if (TIPOS[q.tipo].pinos.length <= 2) for (const k of TIPOS[q.tipo].pinos) assert.ok(ligados.has(`${q.id}.${k.n}`), `${id}: ${q.id}.${k.n} solto`);
+}
+
 test('o número escrito na resolução é o da resposta, e a correção aceita', () => {
-  const erros: string[] = [];
-  for (const ls of Object.values(LICOES)) for (const l of ls) for (const e of l.exercicios) {
-    if ('logica' in e) { if (!corrigir(e, e.logica).certo) erros.push(e.pergunta); if (!e.resolucao.replace(/\s/g, '').includes(e.logica.replace(/\s/g, ''))) erros.push(`resolução sem ${e.logica}`); continue; }
-    assert.ok(corrigir(e, String(e.resposta).replace('.', ',')).certo, e.pergunta);
-    // Algum "número unidade" da resolução tem de ser aceito como resposta.
-    const nums = e.resolucao.replace(/[−]/g, '-').replace(/(\d) (?=\d{3}(?!\d))/g, '$1').match(/-?[\dA-F]+(?:,\d+)?h?(?: ?[pµnmkMG])?(?=\s?[ΩVAWHFzs°%d]|\b)/g) ?? [];
-    if (!nums.some((n) => { const v = lerResposta(n); return v !== null && corrigir(e, n).certo; })) erros.push(`${e.pergunta} → ${nums.join(' | ')}`);
-  }
-  assert.deepEqual(erros, []);
+  assert.deepEqual(Object.values(LICOES).flat().flatMap((l) => l.exercicios).filter((e) => !trazResposta(e)).map((e) => e.pergunta), []);
 });
 
 test('correção: aceita jeitos de escrever e explica o erro', () => {
@@ -566,19 +582,220 @@ test('as respostas lógicas são mínimas', () => {
 });
 
 test('lições: ementa existe, contas bem escritas e práticas rodam sem aviso', async () => {
-  const jaTestados = new Set(EXEMPLOS.map((e) => e.projeto().nome));
   for (const [cod, ls] of Object.entries(LICOES)) {
     assert.ok(EMENTAS.some((e) => e.codigo === cod), cod); assert.equal(new Set(ls.map((l) => l.id)).size, ls.length);
     for (const l of ls) {
-      for (const t of [...l.teoria, ...l.exercicios.flatMap((e) => [e.pergunta, e.resolucao])]) { const s = escrever(t); assert.doesNotMatch(s.replace(/<[^>]*>|INPUT_PULLUP|\[[nk\d]( ?− ?[k\d])?\]/g, ''), /\/\/|[{}[\]_^]/, `${l.id}: ${s}`); }
-      if (!('projeto' in l.pratica)) { const q = l.pratica, f = FERRAMENTAS.find((k) => k.id === q.ferramenta); assert.ok(f, q.ferramenta); for (const k of Object.keys(q.v ?? {})) assert.ok(f.campos.some((c) => c.id === k), `${q.ferramenta}.${k}`); calcular(q.ferramenta, q.v); continue; }
-      const p = lerProjeto(JSON.stringify(l.pratica.projeto()));
-      if (jaTestados.has(p.nome)) continue;
-      const placa = p.pecas.some((q) => TIPOS[q.tipo].placa), s = corrida(p, 0.1, placa ? (await firmware(p.codigo, p.abas)).hex : undefined);
-      assert.deepEqual([...s.avisos], [], l.id);
-      // Todo pino das peças de dois terminais está ligado.
-      const ligados = new Set(p.fios.flatMap((f) => [`${f.a.peca}.${f.a.pino}`, `${f.b.peca}.${f.b.pino}`]));
-      for (const q of p.pecas) if (TIPOS[q.tipo].pinos.length <= 2) for (const k of TIPOS[q.tipo].pinos) assert.ok(ligados.has(`${q.id}.${k.n}`), `${l.id}: ${q.id}.${k.n} solto`);
+      for (const t of [...l.teoria, ...l.exercicios.flatMap((e) => [e.pergunta, e.resolucao])]) assert.doesNotMatch(limpar(t), /\/\/|[{}[\]_^]/, l.id);
+      await praticaRoda(l.pratica, l.id);
     }
   }
+});
+
+// ---- Exercícios por nível: a mesma regra, cada número refeito por outro caminho.
+type Conta = () => number | Promise<number>;
+/** Corrente contínua de uma fonte num resistor, lida no amperímetro. */
+const ohm = (v: number, r: number) => ler(montar([['fonte', { v }], ['amperimetro'], ['resistor', { r }]], ['fonte1.+ amperimetro1.+', 'amperimetro1.− resistor1.a', 'resistor1.b fonte1.−']), 0.01, 'amperimetro1');
+/** Prática do exercício k (a contar de zero) de um nível. */
+const doNivel = (cod: string, nv: Nivel, k: number, v: Record<string, number | string> = {}) => { const q = TREINOS[cod][nv][k].pratica!; assert.ok('projeto' in q); const p = q.projeto(); for (const [c, x] of Object.entries(v)) { const [a, b] = c.split('.'); p.pecas.find((m) => m.id === a)!.v[b] = x; } return p; };
+/** Primeiro instante em que a condição vale. */
+const quando = (p: Projeto, dt: number, f: (s: Simulacao) => boolean, max = 1e5) => { const s = new Simulacao(p); let k = 0; do s.rodar(++k * dt); while (!f(s) && k < max); return k * dt; };
+const naCalc = (cod: string, nv: Nivel, k: number, rotulo: string) => { const q = TREINOS[cod][nv][k].pratica!; assert.ok('ferramenta' in q); return num(q.ferramenta, rotulo, q.v); };
+const maximo = (f: (x: number) => number, a: number, b: number, n = 1e5) => { let m = -Infinity, x = a; for (let i = 0; i <= n; i++) { const t = a + ((b - a) * i) / n, y = f(t); if (y > m) { m = y; x = t; } } return { m, x }; };
+const s1 = (x: number) => cx(0, TAU * x), G = (t: string, f: number) => valer(R(t), s1(f));
+/** Motor de indução sem R1 nem magnetização, com reatância total de 2 Ω. */
+const torqueX2 = (r2: number, s: number) => regime(dadosDe({ r1: 1e-9, xm: 1e7, x1: 1, x2: 1, r2 }), 127, 60, s).torque;
+const sinc = (e: number) => { const E = polar(e, rad(20)), v = cx(127), i = sobre(menos(E, v), cx(0, 4)); return { p: 3 * 127 * i.re, q: -3 * 127 * i.im }; };
+const VR = 138e3 / Math.sqrt(3);
+
+const NIVEL: Record<string, Record<Nivel, [Conta, Conta]>> = {
+  [LAB]: {
+    iniciante: [() => ohm(5, 250), () => harmonicas(corrida(doNivel(LAB, 'iniciante', 1), 0.2).registro!, 0, 0.1, 0.2)!.f],
+    mediano: [() => ohm(10, 950), () => busca((v) => { const s = corrida(montar([['fonte', { v }], ['resistor', { r: 9e6 }], ['resistor', { r: 1e6 }]], ['fonte1.+ resistor1.a', 'resistor1.b resistor2.a', 'resistor2.b fonte1.−']), 1e-3); return s.tensao('resistor2', 'a') - s.tensao('resistor2', 'b') - 0.33; }, 1, 10)],
+    dificil: [() => 100 * (1 - ler(doNivel(LAB, 'dificil', 0), 0.3, 'amperimetro1') / ohm(5, 90)), () => { const v = (on: number) => ler(doNivel(LAB, 'dificil', 1, { 'chave1.on': on }), 0.3, 'voltimetro1'); assert.ok(Math.abs(v(0) - 12.6) < 1e-3 && Math.abs(v(1) - 12) < 0.2); return busca((r) => divisorV(12.6, r, 4) - 12, 0.01, 2); }],
+    desafio: [() => 100 * ((1 + 0.01e-4) / (1 - 0.025e-4) - 1) / 1e-4, () => ler(doNivel(LAB, 'desafio', 1), 0.3, 'voltimetro1')],
+  },
+  [C1]: {
+    iniciante: [() => { const s = corrida(montar([['corrente', { i: 1 }], ['resistor', { r: 30 }], ['resistor', { r: 30 }], ['resistor', { r: 30 }]], [1, 2, 3].flatMap((k) => [`corrente1.sai resistor${k}.a`, `corrente1.entra resistor${k}.b`])), 1e-3); return s.tensao('resistor1', 'a') - s.tensao('resistor1', 'b'); }, () => busca((r) => 120 * ohm(120, r) - 60, 10, 1000)],
+    mediano: [() => 24 * ler(doNivel(C1, 'mediano', 0), 0.3, 'amperimetro1'), () => modulo(new Analise(montar([['gerador', { amp: 100, f: 60 }], ['resistor', { r: 30 }], ['capacitor', { c: 1 / (120 * Math.PI * 40) }]], ['gerador1.+ resistor1.a', 'resistor1.b capacitor1.a', 'capacitor1.b gerador1.−'])).linhas(60).find((l) => l.nome === 'C1')!.v)],
+    dificil: [() => { let m = 0; for (let r = 1; r < 10; r += 0.05) for (let x = -8; x < 8; x += 0.05) m = Math.max(m, (100 * r) / ((4 + r) ** 2 + (3 + x) ** 2)); return m; }, () => ler(doNivel(C1, 'dificil', 1), 0.3, 'voltimetro1')],
+    desafio: [() => ler(montar([['trifasica', { u: 220 }], ...Array.from({ length: 6 }, (_, k): [string, Record<string, number>] => ['resistor', { r: k < 3 ? 12 : 36 }]), ['amperimetro', { modo: 'rms' }]], ['trifasica1.A amperimetro1.+', 'amperimetro1.− resistor1.a', 'trifasica1.B resistor2.a', 'trifasica1.C resistor3.a', 'resistor1.b resistor2.b', 'resistor2.b resistor3.b', 'resistor4.a resistor1.a', 'resistor4.b resistor2.a', 'resistor5.a resistor2.a', 'resistor5.b resistor3.a', 'resistor6.a resistor3.a', 'resistor6.b resistor1.a']), 0.3, 'amperimetro1'),
+      () => { // vértices 0 a 7 em binário: cada aresta troca um bit
+        const ar: [number, number][] = []; for (let a = 0; a < 8; a++) for (const b of [1, 2, 4]) if (!(a & b)) ar.push([a, a | b]);
+        const ponta: Record<number, string> = {}, fios: string[] = []; ar.forEach((e, i) => e.forEach((q, j) => { const t = `resistor${i + 1}.${'ab'[j]}`; if (ponta[q]) fios.push(`${ponta[q]} ${t}`); else ponta[q] = t; }));
+        const s = corrida(montar([['corrente', { i: 1e-3 }], ...ar.map((): [string, Record<string, number>] => ['resistor', { r: 1000 }])], [...fios, `corrente1.sai ${ponta[0]}`, `corrente1.entra ${ponta[7]}`]), 1e-3); return (s.tensao('corrente1', 'sai') - s.tensao('corrente1', 'entra')) / 1e-3; }],
+  },
+  [DIG]: {
+    iniciante: [() => NaN, () => parseInt('101101', 2)],
+    mediano: [() => NaN, () => new Int8Array([0b11110110])[0]],
+    dificil: [() => NaN, () => 1 / busca((T) => T - 15e-9 - 20e-9 - 5e-9, 1e-9, 1e-6)],
+    desafio: [() => NaN, () => { // junta as histórias de entrada que nunca se distinguem pelo que vem depois
+      const alvo = (h: string) => ['', '1', '11', '011'].map((q) => (h + q).endsWith('1011') && q !== '' ? 1 : 0).join('') , cl = new Set<string>(); for (let k = 0; k < 256; k++) cl.add(alvo(k.toString(2).padStart(8, '0'))); return Math.ceil(Math.log2(cl.size)); }],
+  },
+  [C2]: {
+    iniciante: [() => { const s = corrida(montar([['fonte', { v: 0.5 }], ['ampop'], ['resistor', { r: 2000 }], ['resistor', { r: 10000 }], ['terra']], ['fonte1.+ resistor1.a', 'resistor1.b ampop1.−', 'resistor2.a ampop1.−', 'resistor2.b ampop1.saída', 'ampop1.+ fonte1.−', 'terra1.terra fonte1.−']), 0.01); return s.tensao('ampop1', 'saída'); },
+      () => quando(pratica(C2, 'primeira-ordem', { 'resistor1.r': 1e4, 'capacitor1.c': 47e-6 }), 1e-3, (s) => vCanal(s) >= 5 * (1 - 1 / Math.E))],
+    mediano: [() => { let i = 0; for (let k = 0; k < 4e4; k++) i += ((10 - 50 * i) / 0.1) * 1e-7; return i; }, () => integra((v) => 1e-4 * v, 0, 12)],
+    dificil: [() => Math.abs(polosDe('ELE15947', 'laplace', { 'resistor1.r': 60 }).polos[0].im), () => { const s = corrida(montar([['fonte', { v: 1 }], ['fonte', { v: 2 }], ['ampop'], ['resistor', { r: 1e4 }], ['resistor', { r: 5e3 }], ['resistor', { r: 1e4 }], ['terra']], ['fonte1.+ resistor1.a', 'fonte2.+ resistor2.a', 'fonte2.− fonte1.−', 'resistor1.b ampop1.−', 'resistor2.b ampop1.−', 'resistor3.a ampop1.−', 'resistor3.b ampop1.saída', 'ampop1.+ fonte1.−', 'terra1.terra fonte1.−']), 0.01); return s.tensao('ampop1', 'saída'); }],
+    desafio: [() => { let a = 100, b = 0, w = 0; for (let k = 0; k < 2e5; k++) { const i = (a - b) / 10, d = 1e-9; w += i * i * 10 * d; a -= (i * d) / 1e-5; b += (i * d) / 1e-5; } return w; }, () => maximo((l) => modulo(G('(1e-4*s)/((1e-4*s+1)(1e-5*s+1))'.replace(/1e-4/g, '0,0001').replace('1e-5', '0,00001'), 10 ** l)), 3, 4.5).x].map((c, i) => (i ? () => 10 ** (c as () => number)() : c)) as [Conta, Conta],
+  },
+  [EMB]: {
+    iniciante: [async () => { const u = new Uno(await hexDe('void setup(){DDRB=0x3F;PORTB=33;} void loop(){}')); u.executarAte(0.01); assert.deepEqual([8, 9, 10, 11, 12, 13].filter((p) => u.saida(String(p)).v > 2.5), [8, 13]); return 33; }, () => new Uint8Array([250 + 10])[0]],
+    mediano: [async () => { const s = new Simulacao(doNivel(EMB, 'mediano', 0), await hexDe('void setup(){Serial.begin(115200);Serial.print(analogRead(A0));} void loop(){}')); let t = ''; (s.uno as Uno).aoEnviar = (b) => { t += String.fromCharCode(b); }; s.rodar(0.05); assert.equal(t, '614'); return s.tensao('uno1', 'A0'); },
+      async () => { const u = new Uno(await hexDe('ISR(TIMER2_OVF_vect){ PINB = 32; } void setup(){ DDRB |= 32; TCCR2A=0; TCCR2B=1<<CS22; TIMSK2=1<<TOIE2; } void loop(){}')), ts: number[] = []; let a = u.saida('13').v; for (let t = 1e-5; ts.length < 21; t += 1e-5) { u.executarAte(t); const v = u.saida('13').v; if (v !== a) ts.push(t); a = v; } return (ts[20] - ts[0]) / 20; }],
+    dificil: [() => busca((r) => { const tau = r * 2e-10, v = (alvo: number) => taxa((t) => Math.exp(-t / tau) / tau, alvo, tau * 1e-3); return v(0.7) - v(0.3) - 1e-6; }, 1e3, 2e4), async () => { const r = montarAsm(doNivel(EMB, 'dificil', 1).codigo); assert.ok(r.ok); return (await al(doNivel(EMB, 'dificil', 1).codigo)).cpu.r[0]; }],
+    desafio: [() => { let c = 0, a = 0; const passos = 960000; for (let k = 1; k <= passos; k++) { const f = (k / passos) * 50 * 600, x = (f % 1 < 0.5 ? 1 : 0) + ((f + 0.25) % 1 < 0.5 ? 2 : 0); if (k > 1 && x !== a) c++; a = x; } return c; }, () => { let feito = 0, t = 0; while (feito < 7000) { if (t % 100 >= 30) feito++; t++; } return t * 1e-6; }],
+  },
+  [ELT]: {
+    iniciante: [() => busca((i) => 5 - 0.7 - 1000 * i, 0, 1), () => ler(montar([['fonte', { v: 5 }], ['corrente', { i: 20e-6 }], ['npn', { beta: 150, va: 1e6 }], ['amperimetro']], ['fonte1.+ amperimetro1.+', 'amperimetro1.− npn1.C', 'npn1.E fonte1.−', 'corrente1.sai npn1.B', 'corrente1.entra fonte1.−']), 0.1, 'amperimetro1')],
+    mediano: [() => maximo((t) => Math.abs(12 * Math.SQRT2 * Math.sin(t)) - 2 * 0.7, 0, 6.3).m, () => ler(montar([['fonte', { v: 10 }], ['fonte', { v: 3 }], ['nmos', { vth: 2, k: 0.2, lam: 0 }], ['amperimetro']], ['fonte1.+ amperimetro1.+', 'amperimetro1.− nmos1.D', 'nmos1.S fonte1.−', 'fonte2.+ nmos1.G', 'fonte2.− fonte1.−']), 0.1, 'amperimetro1')],
+    dificil: [() => busca((r) => divisorV(15, r, 10 / 0.105) - 10, 1, 500), () => { const p = ec(4700, 1e6); p.pecas.find((q) => q.tipo === 'npn')!.v.beta = 1e4; p.pecas.push({ id: 'resistor9', tipo: 'resistor', x: 0, y: 0, rot: 0, v: { r: 100 } }); const w = p.fios.find((q) => q.a.peca === 'capacitor1' && q.a.pino === 'b')!, b = w.b; w.b = { peca: 'resistor9', pino: 'a' }; p.fios.push({ a: { peca: 'resistor9', pino: 'b' }, b, dobras: [] }); return bode(p, 1000); }],
+    desafio: [() => { assert.ok(Math.abs(ler(doNivel(ELT, 'desafio', 0), 0.3, 'voltimetro1') - 1.25) < 2e-3); return busca((r) => divisorV(12, r, 240) - 1.25, 100, 1e4); }, () => busca((c) => integra(() => 0.5 / c, 0, 1 / 120) - 1, 1e-4, 1e-1)],
+  },
+  [EL2]: {
+    iniciante: [() => -20 * Math.log10(0.1 / 1000), () => busca((g) => 20 * Math.log10(g) - 20 - 26, 1, 1e4)],
+    mediano: [() => busca((f) => maximo((t) => (10 * Math.sin(TAU * f * (t + 1e-9)) - 10 * Math.sin(TAU * f * t)) / 1e-9, 0, 1 / f, 2000).m - 5e5, 100, 1e5), () => busca((f) => modulo(sobre(cx(1), soma(cx(1 / 20), cx(0, f / 1e6)))) - 20 * Math.SQRT1_2, 1e3, 1e6)],
+    dificil: [() => { const g = (a: string) => valer(fechar(R(a), UM, R('0,1')).T, cx(0)).re; return 100 * (1 - g('5000') / g('10000')); }, () => integra((t) => { const i = (12 * Math.sin(t)) / 8; return (15 - 12 * Math.sin(t)) * i; }, 0, Math.PI) / Math.PI],
+    desafio: [() => { const p = montar([['gerador', { amp: 1, f: 650 }], ...[1, 2, 3].flatMap((): [string, Record<string, number>][] => [['capacitor', { c: 1e-8 }], ['resistor', { r: 1e4 }]]), ['canal'], ['terra']], ['gerador1.+ capacitor1.a', 'capacitor1.b resistor1.a', 'capacitor2.a resistor1.a', 'capacitor2.b resistor2.a', 'capacitor3.a resistor2.a', 'capacitor3.b resistor3.a', ...[1, 2, 3].map((k) => `resistor${k}.b gerador1.−`), 'canal1.+ resistor3.a', 'canal1.− gerador1.−', 'terra1.terra gerador1.−']), a = new Analise(p), g = a.ganho(a.ramos.findIndex((e) => e.peca === 'gerador1'), ...a.porta(p.pecas.find((q) => q.id === 'canal1')!)); const f = busca((x) => g(x).im, 300, 2000); assert.ok(Math.abs(g(f).re + 1 / 29) < 1e-5); return f; },
+      () => { let v = 1 / 3, t = 0, sobe = true, n = 0, t0 = 0; const d = 1e-8; while (n < 4) { v += (sobe ? (1 - v) / 1.1e-3 : -v / 1e-3) * d; t += d; if (sobe && v >= 2 / 3) sobe = false; else if (!sobe && v <= 1 / 3) { sobe = true; if (!n++) t0 = t; } } return 3 / (t - t0); }],
+  },
+  [SIS]: {
+    iniciante: [() => { let c = 0; for (let k = 0; k < 1e5; k++) if (Math.cos(200 * Math.PI * (k + 0.5) * 1e-5) < 0 && Math.cos(200 * Math.PI * (k + 1.5) * 1e-5) >= 0) c++; return c; }, () => harmonicas(corrida(doNivel(SIS, 'iniciante', 1), 0.12).registro!, 0, 0.06, 0.12)!.dc],
+    mediano: [() => mult([1, 2, 3], [1, 1])[2], () => vista(7000, 10000)],
+    dificil: [() => integra((t) => (4 * Math.exp(-2 * t)) ** 2, 0, 20, 2e4), () => resposta(fatorar(R('(s+3)/(s^2+3s+2)')), 'impulso').v(1)],
+    desafio: [() => { const re = Float64Array.from({ length: 8 }, (_, i) => 2 * Math.cos((TAU * i) / 8)), im = new Float64Array(8); fft(re, im); return Math.hypot(re[1], im[1]); }, () => { let y = 0; const u: number[] = []; for (let k = 0; k < 204; k++) { y = 0.5 * y + [1, 0, -1, 0][k % 4]; if (k >= 200) u.push(y); } return Math.hypot(u[0] - u[2], u[1] - u[3]) / 2; }],
+  },
+  [FIL]: {
+    iniciante: [() => { const p = doNivel(FIL, 'iniciante', 0); return busca((f) => bode(p, f) - Math.SQRT1_2, 100, 1e5); }, () => busca((x) => 20 * Math.log10(x) - 60, 1, 1e5)],
+    mediano: [() => aten(ped({ n: 2 }), 1e4), () => { const p = analogico(ped({ faixa: 'faixa', n: 1, f1: Math.hypot(1e4, 250) - 250, f2: Math.hypot(1e4, 250) + 250 })).polos[0]; return modulo(p) / (-2 * p.re); }],
+    dificil: [() => [1, 2, 3, 4, 5, 6, 7].find((k) => aten(ped({ n: k }), 5000) >= 60)!, () => { let f = 1; while (modulo(emFir([0.2, 0.2, 0.2, 0.2, 0.2], f, 1000)) > 1e-9) f++; return f; }],
+    desafio: [() => { const g = (c: number) => bode(doNivel(FIL, 'desafio', 0, { 'capacitor1.c': 2 * c, 'capacitor2.c': c, 'capacitor3.c': c }), 60); let m = 1, r = 0; for (let c = 2e-7; c < 3.5e-7; c += 5e-10) { const x = g(c); if (x < m) { m = x; r = c; } } assert.ok(m < 1e-3, String(m)); return r; }, () => busca((k) => { const p = raizes([1, 3 - k, 1])[0]; return modulo(p) / (-2 * p.re) - Math.SQRT1_2; }, 1.1, 2.9)],
+  },
+  [DIN]: {
+    iniciante: [() => resposta(fatorar(R('12/(3s+4)')), 'degrau').v(50), () => { const v = resposta(fatorar(R('12/(3s+4)')), 'degrau').v; return busca((t) => v(t) - 3 * (1 - 1 / Math.E), 0.01, 10); }],
+    mediano: [() => { const p = doNivel(DIN, 'mediano', 0), f = vCanal(corrida(p, 0.9)); return quando(p, 1e-4, (s) => vCanal(s) >= f * (1 - 1 / Math.E)); }, () => -4 / polosCom(R('25/(s(s+6))'), 1)[0].re],
+    dificil: [() => { let h = 0, t = 0; while (h < 50 * (1 - 1 / Math.E)) { h += ((1 - h / 50) / 2) * 1e-3; t += 1e-3; } return t; }, () => { const i = fechar(UM, R('5'), R('0,5')).T; return valer(fechar(R('4'), i, UM).T, cx(0)).re; }],
+    desafio: [() => busca((b) => Number(raizes([2, b, 200]).some((p) => p.im)) - 0.5, 1, 100), () => { assert.equal(routh([1, 2, 3, 4, 5]).trocas, 2); return raizes([1, 2, 3, 4, 5]).filter((p) => p.re > 0).length; }],
+  },
+  [REA]: {
+    iniciante: [() => 100 * (1 - vCanal(corrida(doNivel(REA, 'iniciante', 0), 2))), () => 20 * Math.log10(margens(R('2/(s+1)^3')).ganho!.k)],
+    mediano: [() => busca((k) => Number(polosCom(R('1/(s(s+6))'), k).some((p) => p.im)) - 0.5, 1, 50), () => margens(R('10/(s(0,1s+1))')).fase!.graus],
+    dificil: [() => busca((a) => maximo((w) => grau(valer(R(`(s+1)/(s+${a.toFixed(9).replace('.', ',')})`), cx(0, w))), 0, 20, 4000).m - 45, 2, 20), () => busca((a) => raizes(discretizar(R(`1/(s+${a.toFixed(9).replace('.', ',')})`), 0.1).den)[0].re - 0.8, 0.1, 20) * -1],
+    desafio: [() => busca((kd) => { const p = polosCom(R(`(${kd.toFixed(9).replace('.', ',')}s+16)/(s(s+2))`), 1)[0]; assert.ok(Math.abs(modulo(p) - 4) < 1e-6 || !p.im); return -p.re / modulo(p) - 0.5; }, 0.1, 5), () => busca((k) => { // y' = −K·y atrasado: a oscilação cresce ou morre
+      const N = 400, h = 0.2 / N, y = Array(N + 1).fill(1); let a = 0, b = 0; for (let i = N; i < 100 * N; i++) { y.push(y[i] - h * k * (y[i - N] + y[i - N + 1]) / 2); if (i > 20 * N && i < 40 * N) a = Math.max(a, Math.abs(y[i])); if (i > 80 * N) b = Math.max(b, Math.abs(y[i])); } return b - a; }, 6, 10)],
+  },
+  [CEE]: {
+    iniciante: [() => busca((i) => 24 * i - 500, 1, 100), () => somaAte(500, () => 0.4)],
+    mediano: [() => { const v = 1000, i = 1; return (100 * v * i) / (v * i + ohm(v, 1e6 / 20) * v + 30 * i * i); }, () => busca((c) => 220 * (10 - c) - 127 * 10, 0, 10)],
+    dificil: [() => 100 * maximo((x) => (1000 * x) / (1000 * x + 20 + 30 * x * x), 0.01, 2).x, () => { const p = pratica(CEE, 'maquina-cc', { 'chave1.on': 1, 'motor1.r': 0.95, 'motor1.k': 0.02, 'resistor1.r': 1e-6, 'motor1.b': 0.04 / 500, 'motor1.j': 1e-6 }), i = vCanal(corrida(p, 2)) / 1e-6; return (12 - i) / 0.02; }],
+    desafio: [() => 100 * (modulo(soma(cx(1), vezes(cx(0.01, 0.04), polar(1, -Math.acos(0.8))))) - 1), () => busca((i) => { const w = (g: number) => ((MU0 * 500 ** 2 * 1e-3) / (2 * g)) * i * i / 2; return (w(1e-3) - w(1.0001e-3)) / 1e-7 - 800; }, 0.1, 20)],
+  },
+  [POT]: {
+    iniciante: [() => conv('buck', 25, 48, { 'indutor1.l': 0.1, 'resistor1.r': 600, 'capacitor1.c': 1e-6 }, 0.02).m, () => 100 * integra((t) => (t < 15e-6 ? 1 : 0), 0, 50e-6, 1e4) / 50e-6],
+    mediano: [() => Math.sqrt(integra((t) => Math.max(0, 127 * Math.SQRT2 * Math.sin(t)) ** 2, 0, TAU) / TAU), () => busca((d) => 6 * d - (24 - 6) * (1 - d), 0.1, 0.9)], // volts-segundo no indutor
+    dificil: [() => busca((a) => (integra((t) => 220 * Math.SQRT2 * Math.sin(t), Math.PI / 3 + rad(a), (2 * Math.PI) / 3 + rad(a)) * 3) / Math.PI - 200, 1, 89), () => busca((l) => integra(() => 12 / l, 0, 5e-6) - 0.6, 1e-6, 1e-2)],
+    desafio: [() => integra((t) => (t < 0.5 ? 1.2 * t : 1.2 * (1 - t)), 0, 1), () => { const v = (r: number) => ler(doNivel(POT, 'desafio', 1, { 'resistor3.r': r }), 0.3, 'voltimetro1'); return busca((r) => v(r) - 120, 1, 10); }],
+  },
+  [MAQ]: {
+    iniciante: [() => busca((v) => (v / 60) * 4 - 60, 100, 5000), () => 220 - divisorV(220, 210 / 20, 0.5)],
+    mediano: [() => naCalc(MAQ, 'mediano', 0, 'Corrente nominal'), () => 100 * (1 - 1746 / num('inducao', 'Velocidade síncrona'))],
+    dificil: [() => maximo((s) => torqueX2(0.5, s), 0.01, 1, 5000).x, () => sinc(127).p],
+    desafio: [() => sinc(150).q, () => maximo((r) => torqueX2(0.5 + r, 1), 0, 5, 5000).x],
+  },
+  [GTD]: {
+    iniciante: [() => busca((p) => 13.8 * p - 13.2, 0, 2), () => 3 * integra((t) => 0.5 * (200 * Math.SQRT2 * Math.sin(t)) ** 2, 0, TAU) / TAU],
+    mediano: [() => busca((f) => (f / 100) * 100 * 8760 - 350400, 1, 100), () => 0.4 * integra((r) => (1.225 * TAU * r * 10 ** 3) / 2, 0, 50)],
+    dificil: [() => 100 * (modulo(soma(cx(VR), vezes(cx(10, 40), polar(200, -Math.acos(0.9))))) / VR - 1), () => 10.0794 * Math.exp(-(1e-3 * naCalc(GTD, 'dificil', 1, 'L')) / 1000 / 2e-7)],
+    desafio: [() => { const N = 5000, w = 120 * Math.PI; let v = 1, i = 0; for (let k = 0; k < N; k++) { const h = 500 / N; i += w * 1.1e-8 * h * v; v -= w * 1e-3 * h * i; } return 1 / v; }, () => 100 * modulo(falta([barra({ tipo: 'ref', xg: 0.4, xg0: 0.4 }), barra({})], [ramal(0, 1, 0.1)], 1, '3F', cx(0), [cx(1), cx(1)]).i[0])],
+  },
+  [SEP]: {
+    iniciante: [() => modulo(ybarra([barra({}), barra({})], [ramal(0, 1, 0.25)])[0][1]), () => busca((i) => 3 * (230e3 / Math.sqrt(3)) * i - 1e8, 1, 1e4)],
+    mediano: [() => modulo(sobre(menos(polar(1, rad(30)), cx(1)), cx(0, 0.5))) * Math.cos(rad(15)), () => modulo(falta([barra({ tipo: 'ref', xg: 0.1, xg0: 0.2 }), barra({})], [ramal(0, 1, 0.1)], 0, 'FT', cx(0), [cx(1), cx(1)]).i[0])],
+    dificil: [() => modulo(falta([barra({ tipo: 'ref', xg: 0.2, xg0: 0.2 }), barra({ xg: 0.2, xg0: 0.2 })], [ramal(0, 1, 0.4)], 0, '3F', cx(0), [cx(1), cx(1)]).i[0]), () => { const l = ler(doNivel(SEP, 'dificil', 1), 0.3, 'amperimetro1'); return Math.abs(l); }],
+    desafio: [() => { const q = (t: TipoFalta) => falta([barra({ tipo: 'ref', xg: 0.15, xg0: 0.1 }), barra({})], [ramal(0, 1, 0.1)], 0, t, cx(0), [cx(1), cx(1)]).i; return (100 * modulo(q('FF')[1])) / modulo(q('3F')[0]); }, () => maximo((r) => r / (r * r + 0.04), 0.01, 2).m],
+  },
+  [IEP]: {
+    iniciante: [() => busca((i) => 220 * i - 4400, 1, 100), () => integra(() => 5.5, 0, 15)],
+    mediano: [() => { const r = 0.02 * 5.52; return 100 * (r * 2 * ohm(220, 220 / 25)) / 220; }, () => { let k = 0; while ((k * 4000 * 0.6 * 0.8) / 60 < 500) k++; return k; }],
+    dificil: [() => { assert.ok(Math.abs(naCalc(IEP, 'dificil', 0, 'Uma haste') - 42.85) < 0.1); let r = 0; const a = 0.0075, L = 2.4, N = 4000; for (let k = 0; k < N; k++) { const z = ((k + 0.5) * L) / N; r += (Math.asinh((L - z) / a) + Math.asinh((L + z) / a)) / N; } return (100 / (4 * Math.PI * L)) * (r + 2 - 2 * Math.LN2); }, () => busca((r) => 0.03 * r - 25, 1, 1e4)],
+    desafio: [() => ler(montar([['trifasica', { u: 220 }], ...[1, 2, 3].map((): [string, Record<string, number>] => ['resistor', { r: 8.8 }]), ['amperimetro', { modo: 'rms' }]], ['trifasica1.A amperimetro1.+', 'amperimetro1.− resistor1.a', 'resistor1.b trifasica1.B', 'resistor2.a trifasica1.B', 'resistor2.b trifasica1.C', 'resistor3.a trifasica1.C', 'resistor3.b resistor1.a']), 0.3, 'amperimetro1'), () => Math.sqrt(integra((t) => [0, 1, 2].reduce((a, k) => { const w = t - (k * TAU) / 3; return a + Math.SQRT2 * (10 * Math.sin(w) + 4 * Math.sin(3 * w)); }, 0) ** 2, 0, TAU) / TAU)],
+  },
+  [IEI]: {
+    iniciante: [() => naCalc(IEI, 'iniciante', 0, 'Corrente nominal'), () => 50 * 75 * 9.80665],
+    mediano: [() => naCalc(IEI, 'mediano', 0, 'Corrente nominal'), () => naCalc(IEI, 'mediano', 1, 'Capacitores')],
+    dificil: [() => { const z = (0.05 * 380 ** 2) / 5e5; return (100 * integra(() => z, 0, 600)) / (380 / Math.sqrt(3)); }, () => naCalc(IEI, 'dificil', 1, 'Relé da carga')],
+    desafio: [() => busca((p) => Math.hypot(p, p * Math.tan(Math.acos(0.95))) - 500, 1, 1000) - 400, () => taxa(() => 8000 ** 2, (115 * 25) ** 2, 1e-6)],
+  },
+  [EFI]: {
+    iniciante: [() => somaAte(30, () => (5 * 100 - 5 * 15) / 1000), () => somaAte(12, () => 40 * 0.9)],
+    mediano: [() => { let q = 0, m = 0; while (q < 5000) { q += 250; m++; } return m; }, () => busca((p) => 3.2 * p - 3500, 1, 1e4)],
+    dificil: [() => somaAte(8, (k) => 5000 / 1.1 ** (k + 1)) - 20000, () => 100 * busca((i) => 6000 / (1 + i) + 6000 / (1 + i) ** 2 - 10000, 0.001, 1)],
+    desafio: [() => { const q = 0.8; return 1e4 * integra((x) => 0.5 + 0.5 * q * q, 0, q); }, () => { const gas = busca((x) => x - 350 / 0.5 - 450 / 0.9, 0, 1e4); return 100 * (1 - 1000 / gas); }],
+  },
+  [EM1]: {
+    iniciante: [() => { const w = (x: number) => 2e-6 * 5000 * x; return (w(0.3) - w(0.1)) / 0.2; }, () => integra(() => 0.5 * 0.02, 0, 0.1)],
+    mediano: [() => integra((z) => (M0 * 5 * 0.1) / (4 * Math.PI * (0.01 + z * z) ** 1.5), -50, 50, 2e5), () => 1e-3 * naCalc(EM1, 'mediano', 1, 'Indutância')],
+    dificil: [() => somaAte(360, (k) => { const [x, y, z] = [0.05 * Math.cos(rad(k)), 0.05 * Math.sin(rad(k)), 0.05], r = Math.hypot(x, y, z); return ((1e-8 / 360) * z) / (4 * Math.PI * E0 * r ** 3); }), () => integra((r) => 0.5 * ((3000 * TAU) / 60) * r, 0, 0.1)],
+    desafio: [() => 1 / integra((x) => 1 / ((x < 0.5e-3 ? 4 : 1) * E0 * 0.01), 0, 1e-3), () => { const c = (d: number) => (E0 * 0.01) / d, w = (d: number) => (c(d) * 1e6) / 2; return (w(1e-3) - w(1.00001e-3)) / 1e-8; }],
+  },
+  [EM2]: {
+    iniciante: [() => TAU / meio(1, 1, 0, 1e8).b, () => (TAU * 1e8) / meio(2.25, 1, 0, 1e8).b],
+    mediano: [() => { const u = (d: number) => modulo(soma(cx(1), polar(0.2, d))); return maximo(u, 0, TAU).m / -maximo((d) => -u(d), 0, TAU).m; }, () => 100 * busca((l) => l / (0.66 * LUZ) - 1 / 915e6 / 4, 1e-3, 1)],
+    dificil: [() => 1e-3 * naCalc(EM2, 'dificil', 0, 'Profundidade') * (naCalc(EM2, 'dificil', 0, 'Profundidade') > 100 ? 1 : 1000), () => { assert.match(calcular('smith', { z0: 50, r: 100, x: 0, l: (0.66 * LUZ) / 8e8 }).numeros!.find(([a]) => a.startsWith('Impedância'))![1], /^40,00 − j30,00/); return 50 * entradaLinha(cx(2), 0.125).re; }],
+    desafio: [() => { const volta = (n: number) => { const z = entradaLinha(cx(n / 1.5), 0.25), zi = cx(z.re / n, z.im / n); return zi.re - 1; }; return busca(volta, 1.01, 1.49); }, () => busca((a) => num('fibra', 'Número V', { a, lam: 1310 }) - 2.405, 2, 8)],
+  },
+  [LEM]: {
+    iniciante: [() => busca((e) => integra(() => e, 0, 0.01) - 2, 1, 1e4), () => 2.2e-9 / 10],
+    mediano: [() => 1e3 * eixoBobina(200, 0.5, 1e-6, 0.1, 0), () => busca((l) => { const w = TAU * 5000; return w * l - 1 / (w * 1e-7); }, 1e-4, 1)],
+    dificil: [() => busca((c) => passoRC(0.5, 1e4 * c) - 1.5e-3, 1e-9, 1e-5), () => { // mede as duas ligações em série num par com M = 1 mH
+      const l = (a: string, b: string) => { const q = new Analise(montar([['gerador', { amp: 1, f: 60 }], ['acoplados', { l1: 3.5e-3, l2: 3.5e-3, k: 2 / 7, r: 1e-9 }], ['resistor', { r: 1e-6 }], ['terra']], ['gerador1.+ resistor1.a', 'resistor1.b acoplados1.P1', `acoplados1.P2 acoplados1.${a}`, `acoplados1.${b} gerador1.−`, 'terra1.terra gerador1.−'])).linhas(60).find((k) => k.nome === 'R1')!; return 1 / modulo(q.i!) / (120 * Math.PI); };
+      return (l('S1', 'S2') - l('S2', 'S1')) / 4; }],
+    desafio: [() => { assert.ok(Math.abs(naCalc(LEM, 'desafio', 0, 'Valor final') * (naCalc(LEM, 'desafio', 0, 'Valor final') > 1 ? 1e-3 : 1) - 2 / 3) < 1e-3); return busca((r) => divisorV(1, 50, r) - 2 / 3, 10, 1000); }, () => 20 * Math.LOG10E * meio(1, 1, 3.5e7, 1e4).a * 1e-3],
+  },
+  [COM]: {
+    iniciante: [() => 1e3 * naCalc(COM, 'iniciante', 0, 'Banda'), () => somaAte(8000, () => 8)],
+    mediano: [() => busca((d) => 1e-3 * 10 ** (d / 10) - 2, 0, 60), () => 1e6 * naCalc(COM, 'mediano', 1, 'Banda ocupada')],
+    dificil: [() => busca((d) => 2e6 * Math.log2(1 + 10 ** (d / 10)) - 1e7, 0, 40), () => busca((m) => { const e = integra((t) => (1 + m * Math.cos(t)) ** 2, 0, TAU) / TAU; return 8 * Math.sqrt(e) - 8.93; }, 0, 1)],
+    desafio: [() => { let s = 1, r = 1; for (const [g, F] of [[0.5011872, 1.9952623], [100, 1.2589254], [1, 10]]) { r = (r + F - 1) * g; s *= g; } return 10 * Math.log10(r / s); }, () => busca((d) => erroBit('bpsk', 10 ** (d / 10)) - 1e-5, 5, 13)],
+  },
+  [RED]: {
+    iniciante: [() => busca((t) => 1e7 * t - 50e6 * 8, 1, 1e3), () => { let k = 0; for (let ip = 0; ip < 256; ip++) if (ip >> 6 === 0 && (ip & 63) !== 0 && (ip & 63) !== 63) k++; return k; }],
+    mediano: [() => naCalc(RED, 'mediano', 0, 'Bloqueio'), () => { let t = 0; for (let b = 0; b < 12000; b++) t += 1e-6; for (let km = 0; km < 2000; km++) t += 1000 / 2e8; return t; }],
+    dificil: [() => { let b = 0; for (let us = 0; us < 40000; us++) b += 100; return b / 8; }, () => { const D = Math.hypot(Math.sqrt(3) * 2.5, Math.sqrt(3) * Math.sqrt(3) / 2); return 10 * Math.log10(1 / somaAte(6, () => D ** -4)); }],
+    desafio: [() => 100 * maximo((g) => g * Math.exp(-2 * g), 0, 3).m, () => busca((r) => { const m = (r * 1e6) / 1e4; return m <= 500 ? 1 : 1 / (m - 500) - 5e-3; }, 5.001, 50)],
+  },
+  [LCO]: {
+    iniciante: [() => vCanal(corrida(doNivel(LCO, 'iniciante', 0), 4.9)) / 3, () => busca((tau) => passoRC(1 - Math.exp(-4), tau) - 2, 0.1, 5)],
+    mediano: [() => busca((d) => somaAte(255, () => d) - 5, 1e-3, 1), () => { let a = 0; while (Math.floor((a * 0.05 * 1024) / 5) < 100) a += 1e-4; return a / 100; }],
+    dificil: [() => { const z = znOscilacao(R('1/(s+1)^3'), 'PI').pid; assert.ok(Math.abs(z.kp - 3.6) < 1e-3); return z.ki; }, () => taxa(() => 2, 5, 1e-4)],
+    desafio: [() => { const b1 = integra((t) => (Math.sin(t) >= 0 ? 4 : -4) * Math.sin(t), 0, TAU) / Math.PI; return b1 / 0.5; }, () => { let i = 0, u = 0; for (let k = 0; k < 10; k++) { i += 2 * 0.05; u = 3 + i; } return u; }],
+  },
+};
+const daLista = Object.entries(TREINOS).flatMap(([cod, t]) => NIVEIS.flatMap(([nv]) => t[nv].map((e, i) => ({ k: `${cod}/${nv}/${i}`, e, f: NIVEL[cod]?.[nv]?.[i] }))));
+
+test('níveis: toda disciplina com lições tem os quatro, e todo número confere', async () => {
+  assert.deepEqual(Object.keys(TREINOS).sort(), Object.keys(LICOES).sort());
+  const erros: string[] = [];
+  for (const { k, e, f } of daLista) {
+    if ('logica' in e) continue;
+    if (!f) { erros.push(`${k}: sem conferência`); continue; }
+    let v = NaN; try { v = await f(); } catch (x) { erros.push(`${k}: ${(x as Error).message}`); continue; }
+    if (!(Math.abs(v - e.resposta) <= Math.abs(e.resposta) * 0.01 + 1e-15)) erros.push(`${k}: o app dá ${v}, o exercício diz ${e.resposta}`);
+  }
+  assert.deepEqual(erros, []);
+});
+
+test('níveis: resolução traz a resposta, contas bem escritas e lógica mínima', () => {
+  const erros: string[] = [];
+  for (const { k, e } of daLista) {
+    for (const t of [e.pergunta, e.resolucao, e.pratica?.texto ?? '']) if (/\/\/|[{}[\]_^]/.test(limpar(t))) erros.push(`${k}: ${limpar(t)}`);
+    if (!trazResposta(e)) erros.push(`${k}: a resolução não traz a resposta`);
+    if ('logica' in e) { const f = lerFuncao(e.logica), so = (t: string) => t.replace(/[^A-Z]/g, '').length; if (so(produtos(f.vars, minimizar(f.vars.length, f.saida))) !== so(e.logica)) erros.push(`${k}: não é mínima`); }
+  }
+  assert.deepEqual(erros, []);
+  // As funções dadas por mintermos ou por expressão são mesmo as das respostas.
+  for (const [cod, nv, dada] of [[DIG, 'iniciante', "AB + AB'"], [DIG, 'mediano', "A'B'C + A'BC + AB'C + ABC + AB"], [DIG, 'dificil', 'm(0,1,2,5,8,9,10)'], [DIG, 'desafio', 'm(2,3,5,7,11,13)']] as const) { const f = lerFuncao(dada), e = TREINOS[cod][nv][0]; assert.ok('logica' in e); assert.ok(corrigir(e, produtos(f.vars, minimizar(f.vars.length, f.saida))).certo, dada); }
+});
+
+test('níveis: as práticas rodam sem aviso e com tudo ligado', async () => {
+  for (const { k, e } of daLista) if (e.pratica) await praticaRoda(e.pratica, k);
 });

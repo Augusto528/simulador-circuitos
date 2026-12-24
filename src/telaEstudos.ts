@@ -10,7 +10,9 @@ import { INSTALACOES } from './ferramentasInstalacoes.ts';
 import { ONDAS } from './ferramentasOndas.ts';
 import { SINAL } from './ferramentasSinal.ts';
 import { telaFerramenta } from './telaFerramenta.ts';
-import { LICOES, type Exercicio, type Licao } from './licoes.ts';
+import { LICOES, type Licao } from './licoes.ts';
+import { TREINOS } from './licoesNiveis.ts';
+import { NIVEIS, type Nivel, type Treino } from './licoesTreino.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, classe = '', ...filhos: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -24,9 +26,11 @@ const rico = (tag: 'p' | 'div', texto: string, classe = '') => { const e = h(tag
 
 const feitos = new Set<string>(JSON.parse(localStorage.getItem('exercicios') ?? '[]'));
 const chaves = (cod: string, l: Licao) => l.exercicios.map((_, i) => `${cod}/${l.id}/${i}`);
+const chavesNivel = (cod: string, nv: Nivel) => TREINOS[cod][nv].map((_, i) => `${cod}/nivel-${nv}/${i}`);
+const daDisciplina = (cod: string) => [...LICOES[cod].flatMap((l) => chaves(cod, l)), ...NIVEIS.flatMap(([nv]) => chavesNivel(cod, nv))];
 /** Barra de progresso com o texto embaixo. */
-function conta(cod: string, ls: Licao[]) {
-  const c = ls.flatMap((l) => chaves(cod, l)), n = c.filter((k) => feitos.has(k)).length, barra = h('i', 'barra');
+function conta(c: string[]) {
+  const n = c.filter((k) => feitos.has(k)).length, barra = h('i', 'barra');
   barra.style.setProperty('--feito', `${(100 * n) / c.length}%`);
   return h('small', n === c.length ? 'andamento completo' : 'andamento', barra, `${n} de ${c.length} exercícios`);
 }
@@ -70,7 +74,7 @@ function trocar(anterior: (() => void) | null, ...filhos: Node[]) {
 function disciplinas() {
   const com = EMENTAS.filter((e) => LICOES[e.codigo]), sem = EMENTAS.filter((e) => !LICOES[e.codigo]);
   const vista = localStorage.getItem('estudo') ?? 'trilha';
-  const todos = com.flatMap((e) => LICOES[e.codigo].flatMap((l) => chaves(e.codigo, l))), certos = todos.filter((k) => feitos.has(k)).length;
+  const todos = com.flatMap((e) => daDisciplina(e.codigo)), certos = todos.filter((k) => feitos.has(k)).length;
   const [cod, n] = (localStorage.getItem('ultimaLicao') ?? 'ELE15924/0').split('/'), ultima = LICOES[cod]?.[+n];
   const seguir = botao('', () => licao(cod, +n), 'seguir');
   if (ultima) seguir.append(h('small', '', localStorage.getItem('ultimaLicao') ? 'Continue de onde parou' : 'Comece pela primeira lição'), h('b', '', ultima.titulo), h('small', '', com.find((e) => e.codigo === cod)!.nome));
@@ -88,7 +92,7 @@ function trilha(com: typeof EMENTAS) {
     h('div', 'fileira', ...com.filter((e) => e.periodo === p).map((e) => {
       const ls = LICOES[e.codigo], b = botao('', () => disciplina(e.codigo), 'cartao disciplina');
       b.dataset.assunto = assunto(e.codigo);
-      b.append(h('b', '', e.nome), h('small', '', `${ls.length} lições`), conta(e.codigo, ls));
+      b.append(h('b', '', e.nome), h('small', '', `${ls.length} lições`), conta(daDisciplina(e.codigo)));
       return b;
     })))));
 }
@@ -106,8 +110,30 @@ function ferramenta(id: string) {
 
 function disciplina(cod: string) {
   const e = EMENTAS.find((k) => k.codigo === cod)!, ls = LICOES[cod];
-  const grade = h('div', 'grade', ...ls.map((l, i) => { const b = botao('', () => licao(cod, i), 'cartao'); b.append('projeto' in l.pratica ? cena(l.pratica.projeto()) : figura(l.pratica.ferramenta, l.pratica.v), h('span', 'legenda', h('b', '', `${i + 1}. ${l.titulo}`), conta(cod, [l]))); return b; }));
-  trocar(disciplinas, botao('‹ Disciplinas', disciplinas, 'volta'), h('h2', '', e.nome), h('details', 'ler', h('summary', '', 'Ementa no PPC'), h('p', 'suave', e.ementa)), h('h3', '', 'Lições'), grade);
+  const grade = h('div', 'grade', ...ls.map((l, i) => { const b = botao('', () => licao(cod, i), 'cartao'); b.append('projeto' in l.pratica ? cena(l.pratica.projeto()) : figura(l.pratica.ferramenta, l.pratica.v), h('span', 'legenda', h('b', '', `${i + 1}. ${l.titulo}`), conta(chaves(cod, l)))); return b; }));
+  const niveis = h('div', 'grade niveis', ...NIVEIS.map(([nv, nome, sobre]) => { const b = botao('', () => nivel(cod, nv), 'cartao disciplina'); b.dataset.nivel = nv; b.append(h('b', '', nome), h('small', '', sobre), conta(chavesNivel(cod, nv))); return b; }));
+  trocar(disciplinas, botao('‹ Disciplinas', disciplinas, 'volta'), h('h2', '', e.nome), h('details', 'ler', h('summary', '', 'Ementa no PPC'), h('p', 'suave', e.ementa)), h('h3', '', 'Exercícios por nível'), niveis, h('h3', '', 'Lições'), grade);
+}
+
+/** Os exercícios de um nível. Volta do simulador na mesma altura da página, com os botões de prática refeitos. */
+function nivel(cod: string, nv: Nivel) {
+  const nome = EMENTAS.find((k) => k.codigo === cod)!.nome, i = NIVEIS.findIndex(([k]) => k === nv), [, titulo, sobre] = NIVEIS[i], deVolta = () => disciplina(cod), ks = chavesNivel(cod, nv);
+  const passar = h('div', 'passar ler');
+  if (i) passar.append(botao(`‹ ${NIVEIS[i - 1][1]}`, () => nivel(cod, NIVEIS[i - 1][0])));
+  if (i < NIVEIS.length - 1) passar.append(botao(`${NIVEIS[i + 1][1]} ›`, () => nivel(cod, NIVEIS[i + 1][0])));
+  const praticas: (() => void)[] = [];
+  trocar(deVolta, botao(`‹ ${nome}`, deVolta, 'volta'), h('h2', '', `${nome}: ${titulo.toLowerCase()}`), h('p', 'suave', `${sobre}.`),
+    h('div', 'ler', ...TREINOS[cod][nv].map((e, k) => {
+      const caixa = exercicio(e, ks[k], k + 1), p = e.pratica;
+      if (p && 'projeto' in p) { const l = { titulo: `${nome}, ${titulo.toLowerCase()} ${k + 1}`, pratica: p }; let atual = pratica(l); caixa.append(atual); praticas.push(() => { const nova = pratica(l); atual.replaceWith(nova); atual = nova; }); }
+      else if (p) { // a calculadora só é montada quando alguém a abre
+        const d = h('details', '', h('summary', '', 'Conferir na calculadora'));
+        d.addEventListener('toggle', () => { const c = h('div', 'ferramenta'); d.append(h('p', '', p.texto), c); telaFerramenta(c, FERRAMENTAS.find((f) => f.id === p.ferramenta)!, p.v); }, { once: true });
+        caixa.append(d);
+      }
+      return caixa;
+    })), passar);
+  refazer = () => praticas.forEach((f) => f());
 }
 
 /** Figura das lições que usam uma calculadora: o próprio resultado dela, em miniatura. */
@@ -136,7 +162,7 @@ function licao(cod: string, i: number) {
   refazer = () => { const nova = pratica(l); caixa.replaceWith(nova); caixa = nova; };
 }
 
-function pratica(l: Licao) {
+function pratica(l: Pick<Licao, 'titulo' | 'pratica'>) {
   if (!('projeto' in l.pratica)) throw new Error('prática sem circuito');
   const pr = l.pratica, p = pr.projeto(), nome = `Lição: ${l.titulo}`, lado = h('div', '', h('p', '', pr.texto));
   const criar = () => { rolagem = $('#inicio').scrollTop; void acoes.tentar(() => acoes.criar({ ...pr.projeto(), nome })); };
@@ -153,7 +179,7 @@ function pratica(l: Licao) {
   return h('div', 'pratica', cena(p), lado);
 }
 
-function exercicio(e: Exercicio, chave: string, n: number) {
+function exercicio(e: Treino, chave: string, n: number) {
   const campo = h('input'), saida = h('output'), form = h('form', '', campo, 'unidade' in e ? e.unidade : '', h('button', '', 'Conferir')), feito = h('b', '', feitos.has(chave) ? ' ✓' : '');
   campo.placeholder = 'logica' in e ? "A'B + C" : '4,7k'; campo.autocapitalize = 'off'; campo.autocomplete = 'off'; campo.spellcheck = false; campo.setAttribute('aria-label', `Resposta do exercício ${n}`);
   const enunciado = rico('p', `${n}. ${e.pergunta}`), resolucao = rico('p', e.resolucao), ver = h('details', '', h('summary', '', 'Ver a resolução'), resolucao);
@@ -165,5 +191,7 @@ function exercicio(e: Exercicio, chave: string, n: number) {
     saida.textContent = r.dica; saida.dataset.certo = String(r.certo);
     if (r.certo) { feitos.add(chave); localStorage.setItem('exercicios', JSON.stringify([...feitos])); feito.textContent = ' ✓'; campo.blur(); }
   };
-  return h('div', 'exercicio', enunciado, form, ver);
+  const caixa = h('div', 'exercicio', enunciado, form, ver);
+  if (e.outra) caixa.append(h('details', '', h('summary', '', 'Outro caminho'), rico('p', e.outra)));
+  return caixa;
 }
