@@ -252,6 +252,62 @@ const CONFERE_ENERGIA: Record<string, () => number | Promise<number>> = {
 };
 const dadosDe = (v: Record<string, number | string>) => dadosInducao({ ...Object.fromEntries(TIPOS.inducao.campos.map((c) => [c.id, c.padrao])), ...v });
 
+// Instalações e eficiência: a calculadora, o circuito ou a soma passo a passo.
+const IEP = 'ELE15961', IEI = 'ELE15967', EFI = 'ELE15965';
+const somaAte = (n: number, f: (k: number) => number) => Array.from({ length: n }, (_, k) => f(k)).reduce((a, b) => a + b, 0);
+const taxa = (f: (t: number) => number, alvo: number, dt: number) => { let q = 0, t = 0; while (q < alvo) { q += f(t) * dt; t += dt; } return t; };
+const semTaxa = { p1: 0, h: 1000, t: 1 };
+const CONFERE_INSTALACOES: Record<string, () => number | Promise<number>> = {
+  [`${IEP}/previsao/0`]: () => { let va = 100, a = 20 - 6; while (a >= 4) { va += 60; a -= 4; } return va; },
+  [`${IEP}/previsao/1`]: () => { let t = 0; for (let m = 0; m < 2 * (5 + 4); m += 5) t++; return t; },
+  [`${IEP}/previsao/2`]: () => { let t = 0; for (let m = 0; m < 12; m += 3.5) t++; return somaAte(t, (k) => (k < 3 ? 600 : 100)); },
+  [`${IEP}/condutores/0`]: () => num('condutor', 'Corrente da carga', { p: 7500 }),
+  [`${IEP}/condutores/1`]: () => num('condutor', 'Capacidade corrigida', { p: 5500, temp: '40', grupo: 2, l: 1 }),
+  [`${IEP}/condutores/2`]: () => { const fio = divisorV(127, 0.03 * 8.87 * 2, 127 / 20 - 0.03 * 8.87 * 2); return 100 * (1 - fio / 127); },
+  [`${IEP}/protecao/0`]: () => busca((i) => i / 20 - 10, 1, 1e3),
+  [`${IEP}/protecao/1`]: () => divisorV(127, 1e-6, 1000) / 1000,
+  [`${IEP}/protecao/2`]: () => (8000 - 7960) / 1000,
+  [`${IEP}/luminotecnica/0`]: () => num('luz', 'Fluxo total', { c: 10, l: 8, u: 0.5, d: 0.8 }),
+  [`${IEP}/luminotecnica/1`]: () => num('luz', 'Índice', { c: 10, l: 8, h: 2.75, ht: 0.75 }),
+  [`${IEP}/luminotecnica/2`]: () => { const w = 1e-3; return (900 * (w / 9)) / w; }, // lúmens no ângulo sólido sobre a área
+  [`${IEP}/aterramento/0`]: () => { let r = 0; const a = 0.008, L = 3, N = 4000; for (let k = 0; k < N; k++) { const z = ((k + 0.5) * L) / N; r += (Math.asinh((L - z) / a) + Math.asinh((L + z) / a)) / N; } return (200 / (4 * Math.PI * L)) * (r + 2 - 2 * Math.log(2)); }, // potencial médio da haste e da imagem; o formulário brasileiro troca o −1 da fórmula de Dwight por −ln 2
+  [`${IEP}/aterramento/1`]: () => num('aterra', 'Resistividade', { dado: 'wenner', a: 2, r: 8 }),
+  [`${IEP}/aterramento/2`]: () => divisorV(220, 10, 40) / 40,
+  [`${IEP}/spda/0`]: () => { let d = 0; const p = 0.1; for (let x = -45; x < 45; x += p) for (let y = -40; y < 40; y += p) { const u = Math.max(0, Math.abs(x) - 10), w = Math.max(0, Math.abs(y) - 5); if (u * u + w * w <= 900) d += p * p; } return d; }, // tudo a menos de 3H do prédio
+  [`${IEP}/spda/1`]: () => num('spda', 'Alcance', { cl: 'II', hm: 10 }),
+  [`${IEP}/spda/2`]: () => num('spda', 'Descidas', { l: 30, w: 15 }),
+  [`${IEI}/demanda/0`]: () => busca((f) => f * 500 - 300, 0, 1),
+  [`${IEI}/demanda/1`]: () => num('tarifa', 'Fator de carga', { dm: 300, ef: 87600, ep: 0 }),
+  [`${IEI}/demanda/2`]: () => (num('partida', 'Corrente nominal', { cv: 20, rend: 0.9, fp: 0.85, u: 1000 }) * Math.sqrt(3) * 1000) / 1000,
+  [`${IEI}/curto/0`]: () => 1e3 * num('curto', 'Curto no quadro', { st: 500, u: 380, z: 5, pcu: 0, scc: 1e9 }),
+  [`${IEI}/curto/1`]: () => { let q = 0; for (let t = 0; t < 0.2; t += 1e-5) q += 1e8 * 1e-5; return Math.sqrt(q) / 115; },
+  [`${IEI}/curto/2`]: () => { const z = 0.05, st = 1e6, x = z / Math.hypot(1, 0.2), u = 380, k = num('curto', 'Pico no quadro', { st: 1000, u, z: 5, pcu: 0.2 * x * st, scc: 1e9 }) / num('curto', 'Curto no quadro', { st: 1000, u, z: 5, pcu: 0.2 * x * st, scc: 1e9 }); return 12e3 * k; },
+  [`${IEI}/partida/0`]: () => { const s = divisorV(0.65, 1e-9, 1) * 420; return 0.65 * s; }, // o autotransformador reduz a tensão e depois a corrente
+  [`${IEI}/partida/1`]: () => Number(calcular('partida', { scc: 1e9, cp: 2 }).tabelas![0].linhas[1][3].replace(' %', '')),
+  [`${IEI}/partida/2`]: () => Number(calcular('partida', { scc: 1e9, cp: 2 }).tabelas![0].linhas[3][3].replace(' %', '')),
+  [`${IEI}/fp-industrial/0`]: () => num('fp', 'Capacitores', { p: 2e5, a: 0.8, b: 0.95 }),
+  [`${IEI}/fp-industrial/1`]: () => busca((h) => h * 0.01 - 1 / h, 1, 100), // reatância da rede igual à do capacitor
+  [`${IEI}/coordenacao/0`]: () => num('rele', 'Relé da carga', { icc: 2000 }),
+  [`${IEI}/coordenacao/1`]: () => num('rele', 'Relé da carga', { icc: 2000, ca: 'mi' }),
+  [`${IEI}/coordenacao/2`]: () => busca((i) => (i * 5) / 400 - 3, 1, 1e4),
+  [`${IEI}/subestacao/0`]: () => taxa(() => 50e3 / (100 * 490), 800, 0.01),
+  [`${IEI}/subestacao/1`]: () => { const q = 240 * Math.tan(Math.acos(0.92)); return (100 * Math.hypot(240, q)) / 300; },
+  [`${EFI}/tarifas/0`]: () => calcular('tarifa', { dc: 200, dm: 209 }).tabelas![0].linhas.filter(([a]) => a.startsWith('Ultra')).length,
+  [`${EFI}/tarifas/1`]: () => { const l = calcular('tarifa', { ef: 10000, ep: 0, fp: 0.8, tr: 1 }).tabelas![0].linhas.find(([a]) => a.startsWith('Reativo'))![1]; return Number(l.replace('R$ ', '').replace('.', '').replace(',', '.')); },
+  [`${EFI}/tarifas/2`]: () => busca((t) => t - 0.22 * t - 780, 0, 1e4),
+  [`${EFI}/gestao/0`]: () => 100 * (1 - 54000 / 150 / (60000 / 150)),
+  [`${EFI}/gestao/1`]: () => busca((c) => c * 180 - 66600, 0, 1e4),
+  [`${EFI}/equipamentos/0`]: () => { let m = 0, x = 0; for (let c = 0.01; c < 1; c += 1e-3) { const r = (c * 1e5) / (c * 1e5 + 900 + 3600 * c * c); if (r > m) { m = r; x = c; } } return x * 100; },
+  [`${EFI}/equipamentos/1`]: () => num('viavel', 'Energia', { p0: 30000 / 0.9, p1: 30000 / 0.94, h: 6000 }),
+  [`${EFI}/equipamentos/2`]: () => 15000 * somaAte(1e4, (k) => (3 * (0.7 * (k + 0.5) / 1e4) ** 2 * 0.7) / 1e4),
+  [`${EFI}/termicos/0`]: () => busca((c) => 3517 / c - 1000, 0.1, 100),
+  [`${EFI}/termicos/1`]: () => { const s = 1; return (280 * s) / (315 * s - 280 * s); }, // mesma entropia nos dois lados
+  [`${EFI}/termicos/2`]: () => 100 * (1 - (1000 - 380 - 450) / 1000),
+  [`${EFI}/viabilidade/0`]: () => num('viavel', 'Retorno simples', { inv: 12000, p0: 3000, ...semTaxa }),
+  [`${EFI}/viabilidade/1`]: () => somaAte(5, (k) => 3000 / 1.1 ** (k + 1)),
+  [`${EFI}/viabilidade/2`]: () => Number(calcular('viavel', { inv: 12000, p0: 3000, ...semTaxa, i: 10, n: 5 }).numeros!.find(([a]) => a.startsWith('Valor'))![1].replace('R$ ', '').replace('−', '-').replace(',', '.')),
+};
+
 const CONFERE: Record<string, () => number | Promise<number>> = {
   [`${SIS}/fourier/0`]: () => harm('fourier', {}).amp[2],
   [`${SIS}/fourier/1`]: () => harm('fourier', { 'gerador1.onda': 'triangular' }).amp[0],
@@ -361,6 +417,7 @@ const CONFERE: Record<string, () => number | Promise<number>> = {
   ...CONFERE_CONTROLE,
   ...CONFERE_POTENCIA,
   ...CONFERE_ENERGIA,
+  ...CONFERE_INSTALACOES,
 };
 
 // Aqui a conta do livro é aproximada de propósito: LED de 2 V, pino sem resistência, ondulação em linha reta.

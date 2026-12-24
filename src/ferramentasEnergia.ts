@@ -10,7 +10,7 @@ const PI = Math.PI, R3 = Math.sqrt(3), n = (x: number | string) => Number(x), co
 export const dec = (x: number, d = 4) => (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d).replace('.', ',').replace('-', '−');
 const fasor = (v: Cx, d = 4) => (modulo(v) < 0.5 * 10 ** -d ? '0' : `${dec(modulo(v), d)} ∠ ${dec(grau(v), 2)}°`);
 const ret = (v: Cx, d = 4) => `${dec(v.re, d)} ${v.im < 0 ? '−' : '+'} j${dec(Math.abs(v.im), d)}`;
-const curva = (f: (x: number) => number, a: number, b: number, k = 240): [number, number][] => Array.from({ length: k + 1 }, (_, i) => { const x = a + ((b - a) * i) / k; return [x, f(x)]; });
+export const curva = (f: (x: number) => number, a: number, b: number, k = 240): [number, number][] => Array.from({ length: k + 1 }, (_, i) => { const x = a + ((b - a) * i) / k; return [x, f(x)]; });
 
 // ---- rede
 const BARRAS: Campo[] = [

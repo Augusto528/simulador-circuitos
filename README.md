@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ## Versões
 
+- **1.4** (24/12/2026): instalações e eficiência energética: dez calculadoras (condutores e disjuntor pela NBR 5410, curto-circuito, luminotécnica, fator de potência, partida de motores, relés, hastes de aterramento, proteção contra raios, conta de energia e viabilidade); 17 lições e 48 exercícios de Instalações Prediais, Instalações Industriais e Eficiência Energética.
 - **1.3** (24/12/2026): máquinas elétricas e sistemas de potência: motor de indução e máquina síncrona trifásicos no tempo, com partida, torque e velocidade; calculadoras de fluxo de potência CA e CC, curtos-circuitos, linhas de transmissão, curva do motor, máquina síncrona e componentes simétricas; 18 lições e 45 exercícios de Máquinas Elétricas, Geração, Transmissão e Distribuição, e Análise de Sistemas de Potência I.
 - **1.2** (23/12/2026): eletrônica de potência: transformador ideal, real e com tap, indutores acoplados, SCR e TRIAC, com disparo pela porta ou por ângulo; wattímetro também mostra potência aparente e fator de potência; 23 lições e 55 exercícios de Conversão de Energia, Eletrônica de Potência I e Eletrônica Básica II; cinco disciplinas do 8º e 9º períodos em Estudos; o aviso de versão nova também aparece ao voltar para o app, não só ao abri-lo, e o osciloscópio não congela quando o sinal para de mudar.
 - **1.1** (23/12/2026): controle: malha fechada com P, PI, PID ou C(s) digitado, lugar das raízes, Nyquist, margens, Routh, erros em regime, Ziegler-Nichols, controle digital com programa para o Uno e realimentação de estados; somador, ganho e bloco H(s) na bancada; 13 lições de Sistemas Dinâmicos e Sistemas Realimentados.
@@ -55,6 +56,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/maquina.ts` | máquinas de indução e síncrona, no tempo e em regime |
 | `src/rede.ts` | Ybarra, Zbarra, fluxo de potência CA e CC, faltas |
 | `src/ferramentas.ts`, `src/ferramentasEnergia.ts`, `src/telaFerramenta.ts` | calculadoras: para criar uma, acrescente uma entrada; a tela é a mesma |
+| `src/ferramentasInstalacoes.ts`, `src/licoesInstalacoes.ts` | calculadoras e lições de instalações e eficiência; tabelas da NBR 5410 |
 | `src/licoesEnergia.ts` | lições de Máquinas, GTD e Sistemas de Potência |
 | `src/controle.ts`, `src/telaControle.ts`, `src/licoesControle.ts` | malha fechada, lugar das raízes, Nyquist, PID, estados; tela Controle; lições |
 | `src/polinomio.ts`, `src/filtros.ts`, `src/espectro.ts`, `src/telaSinais.ts` | polos, zeros e resposta no tempo; projeto de filtros; FFT e harmônicas; telas H(s) e Filtros |

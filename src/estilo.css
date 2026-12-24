@@ -244,3 +244,4 @@ main[data-asm] #saida:empty::before { content: "O que o programa escrever com IN
 #painelAnalise .matriz { width: auto; border-inline: 2px solid currentColor; } #painelAnalise .matriz td { border: 0; text-align: right; padding: 2px 10px; }
 #painelAnalise .livre td { white-space: normal; }
 #ficha .larga input { width: min(260px, 60vw); }
+.unifilar .sala { fill: none; stroke: var(--suave); stroke-width: 3; } .unifilar .lampada { fill: var(--sol, #ffc21a); stroke: var(--tinta); stroke-width: 2; }
