@@ -68,7 +68,6 @@ nav [aria-selected=true] { background: var(--casca2); border-color: var(--claro2
 #comecar button > svg { flex: none; width: 58px; height: 48px; } #comecar button > .icone { width: 32px; height: 32px; margin: 0 13px; }
 #comecar small { display: block; font-size: 14px; font-weight: 400; color: var(--claro2); margin-top: 3px; }
 #comecar #emBranco { grid-column: 1 / -1; min-height: 84px; font-size: 21px; background: var(--amarelo); color: #1c1500; } #comecar #emBranco small { color: #3d3000; font-size: 15px; }
-#comecar #abrirArquivo { grid-column: 1 / -1; min-height: 60px; }
 #comecar button:active { border-color: var(--amarelo); }
 /* O aparelho: gabinete claro, tela funda, botões embaixo. */
 #vitrine { background: var(--caixa); color: var(--tinta); border-radius: 18px; padding: 16px 16px 10px; border-bottom: 6px solid var(--caixa2); }

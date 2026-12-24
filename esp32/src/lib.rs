@@ -1,12 +1,19 @@
-//! Liga o ESP32 do esp32sim ao circuito do app. Um chip por instância do módulo.
+//! Liga os ESP32 do esp32sim ao circuito do app. Um chip por instância do módulo; qual deles, a compilação escolhe.
 //!
 //! O JavaScript lê e escreve direto nas tabelas abaixo; os endereços vêm de `tabelas`.
 //! Dentro das funções importadas ele não pode chamar nenhuma função daqui: só mexer nas tabelas.
+use emu_core::Core;
 use esp_periph::{i2c::I2cDevice, AnalogSource};
 use esp_soc::{board::{BoardEdge, BoardModel}, SocBus, Stop};
 use std::ptr::{addr_of, addr_of_mut};
 
-const N: usize = 40;
+#[cfg_attr(feature = "classico", path = "classico.rs")]
+#[cfg_attr(feature = "s3", path = "s3.rs")]
+#[cfg_attr(feature = "c3", path = "c3.rs")]
+mod chip;
+use chip::{matriz, puxa, puxar, Machine};
+
+const N: usize = 49;
 const SOLTO: u8 = 2;
 /// 5 µs: de quanto em quanto tempo se conferem os resistores do RTC_IO e o `PARE`.
 const FATIA: u64 = 1200;
@@ -78,36 +85,7 @@ impl I2cDevice for Barra {
     fn read(&mut self) -> u8 { unsafe { i2c_ler(self.n) as u8 } }
 }
 
-pub struct Chip { m: esp32::Machine, puxados: u64 }
-
-/// Pinos cujos resistores internos ficam no RTC_IO, que o emulador não olha: GPIO, registrador e bit do pull-up; o pull-down é o seguinte.
-/// ESP-IDF v5.5.1, components/soc/esp32/register/soc/rtc_io_reg.h e rtc_io_periph.c.
-const RTC: [(u8, u32, u32); 12] = [(25, 0x84, 27), (26, 0x88, 27), (33, 0x8c, 27), (32, 0x8c, 22), (4, 0x94, 27), (0, 0x98, 27),
-    (2, 0x9c, 27), (15, 0xa0, 27), (13, 0xa4, 27), (12, 0xa8, 27), (14, 0xac, 27), (27, 0xb0, 27)];
-/// Resistores (para cima, para baixo) de um pino. Nestes doze o IO_MUX não manda (`SOC_GPIO_SUPPORT_RTC_INDEPENDENT` é 0 no ESP32).
-fn puxa(bus: &mut esp32::bus::SocBus, pino: u8) -> (bool, bool) {
-    if let Some(&(_, reg, bit)) = RTC.iter().find(|r| r.0 == pino) {
-        let v = bus.periph.read32(0x3ff4_8400 + reg) >> bit;
-        return (v & 1 != 0, v & 2 != 0);
-    }
-    bus.gpio_state(pino).map_or((false, false), |s| (s.pull_up, s.pull_down))
-}
-/// Leva ao GPIO do emulador os resistores ligados pelo RTC_IO e devolve a situação de todos, para notar quando muda.
-fn puxar(bus: &mut esp32::bus::SocBus) -> u64 {
-    let antes = bus.periph.gpio.gpio.input;
-    let mut todos = 0;
-    for (pino, reg, bit) in RTC {
-        let v = bus.periph.read32(0x3ff4_8400 + reg) >> bit;
-        bus.periph.gpio.gpio.set_pulls(pino, v & 1 != 0, v & 2 != 0);
-        todos = todos << 2 | (v & 3) as u64;
-    }
-    if bus.periph.gpio.gpio.input != antes { bus.irq_dirty = true; }
-    for pino in [5, 16, 17, 18, 19, 21, 22, 23] {
-        let (cima, baixo) = puxa(bus, pino);
-        todos = todos << 2 | (baixo as u64) << 1 | cima as u64;
-    }
-    todos
-}
+pub struct Chip { m: Machine, jeito: (u64, u64, u64) }
 
 fn dizer(s: &str) { unsafe { aviso(s.as_ptr(), s.len()) } }
 
@@ -124,14 +102,14 @@ fn dizer(s: &str) { unsafe { aviso(s.as_ptr(), s.len()) } }
 #[no_mangle] pub extern "C" fn novo(flash_mb: u32) -> *mut Chip {
     std::panic::set_hook(Box::new(|i| dizer(&i.to_string())));
     let flash = (flash_mb as usize) << 20;
-    let mut m = esp32::machine([0x24, 0x0a, 0xc4, 0x00, 0x00, 0x01], flash);
+    let mut m = chip::nova([0x24, 0x0a, 0xc4, 0x00, 0x00, 0x01], flash);
     m.bus.board = Box::new(Placa::default());
     m.bus.attach_board_devices();
     m.bus.set_flash_size(flash);
     m.rt.enabled = false; // não há relógio de parede aqui
     m.console.capture = true;
     m.console.mask = 0;
-    Box::into_raw(Box::new(Chip { m, puxados: 0 }))
+    Box::into_raw(Box::new(Chip { m, jeito: (0, 0, 0) }))
 }
 
 /// Todas as funções abaixo recebem um chip vindo de `novo`.
@@ -151,29 +129,41 @@ fn dizer(s: &str) { unsafe { aviso(s.as_ptr(), s.len()) } }
 /// # Safety
 /// Como `carregar_rom`.
 #[no_mangle] pub unsafe extern "C" fn ligar(c: *mut Chip, jit: u32) {
-    for k in &mut (*c).m.cores { xtensa_lx7::Core::set_jit(k, jit != 0); }
+    for k in &mut (*c).m.cores { Core::set_jit(k, jit != 0); }
     (*c).m.boot_rom();
+}
+/// Reinicia com os níveis `estrapes` nos pinos que escolhem de onde o chip parte; serve aos testes da gravação pela USB.
+/// # Safety
+/// Como `carregar_rom`.
+#[no_mangle] pub unsafe extern "C" fn reiniciar(c: *mut Chip, estrapes: u32) {
+    (*c).m.bus.set_strap(estrapes);
+    (*c).m.reboot();
 }
 /// # Safety
 /// Como `carregar_rom`.
 #[no_mangle] pub unsafe extern "C" fn ligar_i2c(c: *mut Chip, n: u32, sda: u8, scl: u8) {
-    for i2c in &mut (*c).m.bus.periph.i2c { i2c.attach(0, Box::new(Barra { n, sda, scl })); }
+    for i2c in chip::i2c(&mut (*c).m.bus) { i2c.attach(0, Box::new(Barra { n, sda, scl })); }
 }
-/// Roda até o ciclo `ate` (240 MHz), ou para antes se um resistor interno mudou ou se `PARE` pediu. Devolve 0 se está tudo bem.
+/// Roda até o ciclo `ate`, ou para antes se um resistor interno ou um dreno aberto mudou ou se `PARE` pediu. Devolve 0 se está tudo bem.
 /// # Safety
 /// Como `carregar_rom`.
 #[no_mangle] pub unsafe extern "C" fn rodar(c: *mut Chip, ate: f64) -> u32 {
     let m = &mut (*c).m;
+    // O que ainda estava na fila é mais velho do que as mudanças de agora.
+    for b in m.bus.board().take_edges() { m.bus.gpio_set_input(b.pin, b.level); }
+    for p in m.bus.board().released_inputs() { m.bus.gpio_release_input(p); }
     for (p, x) in mudancas() { if x == SOLTO { m.bus.gpio_release_input(p) } else { m.bus.gpio_set_input(p, x == 1) } }
     let ate = ate as u64;
     PARE = 0;
     while (*c).m.bus.cycles < ate && addr_of!(PARE).read_volatile() == 0 {
-        let puxados = puxar(&mut (*c).m.bus);
-        // Volta já, para o circuito responder ao resistor novo.
-        if std::mem::replace(&mut (*c).puxados, puxados) != puxados { return 0; }
+        // Resistores internos e dreno aberto não passam por `mudou`: se um deles mudou, volta já, para o circuito responder.
+        let (cima, baixo) = puxar(&mut (*c).m.bus);
+        let abertos = matriz(&(*c).m.bus).pin[..N].iter().rev().fold(0, |a, p| a << 1 | (p >> 2 & 1) as u64);
+        let jeito = (cima, baixo, abertos);
+        if std::mem::replace(&mut (*c).jeito, jeito) != jeito { return 0; }
         let m = &mut (*c).m;
-        m.max_cycles = ate.min(m.bus.cycles + FATIA);
-        match m.run(u64::MAX) {
+        let parada = m.bus.cycles + FATIA;
+        match chip::correr(m, ate.min(parada)) {
             Stop::Halted | Stop::MaxInsns => {}
             Stop::SwReset => { m.reboot(); }
             s => { dizer(&format!("{s:?}")); return 1; }
@@ -188,6 +178,7 @@ fn dizer(s: &str) { unsafe { aviso(s.as_ptr(), s.len()) } }
 /// # Safety
 /// Como `carregar_rom`.
 #[no_mangle] pub unsafe extern "C" fn serial_saiu(c: *mut Chip) -> usize {
+    (*c).m.drain_console();
     let k = &mut (*c).m.console;
     k.all.clear();
     let v = std::mem::take(&mut k.uart0);
@@ -202,7 +193,7 @@ fn dizer(s: &str) { unsafe { aviso(s.as_ptr(), s.len()) } }
 #[no_mangle] pub unsafe extern "C" fn serial_cabe(c: *const Chip) -> usize { (*c).m.bus.uart_input_room(0) }
 /// # Safety
 /// Como `carregar_rom`.
-#[no_mangle] pub unsafe extern "C" fn serial_entra(c: *mut Chip, p: *const u8, n: usize) { (*c).m.bus.serial_input(std::slice::from_raw_parts(p, n)) }
+#[no_mangle] pub unsafe extern "C" fn serial_entra(c: *mut Chip, p: *const u8, n: usize) { (*c).m.bus.uart_input(0, std::slice::from_raw_parts(p, n)) }
 /// # Safety
 /// Como `carregar_rom`.
 #[no_mangle] pub unsafe extern "C" fn analogico(c: *mut Chip, pino: u8, volts: f32) { (*c).m.bus.analog_set(pino, AnalogSource::Const(volts)) }
@@ -212,7 +203,7 @@ fn dizer(s: &str) { unsafe { aviso(s.as_ptr(), s.len()) } }
 /// Como `carregar_rom`.
 #[no_mangle] pub unsafe extern "C" fn olhar(c: *mut Chip, m0: u32, m1: u32) {
     let bus = &mut (*c).m.bus;
-    let dac = bus.periph.adc.dac_outputs();
+    let dac = chip::dac(bus);
     let mut quais = m0 as u64 | (m1 as u64) << 32;
     while quais != 0 {
         let p = quais.trailing_zeros() as usize;
@@ -220,16 +211,16 @@ fn dizer(s: &str) { unsafe { aviso(s.as_ptr(), s.len()) } }
         if p >= N { break; }
         let Some(s) = bus.gpio_state(p as u8) else { continue };
         let (cima, baixo) = puxa(bus, p as u8);
-        let g = &bus.periph.gpio.gpio;
+        let g = matriz(bus);
         let mut modo = 0;
         if let Some(&(_, mv)) = dac.iter().find(|d| d.0 as usize == p) {
             modo = 4;
             VALOR[p] = mv as f64 / 1000.0;
-        } else if let Some((hz, parte)) = bus.periph.pwm_output(p as u32) {
+        } else if let Some((hz, parte)) = bus.pwm_output(p as u8) {
             modo = 3;
             HZ[p] = hz;
             VALOR[p] = parte as f64 / 65535.0;
-        } else if s.output_enable && g.func_out_sel[p] & 0x1ff == 0x100 {
+        } else if s.output_enable && g.func_out_sel[p] & (chip::SAIDA * 2 - 1) == chip::SAIDA {
             modo = if g.pin[p] & 4 != 0 { 2 } else { 1 };
         }
         MODO[p] = modo | (cima as u8) << 3 | (baixo as u8) << 4 | (s.output as u8) << 5;

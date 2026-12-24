@@ -54,7 +54,7 @@ function painel() {
   const canais = projeto.pecas.filter((q) => q.tipo === 'canal').length, sondas = projeto.pecas.filter((q) => q.tipo === 'sonda').length;
   $('main').toggleAttribute('data-canais', canais + sondas > 0);
   $('main').toggleAttribute('data-uno', projeto.pecas.some((q) => TIPOS[q.tipo].placa));
-  $('main').toggleAttribute('data-usb', projeto.pecas.some((q) => GRAVAVEIS[q.tipo]));
+  $('main').toggleAttribute('data-usb', projeto.pecas.some((q) => gravavel(q.tipo)));
   const asm = projeto.pecas.some((q) => q.tipo === 'm8086');
   const uno = !asm && $('main').hasAttribute('data-uno');
   if (!uno && $('main').hasAttribute('data-depurar')) depurando(false);
@@ -193,10 +193,11 @@ function listarArquivos() {
   usb.className = 'paraPlaca';
   c.replaceChildren(...abas, nova, ...(arquivo === 'sketch' ? [] : [apagar]), dep, usb);
 }
+const gravavel = (placa: string) => !!GRAVAVEIS[placa] || emPython(placa);
 async function gravarNaPlaca() {
-  const alvo = projeto, { tipo } = projeto.pecas.find((q) => GRAVAVEIS[q.tipo])!;
+  const alvo = projeto, { tipo } = projeto.pecas.find((q) => gravavel(q.tipo))!;
   if (sim) parar();
-  await abrirUsb({ placa: tipo, codigo: projeto.codigo, compilar: async () => {
+  await abrirUsb({ placa: tipo, codigo: projeto.codigo, abas: projeto.abas ?? [], compilar: async () => {
     mostrarErros([], '');
     const r = await compilar(alvo.codigo, alvo.abas, tipo);
     if (r.ok) return r.hex;
@@ -326,8 +327,8 @@ async function rodar(passoAPasso = false) {
   } else if (projeto.pecas.some((q) => emPython(q.tipo))) {
     compilando = true;
     $('#rodar').textContent = 'Ligando…';
-    const { codigo, abas } = projeto;
-    try { programa = projeto.pecas.some((q) => q.tipo === 'esp32') ? { esp32: await carregarEsp32(), codigo, abas } : { firmware: await carregarFirmware(), codigo, abas }; } catch (e) { return avisar(erroDe(e)); } finally { compilando = false; $('#rodar').textContent = 'Rodar'; }
+    const { codigo, abas } = projeto, esp = projeto.pecas.find((q) => q.tipo.startsWith('esp32'));
+    try { programa = esp ? { esp32: await carregarEsp32(esp.tipo), codigo, abas } : { firmware: await carregarFirmware(), codigo, abas }; } catch (e) { return avisar(erroDe(e)); } finally { compilando = false; $('#rodar').textContent = 'Rodar'; }
     if (alvo !== projeto) return;
     if ('esp32' in programa) { $('#rodar').textContent = 'Ligando…'; await new Promise((r) => setTimeout(r, 30)); if (alvo !== projeto) return; } // ligar prende a tela por um instante
     serial = ''; decod.d = new TextDecoder(); $('#saida').textContent = '';
@@ -424,7 +425,7 @@ for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
   for (const [k, t] of Object.entries(TIPOS)) {
     if (t.grupo !== grupo) continue;
     const b = document.createElement('button');
-    b.innerHTML = `<svg viewBox="${t.placa ? k === 'm8086' ? '-190 -115 380 230' : k === 'pico' ? '-240 -115 450 230' : k === 'esp32' ? '-225 -115 500 230' : k === 'mega' ? '-300 -205 600 430' : k === 'tiny' ? '-100 -80 200 160' : '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : t.modulo || k === 'teclado' ? `${t.caixa[0] - 12} ${Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) - 14} ${t.caixa[2] + 24} ${Math.max(...t.pinos.map((q) => q.y), t.caixa[1] + t.caixa[3]) - Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) + 28}` : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
+    b.innerHTML = `<svg viewBox="${t.placa ? k === 'm8086' ? '-190 -115 380 230' : k === 'pico' ? '-240 -115 450 230' : k.startsWith('esp32') ? '-245 -115 560 230' : k === 'mega' ? '-300 -205 600 430' : k === 'tiny' ? '-100 -80 200 160' : '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : t.modulo || k === 'teclado' ? `${t.caixa[0] - 12} ${Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) - 14} ${t.caixa[2] + 24} ${Math.max(...t.pinos.map((q) => q.y), t.caixa[1] + t.caixa[3]) - Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) + 28}` : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
     b.onclick = () => {
       if (t.placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita uma placa por projeto.');
       if (k === 'canal' && projeto.pecas.filter((q) => q.tipo === 'canal').length >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);

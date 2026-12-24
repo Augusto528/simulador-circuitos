@@ -110,8 +110,12 @@ test('.ino, .py, projeto do app e arquivos ruins', async () => {
   const dois = await importar([arq('diagram.json', LED), arq('sketch.ino', BLINK)]);
   assert.equal(dois.projeto.codigo, BLINK);
   assert.match((await importar([arq('diagram.json', LED)])).avisos[0], /só tem o desenho/);
-  const esp = await importar([arq('diagram.json', { parts: [{ type: 'board-esp32-s3-devkitc-1', id: 'e' }, { type: 'wokwi-led', id: 'l' }], connections: [['e:2', 'l:A']] })]);
-  assert.match(esp.avisos[0], /esp32-s3-devkitc-1 não existe/);
+  const esp = await importar([arq('diagram.json', { parts: [{ type: 'board-esp32-c6-devkitc-1', id: 'e' }, { type: 'wokwi-led', id: 'l' }], connections: [['e:2', 'l:A']] })]);
+  assert.match(esp.avisos[0], /esp32-c6-devkitc-1 não existe/);
+  for (const [tipo, daqui] of [['s3-devkitc-1', 'esp32s3'], ['c3-devkitm-1', 'esp32c3']]) {
+    const { projeto, avisos } = await importar([arq('main.py', 'print(1)'), arq('diagram.json', { parts: [{ type: `board-esp32-${tipo}`, id: 'e' }, { type: 'wokwi-led', id: 'l' }], connections: [['e:2', 'l:A'], ['e:GND.4', 'l:C'], ['e:3V3.2', 'e:4']] })]);
+    assert.deepEqual([projeto.pecas[0].tipo, projeto.fios.length, avisos], [daqui, 3, []]);
+  }
   const mp = await importar([arq('main.py', 'print(1)'), arq('diagram.json', { parts: [{ type: 'board-esp32-devkit-c-v4', id: 'e' }, { type: 'wokwi-led', id: 'l' }, { type: 'wokwi-esp32-devkit-v1', id: 'x' }], connections: [['e:23', 'l:A'], ['e:GND.2', 'l:C']] })]);
   assert.equal(mp.projeto.codigo, 'print(1)');
   assert.deepEqual(mp.projeto.fios.map((f) => f.a.pino).sort(), ['GND2', 'IO23']);

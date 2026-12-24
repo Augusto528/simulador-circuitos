@@ -23,6 +23,9 @@ export function montar(pecas: [string, Record<string, number | string>?][], fios
 }
 
 const daEsp = (n: string) => new Uint8Array(readFileSync(`public/esp32/${n}`));
-let moduloEsp: Promise<WebAssembly.Module> | undefined;
+const modulosEsp = new Map<string, Promise<WebAssembly.Module>>();
 /** Um ESP32 novo, ainda desligado. */
-export const chipEsp32 = async () => criarChip(await (moduloEsp ??= WebAssembly.compile(daEsp('esp32.wasm'))), daEsp('esp32_rev300_rom.elf'), daEsp('micropython.bin'));
+export const chipEsp32 = async (tipo = 'esp32') => {
+  if (!modulosEsp.has(tipo)) modulosEsp.set(tipo, WebAssembly.compile(daEsp(`${tipo}.wasm`)));
+  return criarChip(tipo, await modulosEsp.get(tipo)!, daEsp(`${tipo}.elf`), daEsp(`${tipo}.bin`));
+};

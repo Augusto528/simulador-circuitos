@@ -1,11 +1,12 @@
 O que está nesta pasta
 ======================
-esp32.wasm: o emulador esp32sim (https://github.com/mikroverk/esp32sim, MIT), com uma correção (dreno aberto) e a ligação com o circuito
-  em esp32/ no repositório deste app.
-esp32_rev300_rom.elf: a ROM do ESP32, de https://github.com/espressif/esp-rom-elfs (Apache-2.0).
-micropython.bin: a imagem oficial ESP32_GENERIC 20260824-v1.29.0 de https://micropython.org (MIT), sem alteração. Ela inclui o ESP-IDF, o Mbed TLS
-  e as bibliotecas de Wi-Fi e Bluetooth da Espressif (Apache-2.0), o FreeRTOS (MIT), o lwIP e a newlib (BSD) e o que mais está na lista
-  de direitos do ESP-IDF, no fim deste arquivo.
+Para cada chip (esp32, esp32s3 e esp32c3) há três arquivos:
+.wasm: o emulador esp32sim (https://github.com/mikroverk/esp32sim, MIT), com as correções de esp32/correcoes.patch e a ligação com o
+  circuito em esp32/ no repositório deste app.
+.elf: a ROM do chip, de https://github.com/espressif/esp-rom-elfs (Apache-2.0).
+.bin: a imagem oficial ESP32_GENERIC, ESP32_GENERIC_S3 ou ESP32_GENERIC_C3, 20260824-v1.29.0, de https://micropython.org (MIT), sem alteração.
+  Ela inclui o ESP-IDF, o Mbed TLS e as bibliotecas de Wi-Fi e Bluetooth da Espressif (Apache-2.0), o FreeRTOS (MIT), o lwIP e a newlib (BSD)
+  e o que mais está na lista de direitos do ESP-IDF, no fim deste arquivo.
 
 ==== esp32sim
 MIT License

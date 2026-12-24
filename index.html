@@ -26,6 +26,8 @@
       <button data-placa="tiny" data-nome="Projeto ATtiny85"><span>ATtiny85<small>Chip de 8 pinos, sem serial</small></span></button>
       <button data-placa="pico" data-nome="Projeto Pico"><span>Raspberry Pi Pico<small>MicroPython</small></span></button>
       <button data-placa="esp32" data-nome="Projeto ESP32"><span>ESP32<small>MicroPython</small></span></button>
+      <button data-placa="esp32s3" data-nome="Projeto ESP32-S3"><span>ESP32-S3<small>MicroPython</small></span></button>
+      <button data-placa="esp32c3" data-nome="Projeto ESP32-C3"><span>ESP32-C3<small>MicroPython</small></span></button>
       <button data-placa="m8086" data-nome="Projeto 8086"><span>Assembly 8086<small>Montador e passo a passo</small></span></button>
       <button id="abrirArquivo"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h6l2 3h10v11z"/></svg><span>Abrir arquivo<small>Projeto, .ino ou Wokwi</small></span></button>
     </div>
@@ -123,7 +125,7 @@
   <progress max="1" hidden></progress>
   <pre tabindex="0" aria-label="Serial da placa" hidden></pre>
   <form hidden><input aria-label="Mensagem para a placa" placeholder="Enviar para a placa" autocomplete="off"><button>Enviar</button></form>
-  <div class="linha"><button class="fechar">Fechar</button><button class="ver">Só ver a serial</button><button class="gravar">Gravar</button></div>
+  <div class="linha"><button class="fechar">Fechar</button><button class="ver">Só ver a serial</button><button class="instalar">Instalar MicroPython</button><button class="gravar">Gravar</button></div>
 </dialog>
 <dialog id="importado">
   <h2>Projeto aberto, com ressalvas</h2>

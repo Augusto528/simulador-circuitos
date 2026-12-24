@@ -94,6 +94,15 @@ const pinosEsp32: Pino[] = [
   ...['', '', '', 'IO15', 'IO2', 'IO0', 'IO4', 'IO16', 'IO17', 'IO5', 'IO18', 'IO19', 'GND2', 'IO21', 'RX', 'TX', 'IO22', 'IO23', 'GND3'].map((n, i) => ({ n, x: -180 + 20 * i, y: 80 })),
 ].filter((p) => p.n);
 
+/** As duas fileiras de uma placa ESP com a USB à esquerda, começando em `x`. */
+const fileiras = (x: number, cima: string[], baixo: string[]): Pino[] => [cima, baixo].flatMap((l, k) => l.map((n, i) => ({ n, x: x + 20 * i, y: k ? 80 : -80 })).filter((p) => p.n));
+/** ESP32-S3-DevKitC-1, 22 pinos de cada lado; RST e o segundo pino de 3V3 ficam sem ligação. */
+const pinosS3 = fileiras(-200, ['GND', '5V', 'IO14', 'IO13', 'IO12', 'IO11', 'IO10', 'IO9', 'IO46', 'IO3', 'IO8', 'IO18', 'IO17', 'IO16', 'IO15', 'IO7', 'IO6', 'IO5', 'IO4', '', '', '3V3'],
+  ['GND2', 'GND3', 'IO19', 'IO20', 'IO21', 'IO47', 'IO48', 'IO45', 'IO0', 'IO35', 'IO36', 'IO37', 'IO38', 'IO39', 'IO40', 'IO41', 'IO42', 'IO2', 'IO1', 'RX', 'TX', 'GND4']);
+/** ESP32-C3-DevKitM-1, 15 pinos de cada lado; RST e os segundos pinos de 5V e 3V3 ficam sem ligação. */
+const pinosC3 = fileiras(-140, ['GND', '5V', '', 'GND2', 'IO10', 'IO1', 'IO0', 'GND3', '', 'GND4', 'IO3', 'IO2', '3V3', '', 'GND5'],
+  ['GND6', 'IO19', 'IO18', 'GND7', 'IO4', 'IO5', 'IO6', 'IO7', 'GND8', 'IO8', 'IO9', 'GND9', 'RX', 'TX', 'GND10']);
+
 const pinosNano: Pino[] = [
   ...['13', '3V3', '', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', '5V', '', 'GND', ''].map((n, i) => ({ n, x: -140 + 20 * i, y: -50 })),
   ...['12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', 'GND2', '', '0', '1'].map((n, i) => ({ n, x: -140 + 20 * i, y: 50 })),
@@ -144,7 +153,19 @@ const pinosKit: Pino[] = [
   ...['PC7', 'PC6', 'PC5', 'PC4', 'PC3', 'PC2', 'PC1', 'PC0', '', 'NMI', '', 'INTR', '', '5V', 'GND', 'GND2', 'GND3'].map((n, i) => ({ n, x: -160 + 20 * i, y: 60 })),
 ].filter((p) => p.n);
 
-const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia"${p.n.length > 2 ? ` style="font-size:${p.n.length > 3 && p.n[0] !== 'G' ? 7.5 : 8.8}px"` : ''} x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND').replace(/^(GP|IO)/, '')}</text>`).join('');
+const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia"${p.n.length > 2 ? ` style="font-size:${p.n.length > 3 && p.n[0] !== 'G' ? 7.5 : 8.8}px"` : ''} x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d+/, 'GND').replace(/^(GP|IO)/, '')}</text>`).join('');
+
+/** `usbs`: altura de cada conector USB. */
+function placaEsp(nome: string, chip: string, pinos: Pino[], usbs = [-20]): Tipo {
+  const x = Math.min(...pinos.map((p) => p.x)) - 20, fim = Math.max(...pinos.map((p) => p.x)) + 80;
+  return {
+    nome, grupo: 'Placas', placa: true, pinos, campos: [], caixa: [x, -64, fim - x, 128],
+    desenho: () =>
+      `<rect class="placa esp32" x="${x}" y="-90" width="${fim - x}" height="180" rx="8"/>${usbs.map((y) => `<rect class="usb" x="${x - 12}" y="${y}" width="44" height="40" rx="3"/>`).join('')}<rect class="chip" style="stroke:#8d989e" x="${fim - 200}" y="-42" width="140" height="84" rx="3"/><path class="marca" d="M${fim - 48}-42h36v20h-26v16h26v16h-26v16h26v16h-36"/>
+       <text class="serigrafia grande" style="font-size:20px" x="${fim - 130}" y="7">${chip}</text>` + furos(pinos),
+    elementos: () => [],
+  };
+}
 
 /** Junção e resistência interna de um LED: 20 mA na tensão direta da cor. */
 const ledEm = (a: number, meio: number, b: number, vf: number): Elemento[] => [
@@ -361,13 +382,9 @@ export const TIPOS: Record<string, Tipo> = {
        <text class="serigrafia grande" style="font-size:20px" x="105" y="7">PICO</text><circle cx="-150" cy="0" r="5" stroke="none" fill="${l?.led13 ? '#9be564' : '#2c4a35'}"/><text class="serigrafia" x="-139" y="4" style="text-anchor:start">LED (25)</text>` + furos(pinosPico),
     elementos: () => [],
   },
-  esp32: {
-    nome: 'ESP32 DevKitC', grupo: 'Placas', placa: true, pinos: pinosEsp32, campos: [], caixa: [-200, -64, 460, 128],
-    desenho: () =>
-      `<rect class="placa esp32" x="-200" y="-90" width="460" height="180" rx="8"/><rect class="usb" x="-212" y="-20" width="44" height="40" rx="3"/><rect class="chip" style="stroke:#8d989e" x="60" y="-42" width="140" height="84" rx="3"/><path class="marca" d="M212-42H248V-22H222V-6H248V10H222V26H248V42H212"/>
-       <text class="serigrafia grande" style="font-size:20px" x="130" y="7">ESP32</text>` + furos(pinosEsp32),
-    elementos: () => [],
-  },
+  esp32: placaEsp('ESP32 DevKitC', 'ESP32', pinosEsp32),
+  esp32s3: placaEsp('ESP32-S3 DevKitC-1', 'ESP32-S3', pinosS3, [-50, 10]),
+  esp32c3: placaEsp('ESP32-C3 DevKitM-1', 'ESP32-C3', pinosC3),
   m8086: {
     nome: 'Kit 8086 com 8255', grupo: 'Placas', placa: true, pinos: pinosKit, caixa: [-180, -44, 360, 88],
     campos: [

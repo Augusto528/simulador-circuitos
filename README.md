@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **2.2** (24/12/2026): ESP32-S3 e ESP32-C3 com MicroPython no simulador, inclusive nos projetos do Wokwi. Gravar na placa também para ESP32, S3 e C3: instala o MicroPython pelo carregador de fábrica do chip e envia o programa, que passa a rodar ao ligar; no Raspberry Pi Pico que já tenha MicroPython, envia o programa. Testado contra a ROM original dos três chips no emulador; falta a prova com placa real.
 - **2.1** (24/12/2026): Gravar na placa: compila e envia o programa pela USB do aparelho para um Arduino Uno, Nano (com o bootloader novo ou o antigo) ou Mega de verdade, confere o que foi gravado e mostra a serial da placa. Testado contra os bootloaders originais do Arduino num emulador; falta a prova com placa real.
 - **2.0** (24/12/2026): ESP32 (DevKitC V4) com o MicroPython 1.29 oficial, num emulador que roda dentro do app: pinos, resistores internos, interrupções, ADC, DAC, PWM e I2C ligados ao circuito. Três exemplos novos, e as placas ESP32 do Wokwi são convertidas. Os módulos I2C ganharam os resistores de pull-up que já trazem de fábrica. Fora: C++ no ESP32, Wi-Fi, SPI e sensor de toque.
 - **1.9** (24/12/2026): Abrir arquivo aceita sketches `.ino`, programas `.py` do Pico e projetos do Wokwi (`diagram.json`, sozinho ou com o `sketch.ino`, ou o `.zip` baixado de lá). As peças que o app tem são convertidas, a protoboard vira ligação direta, os fios são traçados de novo e uma lista diz o que ficou de fora. Nova chave de 3 pinos.
@@ -49,8 +50,8 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/uno.ts`, `src/compilador.ts` | CPU (avr8js) e compilador (avr-gcc em WebAssembly) |
 | `src/pico.ts`, `src/romPico.ts`, `public/pico/` | Raspberry Pi Pico (rp2040js), a memória de partida escrita aqui e o firmware MicroPython 1.26.1, compilado sem mudanças de github.com/micropython/micropython (`make BOARD=RPI_PICO`) |
 | `src/cpu8086.ts`, `src/montador.ts` | processador 8086 e montador; referências do QEMU e do NASM em `teste/ref/` |
-| `src/gravador.ts`, `src/usb.ts`, `src/telaUsb.ts` | gravação da placa real pela USB; o plugin nativo é `PortaUsb.java`, e os testes usam os bootloaders do [ArduinoCore-avr](https://github.com/arduino/ArduinoCore-avr) (GPL) guardados em `teste/ref/` |
-| `src/esp32.ts`, `esp32/` | ESP32: ligação com o circuito e o módulo em Rust que gera `public/esp32/esp32.wasm` (`bash esp32/gerar.sh`) |
+| `src/gravador.ts`, `src/gravadorEsp.ts`, `src/usb.ts`, `src/telaUsb.ts` | gravação da placa real pela USB; o plugin nativo é `PortaUsb.java`, e os testes usam os bootloaders do [ArduinoCore-avr](https://github.com/arduino/ArduinoCore-avr) (GPL) guardados em `teste/ref/` |
+| `src/esp32.ts`, `esp32/` | ESP32, S3 e C3: ligação com o circuito e o módulo em Rust que gera os `.wasm` de `public/esp32/` (`bash esp32/gerar.sh`) |
 | `src/kit8086.ts`, `src/tela8086.ts` | 8086 com 8255 e INT do DOS e da BIOS; painel da CPU |
 | `src/modulos.ts` | parte digital dos módulos: LCD, OLED, servo, encoder, ultrassom, DHT |
 | `src/logica.ts`, `src/booleana.ts`, `src/tabela.ts` | portas e integrados; expressão, mintermos e simplificação; tabela-verdade do circuito |

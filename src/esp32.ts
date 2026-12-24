@@ -1,14 +1,20 @@
-// ESP32: o MicroPython oficial rodando no emulador esp32sim (WebAssembly, pasta esp32/), e a ligação elétrica dos pinos.
+// ESP32, ESP32-S3 e ESP32-C3: o MicroPython oficial rodando no emulador esp32sim (WebAssembly, pasta esp32/), e a ligação elétrica dos pinos.
 import type { Aba } from './compilador.ts';
 import { MicroPython } from './micropython.ts';
 
-const CLOCK = 240e6;
 const VCC = 3.3;
 /** Acima disto o PWM entra no circuito pelo valor médio. */
 const HZ_MAX = 20e3;
 const SOLTO = 2;
 /** A placa guarda 260 bytes da serial e não avisa quando enche: o envio vai em lotes, um pouco mais devagar que os 115200 bauds. */
 const LOTE = { n: 8, s: 1e-3 };
+
+/** Cada chip tem três arquivos em public/esp32: o emulador (.wasm), a ROM de fábrica (.elf) e o MicroPython (.bin), que mora em `em` na flash. */
+export const MODELOS: Record<string, { nome: string; em: number; clock: number; pinos: Record<string, number> }> = {
+  esp32: { nome: 'ESP32', em: 0x1000, clock: 240e6, pinos: { VP: 36, VN: 39, TX: 1, RX: 3 } },
+  esp32s3: { nome: 'ESP32-S3', em: 0, clock: 240e6, pinos: { TX: 43, RX: 44 } },
+  esp32c3: { nome: 'ESP32-C3', em: 0, clock: 160e6, pinos: { TX: 21, RX: 20 } },
+};
 
 interface Modulo extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
@@ -19,6 +25,8 @@ interface Modulo extends WebAssembly.Exports {
   carregar_rom(c: number, p: number, n: number): number;
   gravar(c: number, em: number, p: number, n: number): number;
   ligar(c: number, jit: number): void;
+  reiniciar(c: number, estrapes: number): void;
+  flash(c: number): number;
   ligar_i2c(c: number, n: number, sda: number, scl: number): void;
   rodar(c: number, ate: number): number;
   ciclos(c: number): number;
@@ -30,10 +38,10 @@ interface Modulo extends WebAssembly.Exports {
 interface Avisos { mudou(ciclo: number, en0: number, en1: number, out0: number, out1: number): void; inicio(barra: number, end: number, leitura: number): number; escrever(barra: number, b: number): number; ler(barra: number): number }
 
 /** Um chip novo, ainda desligado. Cada simulação usa um. */
-export interface ChipEsp32 { w: Modulo; avisos: Avisos; rom: Uint8Array; firmware: Uint8Array }
+export interface ChipEsp32 { tipo: string; w: Modulo; avisos: Avisos; rom: Uint8Array; firmware: Uint8Array }
 export interface ProgramaEsp32 { esp32: ChipEsp32; codigo: string; abas?: Aba[] }
 
-export async function criarChip(modulo: WebAssembly.Module, rom: Uint8Array, firmware: Uint8Array): Promise<ChipEsp32> {
+export async function criarChip(tipo: string, modulo: WebAssembly.Module, rom: Uint8Array, firmware: Uint8Array): Promise<ChipEsp32> {
   const avisos: Avisos = { mudou() {}, inicio: () => 0, escrever: () => 0, ler: () => 0xff };
   let w: Modulo;
   const livres: number[] = [];
@@ -55,25 +63,27 @@ export async function criarChip(modulo: WebAssembly.Module, rom: Uint8Array, fir
     i2c_ler: (n: number) => avisos.ler(n),
   };
   w = (await WebAssembly.instantiate(modulo, { env })).exports as Modulo;
-  return { w, avisos, rom, firmware };
+  return { tipo, w, avisos, rom, firmware };
 }
 
-let partes: Promise<[WebAssembly.Module, Uint8Array, Uint8Array]> | undefined;
-export async function carregarEsp32(): Promise<ChipEsp32> {
-  const traz = async (nome: string) => {
-    const r = await fetch(new URL(`/esp32/${nome}`, location.href));
-    if (!r.ok) throw new Error('Não achei o ESP32 dentro do app.');
-    return new Uint8Array(await r.arrayBuffer());
-  };
-  partes ??= Promise.all([traz('esp32.wasm').then((b) => WebAssembly.compile(b)), traz('esp32_rev300_rom.elf'), traz('micropython.bin')]);
-  return criarChip(...await partes);
+/** Arquivo de um chip, guardado no app. */
+export async function arquivoEsp(nome: string) {
+  const r = await fetch(new URL(`/esp32/${nome}`, location.href));
+  if (!r.ok) throw new Error('Não achei os arquivos do ESP32 dentro do app.');
+  return new Uint8Array(await r.arrayBuffer());
+}
+const partes = new Map<string, Promise<[WebAssembly.Module, Uint8Array, Uint8Array]>>();
+export async function carregarEsp32(tipo: string): Promise<ChipEsp32> {
+  if (!partes.has(tipo)) partes.set(tipo, Promise.all([arquivoEsp(`${tipo}.wasm`).then((b) => WebAssembly.compile(b)), arquivoEsp(`${tipo}.elf`), arquivoEsp(`${tipo}.bin`)]));
+  return criarChip(tipo, ...await partes.get(tipo)!);
 }
 
 /** `modo` como o módulo informa: 0 solto, 1 saída, 2 dreno aberto, 3 PWM, 4 DAC. */
 interface Pino { n: number; nome: string; modo: number; alto: boolean; puxa: number; v: number; hz: number; parte: number; t0: number; volts: number; volts0: number }
 
-const NOMES: Record<string, number> = { VP: 36, VN: 39, TX: 1, RX: 3 };
 export class Esp32 extends MicroPython {
+  readonly modelo: (typeof MODELOS)[string];
+  private clock: number;
   private w: Modulo;
   private c: number;
   private zero = 0;
@@ -87,14 +97,15 @@ export class Esp32 extends MicroPython {
   private ens = [0, 0]; private outs = [0, 0];
   private mem!: DataView; private bytes!: Uint8Array;
   private tab: number[];
-  private nivelDe: number[] = Array(40).fill(SOLTO);
+  private nivelDe: number[] = Array(49).fill(SOLTO);
 
   constructor(p: ProgramaEsp32) {
     super();
-    const { w, avisos, rom, firmware } = p.esp32;
+    const { tipo, w, avisos, rom, firmware } = p.esp32, { em, clock } = this.modelo = MODELOS[tipo];
+    this.clock = clock;
     this.w = w;
     this.c = w.novo(4);
-    if (this.dar(rom, (q, n) => w.carregar_rom(this.c, q, n)) || this.dar(firmware, (q, n) => w.gravar(this.c, 0x1000, q, n))) throw new Error('O ESP32 não aceitou o MicroPython.');
+    if (this.dar(rom, (q, n) => w.carregar_rom(this.c, q, n)) || this.dar(firmware, (q, n) => w.gravar(this.c, em, q, n))) throw new Error('O ESP32 não aceitou o MicroPython.');
     this.tab = [0, 1, 2, 3, 4, 5].map((k) => w.tabelas(k));
     w.ligar(this.c, 1);
     this.iniciar(p.codigo, p.abas);
@@ -120,26 +131,26 @@ export class Esp32 extends MicroPython {
     if (this.mem?.buffer !== buffer) { this.mem = new DataView(buffer); this.bytes = new Uint8Array(buffer); }
   }
 
-  get tempo() { return (this.agora - this.zero) / CLOCK; }
-  protected gpio(pino: string) { return NOMES[pino] ?? Number(pino.slice(2)); }
+  get tempo() { return (this.agora - this.zero) / this.clock; }
+  protected gpio(pino: string) { return this.modelo.pinos[pino] ?? Number(pino.slice(2)); }
 
   private rodar(ate: number) {
     const { w, c } = this;
     if (this.fila.length && this.agora >= this.enviaEm) {
-      this.enviaEm = this.agora + LOTE.s * CLOCK;
+      this.enviaEm = this.agora + LOTE.s * this.clock;
       const n = Math.min(this.fila.length, w.serial_cabe(c), LOTE.n);
       if (n) this.dar(Uint8Array.from(this.fila.splice(0, n)), (p, k) => w.serial_entra(c, p, k));
     }
-    if (w.rodar(c, Math.ceil(ate))) throw new Error('O ESP32 parou numa instrução que o emulador não conhece.');
+    if (w.rodar(c, Math.ceil(ate))) throw new Error('O chip parou numa instrução que o emulador não conhece.');
     this.agora = w.ciclos(c);
     const n = w.serial_saiu(c);
     if (n) for (const x of new Uint8Array(w.memory.buffer, w.serial_onde(), n).slice()) this.chegou(x);
   }
-  protected partir() { this.rodar(this.agora + 1e-3 * CLOCK); }
+  protected partir() { this.rodar(this.agora + 1e-3 * this.clock); }
 
   /** Executa até o instante `t`. */
   executarAte(t: number) {
-    const fim = this.zero + t * CLOCK;
+    const fim = this.zero + t * this.clock;
     for (const p of this.pinos.values()) if (p.volts !== p.volts0) this.w.analogico(this.c, p.n, p.volts0 = p.volts);
     this.pare = false;
     while (this.agora < fim && !this.pare) {
@@ -191,11 +202,11 @@ export class Esp32 extends MicroPython {
     if (mudou && avisa) this.aoMudar();
   }
   /** Parte do período do PWM que já passou. O chip não diz a fase: ela conta de quando o PWM foi visto. */
-  private fracao(p: Pino) { const x = ((this.agora - p.t0) / CLOCK) * p.hz + 1e-9; return x - Math.floor(x); }
+  private fracao(p: Pino) { const x = ((this.agora - p.t0) / this.clock) * p.hz + 1e-9; return x - Math.floor(x); }
   private proximaBorda(p: Pino) {
     if (p.hz > HZ_MAX || p.parte <= 0 || p.parte >= 1) return Infinity;
     const f = this.fracao(p);
-    return Math.max(this.agora + 1, this.agora + (((f < p.parte ? p.parte : 1) - f) / p.hz) * CLOCK);
+    return Math.max(this.agora + 1, this.agora + (((f < p.parte ? p.parte : 1) - f) / p.hz) * this.clock);
   }
 
   /** O programa mexeu numa saída. Roda no meio de uma instrução do chip: aqui só se mexe nas tabelas do módulo. */

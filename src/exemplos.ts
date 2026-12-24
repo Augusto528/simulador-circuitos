@@ -301,7 +301,7 @@ stacktop:
 `;
 
 /** Placas em que o app roda MicroPython. */
-export const emPython = (placa: string) => placa === 'pico' || placa === 'esp32';
+export const emPython = (placa: string) => placa === 'pico' || placa.startsWith('esp32');
 const VAZIO_PICO = 'from machine import Pin\nimport time\n\n';
 const PICO_PISCA = `# Pisca o LED do GP15 e o da placa, que é o 25
 from machine import Pin
@@ -444,6 +444,10 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'di
     { codigo: PICO_TEMPERATURA, abas: [{ nome: 'ssd1306.py', codigo: SSD1306_PY }] }) },
   { grupo: 'esp32', sobre: 'Primeiro programa no ESP32', projeto: () => monta('ESP32: pisca LED', [['esp32', 0, 0], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
     ['esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,110 180,110'], { codigo: ESP_PISCA }) },
+  { grupo: 'esp32', sobre: 'Primeiro programa no ESP32-S3', projeto: () => monta('ESP32-S3: pisca LED', [['esp32s3', 0, 0], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
+    ['esp32s31.IO1 resistor1.a', 'resistor1.b led1.a', 'led1.b esp32s31.GND4 280,320 280,110 220,110'], { codigo: ESP_PISCA.replaceAll('23', '1') }) },
+  { grupo: 'esp32', sobre: 'Primeiro programa no ESP32-C3', projeto: () => monta('ESP32-C3: pisca LED', [['esp32c3', 0, 0], ['resistor', 0, 180, 1, { r: 220 }], ['led', 0, 280, 1]],
+    ['esp32c31.IO7 resistor1.a', 'resistor1.b led1.a', 'led1.b esp32c31.GND8 120,320 120,110 20,110'], { codigo: ESP_PISCA.replaceAll('23', '7') }) },
   { grupo: 'esp32', sobre: 'Entrada analógica e PWM: gire o potenciômetro', projeto: () => monta('ESP32: brilho do LED', [['esp32', 0, 0], ['pot', 100, -210, 2], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1], ['canal', 300, 230, 1]],
     ['esp321.IO34 pot1.cursor', 'esp321.GND pot1.b -80,-210', 'esp321.3V3 pot1.a 180,-210', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130', 'esp321.IO23 canal1.+ 160,110 300,110', 'canal1.− led1.b 300,320'], { codigo: ESP_BRILHO, osc: { base: 5e-4 } }) },
   { grupo: 'esp32', sobre: 'DHT22 e OLED por I2C: toque no sensor e mude a temperatura', projeto: () => monta('ESP32: temperatura no OLED', [['esp32', 0, 0], ['dht', -20, -210], ['oled', 100, 290]],

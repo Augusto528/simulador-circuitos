@@ -1,3 +1,16 @@
+diff --git a/esp-periph/src/gpio.rs b/esp-periph/src/gpio.rs
+index 7d8004a..db5b641 100644
+--- a/esp-periph/src/gpio.rs
++++ b/esp-periph/src/gpio.rs
+@@ -92,6 +92,8 @@ impl Gpio {
+         self.resolve(u64::MAX, 0);
+         self
+     }
++    /// Pull-ups and pull-downs, one bit per pin.
++    pub fn pulls(&self) -> (u64, u64) { (self.pull_up, self.pull_down) }
+     pub fn set_pulls(&mut self, pin: u8, up: bool, down: bool) {
+         if pin >= self.pins { return; }
+         let mask = 1u64 << pin;
 diff --git a/esp32/src/periph.rs b/esp32/src/periph.rs
 index e47da53..245ea18 100644
 --- a/esp32/src/periph.rs

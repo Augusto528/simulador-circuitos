@@ -274,7 +274,7 @@ export class Simulacao {
       this.carga.set(q.id, { q: els.map((e) => e.q), t: this.circ.t, i });
       if (['led', 'rgb', 'display7'].includes(q.tipo) && i.some((x) => x > 0.03)) this.avisos.add('Corrente acima de 30 mA num LED: na bancada ele queimaria. Aumente o resistor.');
     }
-    const pico = this.uno instanceof MicroPython && (this.uno instanceof Pico ? { nome: 'Pico', mA: 12, max: 'o máximo que ele fornece' } : { nome: 'ESP32', mA: 20, max: 'o que o pino fornece com folga' });
+    const pico = this.uno instanceof MicroPython && (this.uno instanceof Pico ? { nome: 'Pico', mA: 12, max: 'o máximo que ele fornece' } : { nome: (this.uno as Esp32).modelo.nome, mA: 20, max: 'o que o pino fornece com folga' });
     for (const { pino, no, el } of this.pinosUno) {
       const i = Math.abs(this.circ.els[el].i0);
       if (pico && this.circ.tensao(no) > 3.7) this.avisos.add(`${pino} do ${pico.nome} recebeu mais de 3,3 V. Na bancada isso queima a placa: use um divisor de tensão.`);

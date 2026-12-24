@@ -8,15 +8,15 @@ import { Simulacao } from '../src/simulacao.ts';
 import { chipEsp32 } from './util.ts';
 
 const liga = async (p: Projeto) => {
-  const s = new Simulacao(p, { esp32: await chipEsp32(), codigo: p.codigo, abas: p.abas }), o = { t: '' }, dec = new TextDecoder();
+  const s = new Simulacao(p, { esp32: await chipEsp32(p.pecas.find((q) => q.tipo.startsWith('esp32'))!.tipo), codigo: p.codigo, abas: p.abas }), o = { t: '' }, dec = new TextDecoder();
   s.uno!.aoEnviar = (b) => { o.t += dec.decode(new Uint8Array([b]), { stream: true }); };
   return { s, u: s.uno as Esp32, o };
 };
 /** Instantes em que a tensão de um pino cruza 1,65 V. */
-const bordasDe = (s: Simulacao, pino: string) => {
+const bordasDe = (s: Simulacao, pino: string, placa = 'esp321') => {
   const b: { t: number; alto: boolean }[] = [], antes = s.circ.aoPassar!;
-  let v = s.tensao('esp321', pino) > 1.65;
-  s.circ.aoPassar = (h) => { antes(h); const x = s.tensao('esp321', pino) > 1.65; if (x !== v) b.push({ t: s.circ.t, alto: v = x }); };
+  let v = s.tensao(placa, pino) > 1.65;
+  s.circ.aoPassar = (h) => { antes(h); const x = s.tensao(placa, pino) > 1.65; if (x !== v) b.push({ t: s.circ.t, alto: v = x }); };
   return b;
 };
 
@@ -144,4 +144,34 @@ print([1][2])
   assert.match(o.t, /^\[60\]\r?\n\[60\]/);
   assert.deepEqual(u.erro, { linha: 8, texto: 'IndexError: list index out of range' });
   assert.ok((s.modulo('oled1') as unknown as Oled).ram.every((b) => b === 255));
+});
+
+for (const [placa, sda, scl, adc] of [['esp32s3', 8, 9, 14], ['esp32c3', 8, 9, 3]] as const) test(`${placa}: resistor interno, resposta na mesma instrução, ADC, dreno aberto, PWM e OLED`, async () => {
+  const e = `${placa}1`, p = monta('t', [[placa, 0, 0], ['resistor', 180, 160, 1, { r: 1000 }], ['pot', 0, -200, 0, { pos: 25 }], ['oled', 0, 300]], [`${e}.IO5 resistor1.a`, `resistor1.b ${e}.GND`, `${e}.IO6 ${e}.IO7`,
+    `${e}.3V3 pot1.a`, `${e}.GND pot1.b`, `${e}.IO${adc} pot1.cursor`, `${e}.IO${sda} oled1.SDA`, `${e}.IO${scl} oled1.SCL`, `${e}.GND oled1.GND`, `${e}.3V3 oled1.VCC`], { abas: exemplo('ESP32: temperatura no OLED').abas, codigo: `from machine import Pin, ADC, PWM, I2C, SoftI2C
+from ssd1306 import SSD1306_I2C
+import time
+w = PWM(Pin(5), freq=1000, duty_u16=16384)
+sai, entra = Pin(6, Pin.OUT), Pin(7, Pin.IN)
+r = []
+for k in (1, 0, 1, 1, 0):
+    sai.value(k); r.append(entra.value())
+print(r)
+sai.init(Pin.IN, Pin.PULL_UP); time.sleep_ms(1); print("cima", entra.value())
+sai.init(Pin.IN, Pin.PULL_DOWN); time.sleep_ms(1); print("baixo", entra.value())
+sai.init(Pin.OPEN_DRAIN, value=1); entra.init(Pin.OUT, value=0); print("dreno", sai.value())
+print("mV", ADC(Pin(${adc}), atten=ADC.ATTN_11DB).read_uv() // 1000)
+print(SoftI2C(sda=Pin(${sda}), scl=Pin(${scl})).scan())
+t = SSD1306_I2C(128, 64, I2C(0, sda=Pin(${sda}), scl=Pin(${scl})))
+t.fill(1); t.show()
+print([1][2])
+` });
+  const { s, u, o } = await liga(p), b = bordasDe(s, 'IO5', e);
+  s.rodar(1);
+  assert.match(o.t, /^\[1, 0, 1, 1, 0\]\r?\ncima 1\r?\nbaixo 0\r?\ndreno 0\r?\nmV \d+\r?\n\[60\]/);
+  assert.deepEqual(u.erro, { linha: 17, texto: 'IndexError: list index out of range' });
+  assert.ok(Math.abs(Number(/mV (\d+)/.exec(o.t)![1]) - 1000 * s.tensao(e, `IO${adc}`)) < 30, `${o.t} ${s.tensao(e, `IO${adc}`)}`);
+  const k = b.findIndex((x, i) => i > 8 && x.alto), [t0, t1, t2] = b.slice(k, k + 3).map((x) => x.t);
+  assert.ok(Math.abs(t1 - t0 - 0.25e-3) < 2e-6 && Math.abs(t2 - t0 - 1e-3) < 2e-6, `${t1 - t0} de ${t2 - t0}`);
+  assert.ok((s.modulo('oled1') as unknown as Oled).ram.every((x) => x === 255));
 });
