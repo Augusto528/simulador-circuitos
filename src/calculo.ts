@@ -584,3 +584,28 @@ export function encontros(p: Objeto, q: Objeto, tela: Tela, e: Letras): [number,
   const dentro = [p, q].flatMap((o) => (o.tipo === 'funcao' ? [funcaoDaLinha(o, e)] : []));
   return cruzamentos(F, G, tela, e).filter(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && dentro.every((f) => Number.isFinite(f(x))));
 }
+
+/** Pontos em que o plano tangente a z = f(x, y) é horizontal, classificados pela matriz hessiana. */
+export function criticos(n: N, tela: Tela, e: Letras): { x: number; y: number; z: number; tipo: string }[] {
+  const fx = derivar(n, 'x'), fy = derivar(n, 'y');
+  if (!letras(fx).size || !letras(fy).size) return [];
+  const k = { ...e }, [f, a, b, c] = [n, derivar(fx, 'x'), derivar(fx, 'y'), derivar(fy, 'y')].map(compilar);
+  return cruzamentos(fx, fy, tela, e).map(([x, y]) => {
+    k.x = x; k.y = y;
+    const xx = a(k), d = xx * c(k) - b(k) ** 2;
+    return { x, y, z: limpa(f(k)), tipo: Math.abs(d) < 1e-9 || Number.isNaN(d) ? 'não decidido pela hessiana' : d < 0 ? 'ponto de sela' : xx > 0 ? 'mínimo' : 'máximo' };
+  });
+}
+const GAUSS = [[0.1834346424956498, 0.362683783378362], [0.525532409916329, 0.3137066458778873], [0.7966664774136267, 0.2223810344533745], [0.9602898564975363, 0.1012285362903763]].flatMap(([x, w]) => [[x, w], [-x, w]]);
+/** Integral dupla num retângulo, por Gauss-Legendre; repete com a malha mais fina para saber se fechou. */
+export function integralDupla(f: (x: number, y: number) => number, a: number, b: number, c: number, d: number): number {
+  const conta = (n: number) => {
+    const hx = (b - a) / n / 2, hy = (d - c) / n / 2; let s = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (const [p, w] of GAUSS) for (const [q, v] of GAUSS) s += w * v * f(a + hx * (2 * i + 1 + p), c + hy * (2 * j + 1 + q));
+    return s * hx * hy;
+  };
+  const [g, h] = [conta(8), conta(21)];
+  if (!Number.isFinite(h)) falha('A função não existe em todo o retângulo.');
+  if (Math.abs(g - h) > 1e-4 * (Math.abs(h) + Math.abs((b - a) * (d - c)) * 1e-3)) falha('A conta não se acertou neste retângulo: a função muda depressa demais ou vai ao infinito.');
+  return h;
+}

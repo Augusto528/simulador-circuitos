@@ -4,6 +4,8 @@ import { EMENTAS } from './ementas.ts';
 import { CORES_CANAL } from './grafico.ts';
 import * as guardar from './guardar.ts';
 import { cena, type AcoesInicio } from './inicio.ts';
+import { GRAFICO_DA_LICAO } from './licoesGrafico.ts';
+import { abrirGrafico } from './telaMatematica.ts';
 import { calcular, FERRAMENTAS, type Ferramenta, type Valores } from './ferramentas.ts';
 import { ENERGIA } from './ferramentasEnergia.ts';
 import { INSTALACOES } from './ferramentasInstalacoes.ts';
@@ -49,7 +51,7 @@ let refazer = () => {};
 
 export function ligarEstudos(a: AcoesInicio) {
   acoes = a;
-  document.querySelectorAll<HTMLButtonElement>('#partes button').forEach((b) => { b.onclick = () => { rolagem = 0; localStorage.setItem('parte', b.dataset.parte!); if (b.dataset.parte === 'estudos') disciplinas(); abrirParte(); }; });
+  document.querySelectorAll<HTMLButtonElement>('#partes button').forEach((b) => { b.onclick = () => { rolagem = 0; doGrafico = null; localStorage.setItem('parte', b.dataset.parte!); if (b.dataset.parte === 'estudos') disciplinas(); abrirParte(); }; });
   disciplinas();
 }
 /** Mostra a parte em que a pessoa estava; quem abriu um exemplo volta à mesma lição. */
@@ -62,6 +64,7 @@ export function abrirParte() {
 }
 /** Um passo para trás dentro dos estudos; falso se já está na lista. */
 export function voltarLicao(): boolean {
+  if ($('#inicio').dataset.parte === 'matematica' && doGrafico) { doGrafico(); return true; }
   if ($('#inicio').dataset.parte !== 'estudos' || !volta) return false;
   volta();
   return true;
@@ -158,9 +161,17 @@ function licao(cod: string, i: number) {
   if (i) passar.append(botao(`‹ ${ls[i - 1].titulo}`, () => licao(cod, i - 1)));
   if (i < ls.length - 1) passar.append(botao(`${ls[i + 1].titulo} ›`, () => licao(cod, i + 1)));
   trocar(deVolta, botao(`‹ ${nome}`, deVolta, 'volta'), h('h2', '', l.titulo),
-    h('div', 'ler', ...l.teoria.map((t) => (t.startsWith('= ') ? rico('div', t.slice(2), 'conta') : rico('p', t))), h('h3', '', 'Na prática'), caixa, h('h3', '', 'Exercícios'), ...l.exercicios.map((e, k) => exercicio(e, chaves(cod, l)[k], k + 1))), passar);
+    h('div', 'ler', ...l.teoria.map((t) => (t.startsWith('= ') ? rico('div', t.slice(2), 'conta') : rico('p', t))), h('h3', '', 'Na prática'), caixa, ...noGrafico(`${cod}/${l.id}`), h('h3', '', 'Exercícios'), ...l.exercicios.map((e, k) => exercicio(e, chaves(cod, l)[k], k + 1))), passar);
   if (calc) { telaFerramenta(caixa, FERRAMENTAS.find((f) => f.id === calc.ferramenta)!, calc.v); caixa.before(h('p', '', calc.texto)); return; }
   refazer = () => { const nova = pratica(l); caixa.replaceWith(nova); caixa = nova; };
+}
+
+let doGrafico: (() => void) | null = null;
+/** Convite para ver o assunto da lição na área Matemática. */
+function noGrafico(chave: string): Node[] {
+  const g = GRAFICO_DA_LICAO[chave]; if (!g) return [];
+  const ir = (parte: string) => { localStorage.setItem('parte', parte); abrirParte(); };
+  return [h('p', '', g.texto), botao('Ver no gráfico', () => { rolagem = $('#inicio').scrollTop; doGrafico = () => { doGrafico = null; ir('estudos'); }; ir('matematica'); abrirGrafico(g, doGrafico); }, 'principal')];
 }
 
 function pratica(l: Pick<Licao, 'titulo' | 'pratica'>) {

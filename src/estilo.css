@@ -106,7 +106,8 @@ input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4
 
 /* ---- matemática: o gráfico e as linhas dividem a tela */
 #inicio[data-parte=matematica] { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-#inicio #matematica { flex: 1; min-height: 0; display: flex; flex-direction: row; padding: 0; }
+#inicio #matematica { flex: 1; min-height: 0; display: flex; padding: 0; } #matematica .quadro { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: row; }
+#matematica .licao { width: 100%; margin-bottom: 10px; } #matematica .capa { position: absolute; inset: 0; pointer-events: none; } #matematica .telas { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; } #matematica .telas button { min-height: 44px; }
 #matematica .grafico { position: relative; flex: 0 0 var(--grafico, 62%); min-width: 0; min-height: 0; background: var(--visor); }
 #matematica canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 #matematica .zoom { position: absolute; top: 10px; right: 10px; display: grid; gap: 6px; } #matematica .zoom button { width: 48px; padding: 0; display: grid; place-items: center; background: #14283ae6; border-color: #4a6a88; color: #fff; font-size: 24px; }
@@ -128,11 +129,11 @@ input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4
 #matematica label { display: flex; align-items: center; gap: 8px; flex: 1; } #matematica label input { width: 100%; font-family: var(--mono); } #matematica .campos { display: flex; gap: 12px; } #matematica details > p { margin: 10px 0 14px; }
 #matematica .rola { overflow-x: auto; margin: 10px 0; } #matematica table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } #matematica :is(td, th) { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grade); white-space: nowrap; }
 #matematica .exemplos button { width: 100%; text-align: left; margin-bottom: 8px; padding: 8px 14px; } #matematica .exemplos small { display: block; font-weight: 400; color: var(--suave); }
-#matematica .teclas { display: none; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--painel2); border-top: 1px solid var(--borda); } #matematica.escrevendo .teclas { display: flex; } #matematica .teclas button { flex: none; min-width: 46px; padding: 0 10px; font-family: var(--mono); }
+#matematica .teclas { display: none; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--painel2); border-top: 1px solid var(--borda); } #matematica .escrevendo .teclas { display: flex; } #matematica .teclas button { flex: none; min-width: 46px; padding: 0 10px; font-family: var(--mono); }
 @media (orientation: portrait) {
-  #inicio #matematica { flex-direction: column; } #matematica .grafico { flex-basis: var(--grafico, 48%); } #matematica .coluna { padding: 12px 0 0; } #matematica .divisor { inset: -6px 0 auto; width: auto; height: 24px; } #matematica .painel { padding-inline: 14px; }
+  #matematica .quadro { flex-direction: column; } #matematica .grafico { flex-basis: var(--grafico, 48%); } #matematica .coluna { padding: 12px 0 0; } #matematica .divisor { inset: -6px 0 auto; width: auto; height: 24px; } #matematica .painel { padding-inline: 14px; }
 }
-@media (max-height: 520px) { #inicio:has(#matematica.escrevendo) .topo { display: none; } #matematica .zoom { grid-auto-flow: column; } }
+@media (max-height: 520px) { #inicio:has(#matematica .escrevendo) .topo { display: none; } #matematica .zoom { grid-auto-flow: column; } }
 #inicio > #estudos { padding: 0; }
 #estudos .manta .abertura { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); } #estudos .placar { font-size: calc(19px * var(--txt)); margin: 0 0 16px; } .placar b { font: 700 calc(60px * var(--txt))/1 var(--titulo); font-stretch: 82%; margin-right: 6px; }
 .vistas { display: inline-flex; background: var(--casca); border-radius: 10px; padding: 4px; } .vistas button { background: none; border-color: transparent; color: var(--claro2); } .vistas [aria-pressed=true] { background: #fff; color: #0a3f47; }

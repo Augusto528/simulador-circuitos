@@ -1,16 +1,20 @@
 // Área de matemática: linhas escritas pela pessoa, controles deslizantes, gráfico e estudo da linha escolhida.
-import { comExato, compilar, controles, derivada, derivar, encontros, ErroCalculo, escrever, extremos, funcaoDaLinha, funcaoDe, integrar, interpretar, lerUm, mostrar, raizes, sobre, type Letras, type N, type Objeto } from './calculo.ts';
+import { comExato, compilar, controles, criticos, derivada, derivar, encontros, ErroCalculo, escrever, extremos, funcaoDaLinha, funcaoDe, integralDupla, integrar, interpretar, lerUm, letra, mais, mostrar, raizes, sobre, vezes, type Letras, type N, type Objeto } from './calculo.ts';
 import { CORES, escala125 } from './grafico.ts';
+import { Espaco } from './espaco.ts';
 import { Plano, type Marca } from './plano.ts';
 import { h } from './telaAnalise.ts';
 
+/** As duas telas da área: o plano e o espaço. */
+type Trocar = (tres: boolean, linha?: string) => void;
 interface Linha { t: string; cor: string; oculta: boolean; min: number; max: number }
 interface Vista { linha: Linha; el: HTMLElement; campo: HTMLInputElement; bola: HTMLButtonElement; nota: HTMLElement; barra: HTMLElement; faixa: HTMLInputElement }
-const CHAVE = 'matematica', MAX = 40;
+const MAX = 40;
 const TECLAS = ['x', 'y', '=', '(', ')', '^', '√', 'π', '|', ';', 'sen(', 'cos(', 'tan(', 'ln(', 'e^', 'θ', 't', '<', '>', '{', '}', "'"];
 
 /** Exemplos por matéria: cada um troca as linhas por estas. */
-export const GRAFICOS: { materia: string; nome: string; linhas: string[]; faixas?: Record<string, [number, number]> }[] = [
+export interface Grafico { linhas: string[]; /** Limites dos controles; o padrão vai de −5 a 5. */ faixas?: Record<string, [number, number]>; tres?: boolean; /** Ajusta a altura ao abrir. */ caber?: boolean }
+export const GRAFICOS: (Grafico & { materia: string; nome: string })[] = [
   { materia: 'Cálculo I', nome: 'Função, derivada e segunda derivada', linhas: ['f(x) = x^3 - 3x', "y = f'(x)", "y = f''(x)"] },
   { materia: 'Cálculo I', nome: 'Reta secante virando tangente', linhas: ['f(x) = x^2 / 2', 'a = 1', 'h = 2', 'y = f(a) + (f(a + h) - f(a))/h (x - a)', 'P = (a; f(a))', 'Q = (a + h; f(a + h))'], faixas: { h: [0.01, 3] } },
   { materia: 'Cálculo I', nome: 'Amplitude, frequência e fase do seno', linhas: ['A = 2', 'w = 1', 'p = 0', 'y = A sen(w x + p)'] },
@@ -20,7 +24,18 @@ export const GRAFICOS: { materia: string; nome: string; linhas: string[]; faixas
   { materia: 'Sinais', nome: 'Série de Fourier da onda quadrada', linhas: ['n = 3', 'y = 4/π soma(k; 1; n; sen((2k - 1) x)/(2k - 1))', 'y = sinal(sen(x))'], faixas: { n: [1, 25] } },
   { materia: 'Álgebra Linear', nome: 'Vetores e combinação linear', linhas: ['a = 1', 'b = 2', 'u = vetor(2; 1)', 'v = vetor(-1; 1)', 'w = vetor(2a - b; a + b)'] },
   { materia: 'Álgebra Linear', nome: 'Sistema de duas equações', linhas: ['2x + y = 5', 'x - 3y = -1'] },
-  { materia: 'Geometria Analítica', nome: 'Elipse e reta', linhas: ['x^2/16 + y^2/9 = 1', 'y = x/2 + 1'] },
+  { materia: 'Cálculo II', nome: 'Elipse e reta', linhas: ['x^2/16 + y^2/9 = 1', 'y = x/2 + 1'] },
+];
+export const GRAFICOS3: typeof GRAFICOS = [
+  { materia: 'Cálculo III', nome: 'Dois máximos e uma sela', linhas: ['f(x; y) = 3e^(-(x - 2)^2 - y^2) + 2e^(-(x + 2)^2 - y^2)'] },
+  { materia: 'Cálculo III', nome: 'Sela', linhas: ['f(x; y) = (x^2 - y^2)/5'] },
+  { materia: 'Cálculo II', nome: 'Hélice', linhas: ['a = 1', '(3cos(t); 3sen(t); a t/2) {-8 < t < 8}'], faixas: { a: [-1, 1] } },
+  { materia: 'Cálculo III', nome: 'Toro', linhas: ['r1 = 3', 'r2 = 1', '((r1 + r2 cos(v)) cos(u); (r1 + r2 cos(v)) sen(u); r2 sen(v))'], faixas: { r1: [0, 4], r2: [0, 2] } },
+  { materia: 'Cálculo II', nome: 'Esfera e cilindro', linhas: ['x^2 + y^2 + z^2 = 16', '(x - 2)^2 + y^2 = 4'] },
+  { materia: 'Cálculo II', nome: 'De uma folha a duas: o hiperboloide', linhas: ['k = 2', 'x^2 + y^2 - z^2 = k'] },
+  { materia: 'Álgebra Linear', nome: 'Sistema de três planos', linhas: ['x + y + z = 3', 'x - y = 0', 'z = 1', 'S = (1; 1; 1)'] },
+  { materia: 'Cálculo II', nome: 'Produto vetorial', linhas: ['a = 1', 'u = vetor(2; 0; 0)', 'v = vetor(a; 2; 0)', 'w = vetor(0; 0; 4)'], faixas: { a: [-3, 3] } },
+  { materia: 'Ondas', nome: 'Onda circular na água', linhas: ['t0 = 0', 'z = 2sen(3raiz(x^2 + y^2) - t0)/(1 + raiz(x^2 + y^2))'], faixas: { t0: [0, 12] } },
 ];
 
 const num = (v: number) => String(Number(v.toPrecision(10))).replace('.', ',');
@@ -36,13 +51,30 @@ export function lerGuardado(texto: string | null): Linha[] | null {
   } catch { return null; }
 }
 
-export function ligarMatematica(raiz: HTMLElement) {
+/** Abre um gráfico pronto; `voltar` leva de volta a quem pediu. */
+export let abrirGrafico: (g: Grafico, voltar: () => void) => void = () => {};
+export function ligarMatematica(area: HTMLElement) {
+  const abrir: Trocar = (tres, linha) => {
+    localStorage.setItem('matematica-tres', tres ? 'sim' : 'nao');
+    [plano, espaco].forEach((q, i) => { q.el.hidden = !!i !== tres; });
+    if (linha) (tres ? espaco : plano).acrescentar(linha);
+  };
+  const plano = quadro(false, abrir), espaco = quadro(true, abrir);
+  abrirGrafico = (g, voltar) => { abrir(!!g.tres); (g.tres ? espaco : plano).pronto(g, voltar); };
+  area.append(plano.el, espaco.el);
+  abrir(localStorage.getItem('matematica-tres') === 'sim');
+}
+function quadro(tres: boolean, abrir: Trocar) {
+  const raiz = h('div', '', 'quadro'), CHAVE = tres ? 'matematica-3d' : 'matematica', prontos = tres ? GRAFICOS3 : GRAFICOS;
   let linhas: Vista[] = [], objetos: Objeto[] = [], e: Letras = {}, escolhida = -1, desfazer: Linha[] | null = null, espera = 0, foco: HTMLInputElement | null = null;
-  const est = { x: '1', a: '0', b: '1', de: '-5', passo: '1' }, abertos = new Set<string>();
+  const est = { x: '1', y: '1', a: '0', b: '1', c: '0', d: '1', de: '-5', passo: '1' }, abertos = new Set<string>();
   let recalcular = () => {}, montado = '';
   const lista = h('ul', '', 'linhas'), estudo = h('div', '', 'estudo'), cv = h('canvas');
-  cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Gráfico das linhas escritas. Arraste para mover, use dois dedos para aproximar.');
-  const plano = new Plano(cv, (i, x) => { if (i >= 0) est.x = num(x); escolher(i, i >= 0); }, () => { clearTimeout(espera); espera = window.setTimeout(() => recalcular(), 120); });
+  cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `Gráfico das linhas escritas. Arraste para ${tres ? 'girar' : 'mover'}, use dois dedos para aproximar.`);
+  const mexeu = () => { clearTimeout(espera); espera = window.setTimeout(() => recalcular(), 120); }, capa = h('canvas', '', 'capa');
+  // Só existe um dos dois; o estudo de cada tipo de linha usa o seu.
+  const plano = tres ? null! : new Plano(cv, (i, x) => { if (i >= 0) est.x = num(x); escolher(i, i >= 0); }, mexeu);
+  const espaco = tres ? new Espaco(cv, capa, (i, x, y) => { if (i >= 0) { est.x = num(x); est.y = num(y); } escolher(i, i >= 0); }, mexeu) : null!, desenho = tres ? espaco : plano;
 
   // ---- linhas
   const nova = (t = ''): Linha => { const c = CORES.map((cor) => linhas.filter((l) => l.linha.cor === cor).length); return { t, cor: CORES[c.indexOf(Math.min(...c))], oculta: false, min: -5, max: 5 }; };
@@ -119,7 +151,8 @@ export function ligarMatematica(raiz: HTMLElement) {
       l.nota.className = `nota${o.tipo === 'erro' ? ' erro' : ''}`; l.nota.replaceChildren();
       if (o.tipo === 'erro') { l.nota.append(o.texto); const f = o.falta; if (f) l.nota.append(botao(`Criar ${f}`, () => { acrescentar(`${f} = 1`); }, 'cria')); }
       if (o.tipo === 'conta') l.nota.append(`= ${comExato(compilar(o.n)({ ...e }))}`);
-      if (tresEixos(o)) l.nota.append('Este precisa de três eixos. O gráfico 3D chega na próxima versão.');
+      if (!tres && tresEixos(o)) l.nota.append('Isto precisa de três eixos.', botao('Levar ao 3D', () => { abrir(true, linha.t); tirar(l); }, 'cria'));
+      if (tres && o.tipo === 'implicita' && o.op === '<') l.nota.append('No 3D só dá para desenhar igualdades.');
     });
     try { localStorage.setItem(CHAVE, JSON.stringify(linhas.map((l) => l.linha))); } catch { /* sem espaço: vale até fechar */ }
     escolher(escolhida);
@@ -127,7 +160,7 @@ export function ligarMatematica(raiz: HTMLElement) {
   function escolher(i: number, rola = false) {
     escolhida = i;
     linhas.forEach((l, k) => l.el.classList.toggle('escolhida', k === i));
-    plano.mostrar(linhas.map((l, k) => ({ o: objetos[k], cor: l.linha.cor, oculta: l.linha.oculta })), e, i);
+    desenho.mostrar(linhas.map((l, k) => ({ o: objetos[k], cor: l.linha.cor, oculta: l.linha.oculta })), e, i);
     montarEstudo();
     if (rola) linhas[i].el.scrollIntoView({ block: 'nearest' });
   }
@@ -140,14 +173,16 @@ export function ligarMatematica(raiz: HTMLElement) {
   }
   const campoDe = (rotulo: string, k: keyof typeof est) => { const c = h('input'); c.value = est[k]; c.dataset.k = k; c.autocomplete = 'off'; c.setAttribute('autocapitalize', 'off'); c.oninput = () => { est[k] = c.value; recalcular(); }; return h('label', '', '', rotulo, c); };
   function dobra(nome: string, ...filhos: Node[]) { const d = h('details', '', '', h('summary', nome), ...filhos); d.open = abertos.has(nome); d.ontoggle = () => { if (d.open) abertos.add(nome); else abertos.delete(nome); recalcular(); }; return d; }
+  /** O toque no gráfico muda os números: os campos acompanham. */
+  const porCampos = () => { for (const c of estudo.querySelectorAll<HTMLInputElement>('input')) if (c !== document.activeElement) c.value = est[c.dataset.k as keyof typeof est]; };
   const linhaDe = (dt: string, dd: string | Node) => [h('dt', dt), h('dd', '', '', dd)];
   const par = ([x, y]: [number, number]) => `(${mostrar(x)}; ${mostrar(y)})`;
 
   function construir(o?: Objeto) {
     estudo.replaceChildren();
-    plano.marcas = []; plano.traco = null; plano.tangente = null; plano.area = null;
+    desenho.marcas = []; desenho.tangente = null; if (!tres) { plano.traco = null; plano.area = null; }
     recalcular = () => {};
-    if (!o || !['funcao', 'deitada', 'implicita', 'curva'].includes(o.tipo) || tresEixos(o)) return;
+    if (!o || !(tres ? ['superficie', 'curva', 'vetor'] : ['funcao', 'deitada', 'implicita', 'curva', 'vetor']).includes(o.tipo) || (!tres && tresEixos(o))) return;
     const titulo = h('h3'), resumo = h('dl'), i = () => escolhida;
     titulo.style.setProperty('--cor', linhas[escolhida].linha.cor);
     estudo.append(titulo, resumo);
@@ -180,7 +215,7 @@ export function ligarMatematica(raiz: HTMLElement) {
         // ponto e tangente
         plano.traco = plano.tangente = null;
         const x = valorDe(est.x);
-        for (const c of estudo.querySelectorAll<HTMLInputElement>('input')) if (c !== document.activeElement) c.value = est[c.dataset.k as keyof typeof est];
+        porCampos();
         if (typeof x === 'string') ponto.textContent = x;
         else {
           const y = f(x), m = d ? d(x) : NaN;
@@ -201,20 +236,57 @@ export function ligarMatematica(raiz: HTMLElement) {
         if (abertos.has('Tabela de valores')) porTabela(tabela, ['x', nome, ...(d ? [linha] : [])], (v) => [v, f(v), ...(d ? [d(v)] : [])]);
         plano.redesenhar();
       };
+    } else if (o.tipo === 'superficie') {
+      const ponto = h('p'), dupla = h('p');
+      estudo.append(dobra('Valor num ponto e plano tangente', h('div', '', 'campos', campoDe('x', 'x'), campoDe('y', 'y')), ponto), dobra('Integral dupla', h('div', '', 'campos', campoDe('x de', 'a'), campoDe('até', 'b')), h('div', '', 'campos', campoDe('y de', 'c'), campoDe('até', 'd')), dupla));
+      recalcular = () => {
+        const eu = objetos[escolhida]; if (eu?.tipo !== 'superficie') return;
+        const k = { ...e }, conta = (n: N) => { const f = compilar(n); return (x: number, y: number) => { k.x = x; k.y = y; return f(k); }; }, f = conta(eu.n), dx = derivada(eu.n, 'x'), dy = derivada(eu.n, 'y');
+        titulo.textContent = `${eu.nome === 'z' || eu.nome === 'y' ? 'z' : `${eu.nome}(x; y)`} = ${escrever(eu.n)}`;
+        const cs = dx && dy ? criticos(eu.n, espaco.tela, e) : [];
+        espaco.marcas = cs.map((c) => ({ ...c, texto: `${c.tipo} (${mostrar(c.x, 5)}; ${mostrar(c.y, 5)}; ${mostrar(c.z, 5)})` }));
+        resumo.replaceChildren(...linhaDe('Derivada parcial em x', dx ? escrever(dx) : 'O app não sabe derivar esta função.'), ...linhaDe('Derivada parcial em y', dy ? escrever(dy) : 'O app não sabe derivar esta função.'), ...linhaDe('Pontos críticos na parte visível', cs.length ? cs.slice(0, 12).map((c) => `${c.tipo} (${mostrar(c.x)}; ${mostrar(c.y)}; ${mostrar(c.z)})`).join(', ') + (cs.length > 12 ? ` e mais ${cs.length - 12}` : '') : 'nenhum'));
+        espaco.tangente = null;
+        porCampos();
+        const [x, y, a, b, c, d] = [est.x, est.y, est.a, est.b, est.c, est.d].map(valorDe), erro = [x, y].find((v) => typeof v === 'string');
+        if (erro) ponto.textContent = erro as string;
+        else if (typeof x === 'number' && typeof y === 'number') {
+          const z = f(x, y), p = dx ? conta(dx)(x, y) : NaN, q = dy ? conta(dy)(x, y) : NaN, bom = Number.isFinite(p + q + z), r = (v: number) => lerUm(`(${Number(v.toPrecision(6))})`.replace(/e([+-]?\d+)/g, '*10^($1)'));
+          ponto.textContent = !Number.isFinite(z) ? 'A função não existe neste ponto.' : `O valor ali é ${comExato(z)}. ${bom ? `O gradiente é (${mostrar(p)}; ${mostrar(q)}) e o plano tangente é z = ${escrever(mais(mais(vezes(r(p), letra('x')), vezes(r(q), letra('y'))), r(z - p * x - q * y)))}.` : 'O plano tangente não existe ali.'}`;
+          if (bom && abertos.has('Valor num ponto e plano tangente')) { espaco.tangente = { f: (s, t) => z + p * (s - x) + q * (t - y), x, y }; espaco.marcas.push({ x, y, z, texto: `(${mostrar(x, 5)}; ${mostrar(y, 5)}; ${mostrar(z, 5)})` }); }
+        }
+        if (abertos.has('Integral dupla')) {
+          const ruim = [a, b, c, d].find((v) => typeof v === 'string');
+          if (ruim) dupla.textContent = ruim as string;
+          else try { dupla.textContent = `A integral dupla no retângulo vale ${comExato(integralDupla(f, a as number, b as number, c as number, d as number))}.`; } catch (m) { if (!(m instanceof ErroCalculo)) throw m; dupla.textContent = m.message; }
+        }
+        espaco.redesenhar();
+      };
+    } else if (o.tipo === 'vetor') {
+      recalcular = () => {
+        const eu = objetos[escolhida]; if (eu?.tipo !== 'vetor') return;
+        const val = (v: N[]) => v.map((n) => compilar(n)(e)), a = val(eu.xs), mod = (v: number[]) => Math.hypot(...v), t = (v: number[]) => `(${v.map((k) => mostrar(k)).join('; ')})`;
+        titulo.textContent = `${eu.nome || 'vetor'} = ${t(a)}`;
+        resumo.replaceChildren(...linhaDe('Módulo', comExato(mod(a))), ...objetos.flatMap((q, k) => {
+          if (q.tipo !== 'vetor' || k === escolhida || q.xs.length !== eu.xs.length) return [];
+          const b = val(q.xs), esc = a.reduce((s, v, i) => s + v * b[i], 0), ang = Math.acos(Math.min(1, Math.max(-1, esc / (mod(a) * mod(b))))), nome = q.nome || 'outro vetor';
+          return [...linhaDe(`Produto escalar com ${nome}`, comExato(esc)), ...linhaDe(`Ângulo com ${nome}`, Number.isNaN(ang) ? 'não existe: um deles é nulo' : `${mostrar((ang * 180) / Math.PI)}°`), ...(a.length === 3 ? linhaDe(`Produto vetorial com ${nome}`, t([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]])) : linhaDe(`Determinante com ${nome}`, comExato(a[0] * b[1] - a[1] * b[0])))];
+        }));
+      };
     } else if (o.tipo === 'curva') {
       const tabela = h('div', '', 'rola');
       estudo.append(dobra('Tabela de valores', h('div', '', 'campos', campoDe('Começa em', 'de'), campoDe('Passo', 'passo')), tabela));
       recalcular = () => {
         const eu = objetos[escolhida]; if (eu?.tipo !== 'curva') return;
         const t = eu.letra, [a, b] = eu.t.map((n) => compilar(n)(e)), fs = eu.xs.map((n) => funcaoDe(n, t, e)), ds = eu.xs.map((n) => derivada(n, t));
-        titulo.textContent = `x = ${escrever(eu.xs[0])}, y = ${escrever(eu.xs[1])}`;
-        plano.marcas = [];
+        titulo.textContent = eu.xs.map((n, i) => `${'xyz'[i]} = ${escrever(n)}`).join(', ');
+        if (!tres) plano.marcas = [];
         let comp = 'precisa da derivada';
         if (ds.every(Boolean)) { const v = ds.map((n) => funcaoDe(n!, t, e)); try { comp = comExato(Math.abs(integrar((k) => Math.hypot(...v.map((f) => f(k))), a, b))); } catch (k) { if (!(k instanceof ErroCalculo)) throw k; comp = 'não fecha num número neste intervalo'; } }
-        const inclina = ds.every(Boolean) ? [...linhaDe('Inclinação dy/dx', escrever(sobre(derivar(eu.xs[1], t), derivar(eu.xs[0], t))))] : [];
-        resumo.replaceChildren(...linhaDe(`Intervalo de ${t}`, `de ${comExato(a)} a ${comExato(b)}`), ...linhaDe('Comprimento da curva', comp), ...inclina, ...encontrosDaqui(eu));
-        if (abertos.has('Tabela de valores')) porTabela(tabela, [t, 'x', 'y'], (v) => [v, ...fs.map((f) => f(v))]);
-        plano.redesenhar();
+        const inclina = !ds.every(Boolean) ? [] : tres ? linhaDe('Vetor tangente', `(${ds.map((n) => escrever(n!)).join('; ')})`) : [...linhaDe('Inclinação dy/dx', escrever(sobre(derivar(eu.xs[1], t), derivar(eu.xs[0], t))))];
+        resumo.replaceChildren(...linhaDe(`Intervalo de ${t}`, `de ${comExato(a)} a ${comExato(b)}`), ...linhaDe('Comprimento da curva', comp), ...inclina, ...(tres ? [] : encontrosDaqui(eu)));
+        if (abertos.has('Tabela de valores')) porTabela(tabela, [t, ...['x', 'y', 'z'].slice(0, fs.length)], (v) => [v, ...fs.map((f) => f(v))]);
+        desenho.redesenhar();
       };
     } else recalcular = () => {
       const eu = objetos[escolhida]; if (!eu || eu.tipo !== o.tipo) return;
@@ -234,18 +306,22 @@ export function ligarMatematica(raiz: HTMLElement) {
   // ---- montagem da tela
   const teclas = h('div', '', 'teclas', ...TECLAS.map((t) => { const b = botao(t.replace('(', t.length > 1 ? '' : '('), () => { if (!foco) return; foco.setRangeText(t, foco.selectionStart ?? foco.value.length, foco.selectionEnd ?? foco.value.length, 'end'); foco.dispatchEvent(new Event('input')); }); b.onpointerdown = (ev) => ev.preventDefault(); b.onmousedown = (ev) => ev.preventDefault(); return b; }));
   const volta = botao('Desfazer', () => { if (desfazer) { const l = desfazer; desfazer = null; carregar(l); volta.hidden = true; } }); volta.hidden = true;
-  const trocar = (novas: string[], faixas: Record<string, [number, number]> = {}) => {
+  const deVolta = botao('‹ Voltar à lição', () => {}, 'licao'); deVolta.hidden = true;
+  const trocar = ({ linhas: novas, faixas = {}, caber }: Grafico, voltar?: () => void) => {
+    deVolta.hidden = !voltar; deVolta.onclick = () => { deVolta.hidden = true; voltar!(); };
     if (linhas.some((l) => l.linha.t.trim())) { desfazer = linhas.map((l) => ({ ...l.linha })); volta.hidden = false; }
-    carregar(novas.map((t, i) => ({ t, cor: CORES[i % CORES.length], oculta: false, ...(([min, max]) => ({ min, max }))(faixas[t.split(' ')[0]] ?? [-5, 5]) }))); plano.centralizar();
+    carregar(novas.map((t, i) => ({ t, cor: CORES[i % CORES.length], oculta: false, ...(([min, max]) => ({ min, max }))(faixas[t.split(' ')[0]] ?? [-5, 5]) }))); desenho.centralizar(); if (caber) requestAnimationFrame(() => requestAnimationFrame(() => desenho.ajustarAltura())); // só depois do primeiro desenho a altura é conhecida
     lista.parentElement!.scrollTop = 0;
   };
-  const exemplos = h('details', '', 'exemplos', h('summary', 'Exemplos por matéria'), ...GRAFICOS.map((g) => { const b = botao('', () => { trocar(g.linhas, g.faixas); exemplos.open = false; }); b.append(h('span', '', '', g.nome, h('small', g.materia))); return b; }));
+  const exemplos = h('details', '', 'exemplos', h('summary', 'Exemplos por matéria'), ...prontos.map((g) => { const b = botao('', () => { trocar(g); exemplos.open = false; }); b.append(h('span', '', '', g.nome, h('small', g.materia))); return b; }));
   const ajuda = h('details', '', '', h('summary', 'O que dá para escrever'), h('dl', '', '', ...[
-    ['Função', 'y = x^2 − 3 ou f(x) = 2sen(x)'], ['Só num intervalo', 'y = x^2 {0 < x < 2}'], ['Derivada', "y = f'(x)"], ['Equação', 'x^2 + y^2 = 9'], ['Região', 'y > x + 1'], ['Polar', 'r = 1 + cos(θ)'], ['Com parâmetro', '(3cos(t); 2sen(t)) {0 < t < 2π}'], ['Ponto e vetor', 'A = (1; 2) e v = vetor(3; 1)'], ['Controle deslizante', 'a = 2'], ['Conta', 'raiz(2) + 5!'],
+    ...(tres ? [['Superfície', 'z = x^2 − y^2 ou f(x; y) = sen(x y)'], ['Equação no espaço', 'x^2 + y^2 + z^2 = 9. Sem o z, como x^2 + y^2 = 9, vira um cilindro'], ['Superfície com dois parâmetros', '(cos(u) sen(v); sen(u) sen(v); cos(v)) {0 < u < 2π; 0 < v < π}'], ['Curva', '(cos(t); sen(t); t/3) {0 < t < 9}'], ['Ponto e vetor', 'A = (1; 2; 3) e v = vetor(1; 0; 2)']] : [
+    ['Função', 'y = x^2 − 3 ou f(x) = 2sen(x)'], ['Só num intervalo', 'y = x^2 {0 < x < 2}'], ['Derivada', "y = f'(x)"], ['Equação', 'x^2 + y^2 = 9'], ['Região', 'y > x + 1'], ['Polar', 'r = 1 + cos(θ)'], ['Com parâmetro', '(3cos(t); 2sen(t)) {0 < t < 2π}'], ['Ponto e vetor', 'A = (1; 2) e v = vetor(3; 1)']]),
+    ['Controle deslizante', 'a = 2'], ['Conta', 'raiz(2) + 5!'],
     ['Funções', 'sen, cos, tan, sec, cossec, cotg, arcsen, arccos, arctan, senh, cosh, tanh, ln, log (base 10), exp, raiz, raiz(3; x), abs, sinal, piso, teto, resto(a; b), max, min, se(x > 0; a; b), soma(k; 1; n; …)'], ['Ângulos', 'sempre em radianos'],
   ].flatMap(([a, b]) => linhaDe(a, b))));
-  const painel = h('div', '', 'painel', lista, h('div', '', 'fim', volta, botao('Limpar', () => trocar([]))), estudo, exemplos, ajuda), divisor = h('div', '', 'divisor');
-  const grafico = h('div', '', 'grafico', cv, h('div', '', 'zoom', botao('+', () => plano.zoom(1.4), '', 'Aproximar'), botao('−', () => plano.zoom(1 / 1.4), '', 'Afastar'), Object.assign(botao('', () => plano.centralizar(), '', 'Voltar à origem'), { innerHTML: icone('M12 4v5M12 15v5M4 12h5M15 12h5M12 11v2M11 12h2') }), Object.assign(botao('', () => plano.ajustarAltura(), '', 'Caber na altura'), { innerHTML: icone('M4 3h16M4 21h16M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3') })));
+  const painel = h('div', '', 'painel', deVolta, h('div', '', 'telas', ...['Plano 2D', 'Espaço 3D'].map((t, i) => { const b = botao(t, () => abrir(!!i)); b.setAttribute('aria-pressed', String(!!i === tres)); return b; })), lista, h('div', '', 'fim', volta, botao('Limpar', () => trocar({ linhas: [] }))), estudo, exemplos, ajuda), divisor = h('div', '', 'divisor');
+  const grafico = h('div', '', 'grafico', cv, ...(tres ? [capa] : []), h('div', '', 'zoom', botao('+', () => desenho.zoom(1.4), '', 'Aproximar'), botao('−', () => desenho.zoom(1 / 1.4), '', 'Afastar'), Object.assign(botao('', () => desenho.centralizar(), '', 'Voltar à origem'), { innerHTML: icone('M12 4v5M12 15v5M4 12h5M15 12h5M12 11v2M11 12h2') }), Object.assign(botao('', () => desenho.ajustarAltura(), '', 'Caber na altura'), { innerHTML: icone('M4 3h16M4 21h16M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3') })));
   raiz.append(grafico, h('div', '', 'coluna', divisor, painel, teclas));
 
   // ---- divisor entre o gráfico e as linhas
@@ -258,7 +334,8 @@ export function ligarMatematica(raiz: HTMLElement) {
   divisor.onkeydown = (ev) => { const p = { ArrowUp: -0.05, ArrowLeft: -0.05, ArrowDown: 0.05, ArrowRight: 0.05 }[ev.key]; if (p) { ev.preventDefault(); tamanho((deLado() ? grafico.offsetWidth / raiz.offsetWidth : grafico.offsetHeight / raiz.offsetHeight) + p); } };
   new ResizeObserver(() => { if (raiz.offsetParent) tamanho(); }).observe(raiz);
 
-  carregar(lerGuardado(localStorage.getItem(CHAVE)) ?? ['f(x) = x^3/3 - a x', 'a = 2', 'y = x/2 + 1'].map((t, i) => ({ t, cor: CORES[i], oculta: false, min: -5, max: 5 })));
+  carregar(lerGuardado(localStorage.getItem(CHAVE)) ?? (tres ? ['f(x; y) = a cos(x) sen(y)', 'a = 1'] : ['f(x) = x^3/3 - a x', 'a = 2', 'y = x/2 + 1']).map((t, i) => ({ t, cor: CORES[i], oculta: false, min: -5, max: 5 })));
+  return { el: raiz, acrescentar, pronto: trocar };
 }
 /** m x + b na forma de se ler. */
 function maisReta(m: number, b: number): N {
