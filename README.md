@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **1.9** (24/12/2026): Abrir arquivo aceita sketches `.ino`, programas `.py` do Pico e projetos do Wokwi (`diagram.json`, sozinho ou com o `sketch.ino`, ou o `.zip` baixado de lá). As peças que o app tem são convertidas, a protoboard vira ligação direta, os fios são traçados de novo e uma lista diz o que ficou de fora. Nova chave de 3 pinos.
 - **1.8** (24/12/2026): Arduino Mega 2560 (54 pinos digitais, 16 analógicos, seis timers, seis interrupções, 256 KB) e ATtiny85 (8 MHz, PWM, analógico, tom, EEPROM e I2C nos pinos), os dois compilados sem internet. Um exemplo de cada.
 - **1.7** (24/12/2026): Raspberry Pi Pico com MicroPython 1.26, sem internet: pinos em 3,3 V com aviso de tensão e corrente demais, conversor analógico, PWM, I2C, DHT22, OLED, arquivos .py em abas, erro com a linha e linha de comando do Python quando o programa acaba. Três exemplos.
 - **1.6** (24/12/2026): visual novo. Tela inicial com um osciloscópio vivo (mexa no resistor e abra o circuito), exemplos em três grupos, trilha do curso por período com o progresso, calculadoras por área, miniaturas das lições com o resultado de verdade, tema claro e escuro refeitos e ícone novo.
@@ -69,6 +70,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/licoes.ts`, `src/licoesSinais.ts`, `src/ementas.ts`, `src/corrigir.ts`, `src/telaEstudos.ts` | lições (para criar uma, acrescente uma entrada e a conferência em `teste/licoes.test.ts`), ementas do PPC, correção, tela |
 | `src/versao.ts` | pergunta ao GitHub se há versão nova; sem internet, segue calado |
 | `src/esquema.ts` | desenho por toque |
+| `src/importar.ts`, `src/wokwi.ts` | arquivos de fora (`.ino`, `.py`, `.zip`); conversão do diagram.json do Wokwi: para aceitar mais uma peça, acrescente uma entrada em `TROCAS` |
 | `src/projeto.ts`, `src/guardar.ts` | formato do arquivo, validação, gravação |
 
 A chave de assinatura (`debug.keystore`, em `~/.android/`) não fica no repositório; está nos arquivos do projeto, em `simulador/chaves/`, e no segredo `CHAVE_ASSINATURA` do GitHub. Assine sempre com ela: com outra, o Android exige desinstalar, e os projetos do app se perdem.
