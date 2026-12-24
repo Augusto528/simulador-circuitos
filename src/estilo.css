@@ -201,6 +201,11 @@ html:not([data-modo=abas]) :is(main:not([data-canais]) #painelOsc, main:not([dat
 #saida { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 12px 14px; font: calc(16px * var(--txt))/1.45 var(--mono); white-space: pre-wrap; }
 #saida:empty::before { content: "O que o Arduino enviar por Serial aparece aqui."; color: var(--suave); font-family: var(--letra); }
 #enviar { display: flex; gap: 6px; padding: 8px; }
+#painelSerial .modos { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 8px 0; }
+#pagina { flex: 1; min-height: 0; display: flex; flex-direction: column; } #pagina form { display: flex; align-items: center; gap: 6px; padding: 8px; } #pagina form span { font-family: var(--mono); } #pagina input { flex: 1; min-width: 0; margin-left: -4px; }
+#pagina p { margin: 0; padding: 4px 12px 8px; } #pagina iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; color-scheme: light; }
+main[data-pagina] #painelSerial { flex: var(--serial, 2); }
+main:not([data-rede]) #painelSerial .modos, main:not([data-pagina]) #pagina, main[data-pagina] :is(#saida, #enviar) { display: none; }
 #entrada { flex: 1; }
 
 /* ---- desenho */

@@ -1,4 +1,5 @@
 // ESP32, ESP32-S3 e ESP32-C3: o MicroPython oficial rodando no emulador esp32sim (WebAssembly, pasta esp32/), e a ligação elétrica dos pinos.
+import { RedeSimulada, redesDoPrograma, usaWifi } from './wifi.ts';
 import type { Aba } from './compilador.ts';
 import { MicroPython } from './micropython.ts';
 
@@ -102,6 +103,9 @@ export async function carregarEsp32(tipo: string): Promise<ChipEsp32> {
 interface Pino { n: number; nome: string; modo: number; alto: boolean; puxa: number; v: number; hz: number; parte: number; t0: number; volts: number; volts0: number }
 
 export class Esp32 extends MicroPython {
+  /** Quem fala com a placa pelo Wi-Fi; só existe se o programa importa o network. */
+  rede?: RedeSimulada;
+  avisosRede: string[] = [];
   readonly modelo: (typeof MODELOS)[string];
   private clock: number;
   private w: Modulo;
@@ -127,6 +131,12 @@ export class Esp32 extends MicroPython {
     this.c = w.novo(4);
     if (this.dar(rom, (q, n) => w.carregar_rom(this.c, q, n)) || this.dar(firmware, (q, n) => w.gravar(this.c, em, q, n))) throw new Error('O ESP32 não aceitou o MicroPython.');
     this.tab = [0, 1, 2, 3, 4, 5].map((k) => w.tabelas(k));
+    if (usaWifi(p.codigo, p.abas)) {
+      const { texto, avisos: a } = redesDoPrograma(p.codigo, p.abas);
+      this.avisosRede = a;
+      if (this.dar(new TextEncoder().encode(texto), (q, n) => w.wifi(this.c, q, n))) throw new Error('O Wi-Fi do simulador não ligou com as redes deste programa.');
+      avisos.rede = this.rede = new RedeSimulada();
+    }
     w.ligar(this.c, 1);
     this.iniciar(p.codigo, p.abas);
     this.zero = this.agora;

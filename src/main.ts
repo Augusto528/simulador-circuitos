@@ -11,10 +11,12 @@ import { cpp } from '@codemirror/lang-cpp';
 import { python } from '@codemirror/lang-python';
 import { codigoVazio, emPython, intocado } from './exemplos.ts';
 import { carregarFirmware, type ProgramaPico } from './pico.ts';
-import { carregarEsp32, type ProgramaEsp32 } from './esp32.ts';
+import { carregarEsp32, Esp32, type ProgramaEsp32 } from './esp32.ts';
 import { MicroPython } from './micropython.ts';
 import { GRAVAVEIS } from './gravador.ts';
 import { abrirUsb } from './telaUsb.ts';
+import { ligarPagina } from './telaPagina.ts';
+import { usaWifi } from './wifi.ts';
 import { TelaAnalise } from './telaAnalise.ts';
 import { compilar, NOME_ABA, type Aba, type ErroLinha } from './compilador.ts';
 import { ehArduino, traduzir, type Traduzido } from './tradutor.ts';
@@ -75,6 +77,7 @@ function painel() {
     $('[data-aba=cpu]').textContent = asm ? 'CPU' : 'Depurar';
     mostrarCpu(false);
   }
+  redeNaTela();
   $('#convite').hidden = projeto.pecas.length > 0;
   osc.configurar(projeto.osc, canais, sondas);
   analise.mostrar(projeto);
@@ -87,6 +90,20 @@ osc.aoAjustar = (o, gravacao) => {
   sim.configurarOsc();
   osc.comecar(sim.registro);
 };
+
+// ---- página da placa
+const pagina = ligarPagina($('#pagina'), () => (sim?.uno instanceof Esp32 ? sim.uno.rede : undefined));
+function verPagina(sim: boolean) {
+  $('main').toggleAttribute('data-pagina', sim);
+  document.querySelectorAll('#painelSerial .modos button').forEach((b, i) => b.setAttribute('aria-pressed', String(!!i === sim)));
+}
+document.querySelectorAll<HTMLButtonElement>('#painelSerial .modos button').forEach((b, i) => { b.onclick = () => verPagina(!!i); });
+function redeNaTela() {
+  const tem = projeto.pecas.some((q) => q.tipo.startsWith('esp32')) && (usaWifi(projeto.codigo, projeto.abas) || /#\s*include\s*<WiFi\.h>/.test(projeto.codigo));
+  $('main').toggleAttribute('data-rede', tem);
+  if (!tem) verPagina(false);
+}
+pagina.limpar();
 
 function avisar(t: string) { $('#aviso').textContent = t; $('#aviso').hidden = !t; }
 
@@ -314,7 +331,7 @@ esquema.aoTocarPino = () => {
 let serial = '';
 const decod = { d: new TextDecoder() };
 function parar() {
-  sim = null; esquema.sim = null; falhou = '';
+  sim = null; esquema.sim = null; falhou = ''; pagina.limpar();
   for (const q of projeto.pecas) if (TIPOS[q.tipo].aperta) q.v.on = 0;
   $('#rodar').textContent = 'Rodar'; $('#rodar').classList.remove('parar');
   $('#ritmo').textContent = '';
@@ -421,7 +438,7 @@ async function rodar(passoAPasso = false) {
     }
     levarParadas();
   } catch (e) { sim = null; $('#rodar').textContent = 'Rodar'; return avisar(erroDe(e)); }
-  esquema.sim = sim; naPlaca = codigoNovo;
+  esquema.sim = sim; naPlaca = codigoNovo; redeNaTela();
   osc.comecar(sim.registro);
   $('#rodar').textContent = 'Parar'; $('#rodar').classList.add('parar');
   esquema.desenhar(); ficha(); mostrarCpu(true); estado();

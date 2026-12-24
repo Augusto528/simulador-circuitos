@@ -317,6 +317,10 @@ export class Simulacao {
   /** Corrente média desde a última chamada, que é o brilho que o olho enxerga, e os avisos. */
   medir() {
     this.kit?.avisos.forEach((a) => this.avisos.add(a));
+    if (this.uno instanceof Esp32) {
+      this.uno.avisosRede.forEach((a) => this.avisos.add(a));
+      this.uno.rede?.recusadas.forEach((p) => this.avisos.add(p === 443 ? 'O programa pediu uma página com https. A internet do simulador só tem http: troque no endereço.' : `O programa tentou a porta ${p} de um servidor. A internet do simulador só tem um servidor de testes de http, na porta 80.`));
+    }
     for (const n of this.olhar) if (!this.saidas.has(n) && this.uno!.saida(n).r < 1000) this.saidas.set(n, this.pinosUno.some((k) => k.pino === n) ? 'fio' : this.uno instanceof Uno && this.uno.chip.led && this.uno.chip.pinos[n] === this.uno.chip.led ? 'led' : 'nada');
     for (const q of this.p.pecas) {
       const [ini, fim] = this.faixa.get(q.id)!;

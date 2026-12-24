@@ -357,6 +357,99 @@ while True:
     print("%d mV, brilho %d %%" % (mv, mv * 100 // 3300))
     time.sleep(0.2)
 `;
+const ESP_PAGINA = `# A placa entra no Wi-Fi e serve uma página que acende o LED e mostra a temperatura.
+# Rode, espere "pronto" na serial e toque em Página da placa.
+import network, socket, time, dht
+from machine import Pin
+
+led = Pin(23, Pin.OUT)
+sensor = dht.DHT22(Pin(27))
+
+wifi = network.WLAN(network.STA_IF)
+wifi.active(True)
+wifi.connect("Simulador")          # na placa de verdade: o nome da sua rede e a senha
+while not wifi.isconnected():
+    time.sleep_ms(100)
+
+PAGINA = """HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+
+<meta name=viewport content="width=device-width">
+<body style="font-family:sans-serif;text-align:center">
+<h1>Minha placa</h1>
+<p>Temperatura: <b>%.1f °C</b>, umidade: <b>%.1f %%</b></p>
+<p>LED: <b>%s</b></p>
+<p><a href="/liga">Ligar</a> &nbsp; <a href="/desliga">Desligar</a> &nbsp; <a href="/">Atualizar</a></p>
+"""
+
+s = socket.socket()
+s.bind(("", 80))
+s.listen(2)
+print("pronto em http://" + wifi.ifconfig()[0])
+
+while True:
+    c, de = s.accept()
+    pedido = c.recv(1024).decode()
+    caminho = pedido.split(" ")[1] if " " in pedido else "/"
+    print("pediram", caminho)
+    if caminho == "/liga":
+        led(1)
+    if caminho == "/desliga":
+        led(0)
+    sensor.measure()
+    c.sendall((PAGINA % (sensor.temperature(), sensor.humidity(), "ligado" if led() else "desligado")).replace("\\n", "\\r\\n"))
+    c.close()
+`;
+const ESP_TOQUE = `# Encoste o dedo no sensor: o LED acende enquanto você segura.
+from machine import Pin, TouchPad
+import time
+
+sensor = TouchPad(Pin(4))
+led = Pin(23, Pin.OUT)
+
+while True:
+    valor = sensor.read()          # no ESP32 o número cai com o dedo; no S3 ele sobe
+    led(valor < 600)
+    print(valor)
+    time.sleep_ms(100)
+`;
+const MATRIZ = `// Um rosto que pisca na matriz de 8 x 8, pelo SPI do Arduino.
+#include <SPI.h>
+
+const int CS = 10;
+const byte ABERTO[8]  = {0x3C, 0x42, 0xA5, 0x81, 0xA5, 0x99, 0x42, 0x3C};
+const byte FECHADO[8] = {0x3C, 0x42, 0x81, 0xE7, 0x81, 0x99, 0x42, 0x3C};
+
+// Cada mensagem tem dois bytes: o registrador e o valor.
+void manda(byte registrador, byte valor) {
+  digitalWrite(CS, LOW);
+  SPI.transfer(registrador);
+  SPI.transfer(valor);
+  digitalWrite(CS, HIGH);
+}
+
+void desenha(const byte *linhas) {
+  for (int i = 0; i < 8; i++) manda(i + 1, linhas[i]);
+}
+
+void setup() {
+  pinMode(CS, OUTPUT);
+  digitalWrite(CS, HIGH);
+  SPI.begin();
+  manda(15, 0);   // sai do modo de teste
+  manda(9, 0);    // usa os bits como LEDs, sem decodificar números
+  manda(11, 7);   // mostra as oito linhas
+  manda(10, 4);   // brilho, de 0 a 15
+  manda(12, 1);   // liga
+}
+
+void loop() {
+  desenha(ABERTO);
+  delay(1200);
+  desenha(FECHADO);
+  delay(200);
+}
+`;
 const ESP_ARDUINO = `// O mesmo brilho por PWM, escrito como no Arduino.
 // O app traduz para Python ao rodar: veja em "Ver em Python".
 const int POT = 34;
@@ -539,6 +632,10 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'di
     ['esp321.IO34 pot1.cursor', 'esp321.GND pot1.b -80,-210', 'esp321.3V3 pot1.a 180,-210', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130', 'esp321.IO23 canal1.+ 160,110 300,110', 'canal1.− led1.b 300,320'], { codigo: ESP_BRILHO, osc: { base: 5e-4 } }) },
   { grupo: 'esp32', sobre: 'Código do Arduino, traduzido para Python ao rodar', projeto: () => monta('ESP32: sketch do Arduino', [['esp32', 0, 0], ['pot', 100, -210, 2], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
     ['esp321.IO34 pot1.cursor', 'esp321.GND pot1.b -80,-210', 'esp321.3V3 pot1.a 180,-210', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130'], { codigo: ESP_ARDUINO }) },
+  { grupo: 'esp32', sobre: 'Wi-Fi: uma página que acende o LED e mostra a temperatura', projeto: () => monta('ESP32: página web', [['esp32', 0, 0], ['dht', -20, -210], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
+    ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND -80,-105 0,-105', 'esp321.3V3 dht1.VCC 180,-120 -40,-120', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130'], { codigo: ESP_PAGINA }) },
+  { grupo: 'esp32', sobre: 'Encoste o dedo no sensor e o LED acende', projeto: () => monta('ESP32: sensor de toque', [['esp32', 0, 0], ['toque', -60, 180, 2], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
+    ['esp321.IO4 toque1.pad', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130'], { codigo: ESP_TOQUE }) },
   { grupo: 'esp32', sobre: 'DHT22 e OLED por I2C: toque no sensor e mude a temperatura', projeto: () => monta('ESP32: temperatura no OLED', [['esp32', 0, 0], ['dht', -20, -210], ['oled', 100, 290]],
     ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND -80,-105 0,-105', 'esp321.3V3 dht1.VCC 180,-120 -40,-120', 'esp321.IO21 oled1.SDA 80,130 120,130', 'esp321.IO22 oled1.SCL 140,150 100,150', 'esp321.GND2 oled1.GND', 'esp321.3V3 oled1.VCC 180,-120 290,-120 290,170 80,170'],
     { codigo: ESP_TEMPERATURA, abas: [{ nome: 'ssd1306.py', codigo: SSD1306_PY }] }) },
@@ -564,6 +661,8 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'di
   { grupo: 'arduino', sobre: 'DHT22 e LCD por I2C: toque no sensor e mude a temperatura', projeto: () => monta('Termômetro no LCD', [['uno', 0, 0], ['dht', 120, -260], ['lcdi2c', 240, 300]],
     ['uno1.2 dht1.DADO 100,-150 120,-150', 'uno1.GND dht1.GND -140,-130 140,-130', 'uno1.5V dht1.VCC -40,130 -200,130 -200,-170 100,-170',
       'uno1.A4 lcdi2c1.SDA 120,135 140,135', 'uno1.A5 lcdi2c1.SCL 140,115 160,115', 'uno1.GND3 lcdi2c1.GND 0,170 100,170', 'uno1.5V lcdi2c1.VCC -40,190 120,190'], { codigo: TEMPERATURA }) },
+  { grupo: 'arduino', sobre: 'Um rosto que pisca numa matriz 8 x 8, por SPI', projeto: () => monta('Matriz de LEDs', [['uno', 0, 0], ['matriz', 60, -300]],
+    ['uno1.13 matriz1.CLK -120,-260', 'uno1.10 matriz1.CS -60,-120 -160,-120 -160,-280', 'uno1.11 matriz1.DIN -80,-140 -180,-140 -180,-300', 'uno1.GND matriz1.GND -140,-160 -200,-160 -200,-320', 'uno1.5V matriz1.VCC -40,130 -220,130 -220,-340'], { codigo: MATRIZ }) },
   { grupo: 'arduino', sobre: 'Toque nas setas do encoder com ele rodando', projeto: () => monta('Servo com encoder', [['uno', 0, 0], ['encoder', 60, -230], ['servo', 280, -60]],
     ['uno1.4 encoder1.SW', 'uno1.3 encoder1.DT', 'uno1.2 encoder1.CLK', 'uno1.GND encoder1.GND -140,-140 20,-140', 'uno1.5V encoder1.+ -40,130 -190,130 -190,-155 40,-155',
       'uno1.9 servo1.sinal -40,-120 180,-120 180,-40', 'uno1.GND2 servo1.− -20,150 200,150 200,-80', 'uno1.5V servo1.+ -40,130 190,130 190,-60'], { codigo: GIRA }) },

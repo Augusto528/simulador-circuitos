@@ -117,6 +117,8 @@
       </div>
     </div>
     <div id="painelSerial" aria-label="Monitor serial">
+      <div class="modos"><button type="button" aria-pressed="true">Serial</button><button type="button" aria-pressed="false">Página da placa</button></div>
+      <div id="pagina"><form><span>10.0.2.15</span><input value="/" aria-label="Caminho da página" autocapitalize="none" autocomplete="off" spellcheck="false"><button>Abrir</button></form><p role="status"></p><iframe title="Página servida pela placa" sandbox="allow-scripts allow-forms" hidden></iframe></div>
       <pre id="saida" tabindex="0"></pre>
       <form id="enviar"><input id="entrada" aria-label="Mensagem para a placa" placeholder="Enviar para o Arduino" autocomplete="off"><button>Enviar</button><button type="button" id="teclaEnter">Enter</button><button type="button" id="limpar">Limpar</button></form>
     </div>
