@@ -16,7 +16,8 @@ import { MicroPython } from './micropython.ts';
 import { GRAVAVEIS } from './gravador.ts';
 import { abrirUsb } from './telaUsb.ts';
 import { ligarPagina } from './telaPagina.ts';
-import { usaWifi } from './wifi.ts';
+import { ligarMqtt } from './telaMqtt.ts';
+import { usaMqtt, usaWifi } from './wifi.ts';
 import { TelaAnalise } from './telaAnalise.ts';
 import { compilar, NOME_ABA, type Aba, type ErroLinha } from './compilador.ts';
 import { ehArduino, traduzir, type Traduzido } from './tradutor.ts';
@@ -93,16 +94,19 @@ osc.aoAjustar = (o, gravacao) => {
 };
 
 // ---- página da placa
-const pagina = ligarPagina($('#pagina'), () => (sim?.uno instanceof Esp32 ? sim.uno.rede : undefined));
-function verPagina(sim: boolean) {
-  $('main').toggleAttribute('data-pagina', sim);
-  document.querySelectorAll('#painelSerial .modos button').forEach((b, i) => b.setAttribute('aria-pressed', String(!!i === sim)));
+const redeDaPlaca = () => (sim?.uno instanceof Esp32 ? sim.uno.rede : undefined), pagina = ligarPagina($('#pagina'), redeDaPlaca), mqtt = ligarMqtt($('#mqtt'), () => redeDaPlaca()?.mqtt);
+const VISTAS = ['serial', 'pagina', 'mqtt'], botoesRede = document.querySelectorAll<HTMLButtonElement>('#painelSerial .modos button');
+function verRede(vista: string) {
+  $('main').dataset.vista = vista;
+  botoesRede.forEach((b, i) => b.setAttribute('aria-pressed', String(VISTAS[i] === vista)));
+  mqtt.ver(vista === 'mqtt');
 }
-document.querySelectorAll<HTMLButtonElement>('#painelSerial .modos button').forEach((b, i) => { b.onclick = () => verPagina(!!i); });
+botoesRede.forEach((b, i) => { b.onclick = () => verRede(VISTAS[i]); });
 function redeNaTela() {
   const tem = projeto.pecas.some((q) => q.tipo.startsWith('esp32')) && (usaWifi(projeto.codigo, projeto.abas) || /#\s*include\s*<WiFi\.h>/.test(projeto.codigo));
   $('main').toggleAttribute('data-rede', tem);
-  if (!tem) verPagina(false);
+  botoesRede[2].hidden = !usaMqtt(projeto.codigo, projeto.abas);
+  if (!tem || (botoesRede[2].hidden && $('main').dataset.vista === 'mqtt')) verRede('serial');
 }
 pagina.limpar();
 
@@ -332,7 +336,7 @@ esquema.aoTocarPino = () => {
 let serial = '';
 const decod = { d: new TextDecoder() };
 function parar() {
-  sim = null; esquema.sim = null; falhou = ''; pagina.limpar();
+  sim = null; esquema.sim = null; falhou = ''; pagina.limpar(); mqtt.limpar();
   for (const q of projeto.pecas) if (TIPOS[q.tipo].aperta) q.v.on = 0;
   $('#rodar').textContent = 'Rodar'; $('#rodar').classList.remove('parar');
   $('#ritmo').textContent = '';

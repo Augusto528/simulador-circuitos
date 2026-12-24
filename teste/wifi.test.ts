@@ -28,8 +28,8 @@ r = requests.get("http://exemplo.com/medida?t=25")
 print(r.status_code, r.json()["parametros"]["t"], r.json()["host"])
 r = requests.post("http://exemplo.com/salva", json={"a": 1})
 print(r.json()["metodo"], r.json()["corpo"])
-try: socket.socket().connect(("198.51.100.1", 1883))
-except OSError as e: print("mqtt", e.errno)
+try: socket.socket().connect(("198.51.100.1", 5000))
+except OSError as e: print("porta", e.errno)
 import ntptime
 ntptime.settime()
 print(time.localtime()[0] >= 2026, "fim")
@@ -58,8 +58,8 @@ for (const tipo of ['esp32', 'esp32s3', 'esp32c3']) test(`${tipo}: entra na rede
   const { s, o, u } = await liga(tipo, CLIENTE);
   ate(s, () => /fim|Error/.test(o.t) || !!u.erro, 30);
   assert.equal(u.erro, undefined, o.t);
-  assert.deepEqual(o.t.trim().split('\n').slice(0, 6), ["['Casa do Augusto', 'Simulador', 'Wokwi-GUEST']", '10.0.2.15', '200 25 exemplo.com', 'POST {"a": 1}', 'mqtt 104', 'True fim']);
-  assert.ok(u.rede!.recusadas.has(1883));
+  assert.deepEqual(o.t.trim().split('\n').slice(0, 6), ["['Casa do Augusto', 'Simulador', 'Wokwi-GUEST']", '10.0.2.15', '200 25 exemplo.com', 'POST {"a": 1}', 'porta 104', 'True fim']);
+  assert.ok(u.rede!.recusadas.has(5000));
 });
 test('esp32: página servida pela placa', async () => {
   const { s, o, u } = await liga('esp32', SERVIDOR);

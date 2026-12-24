@@ -32,10 +32,11 @@ export abstract class MicroPython {
   protected abstract gpio(pino: string): number;
 
   /** Liga o Python, grava as abas e deixa o programa pronto para rodar. */
-  protected iniciar(codigo: string, abas: Aba[] = []) {
+  protected iniciar(codigo: string, abas: Aba[] = [], antes = '') {
     this.esperar('>>> ');
     this.mandar(CTRL_A); this.esperar('exit\r\n>');
     for (const a of abas) { this.mandar(`f=open(${JSON.stringify(a.nome)},'w');f.write(${JSON.stringify(a.codigo)});f.close()${CTRL_D}`); this.esperar('\x04\x04>'); }
+    if (antes) { this.mandar(antes + CTRL_D); this.esperar('\x04\x04>'); }
     this.mandar(codigo.replaceAll(CTRL_D, '') + CTRL_D); this.esperar('OK');
     this.fase = 'programa';
   }

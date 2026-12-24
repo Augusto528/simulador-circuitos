@@ -233,11 +233,13 @@ html:not([data-modo=abas]) :is(main:not([data-canais]) #painelOsc, main:not([dat
 #saida { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 12px 14px; font: calc(16px * var(--txt))/1.45 var(--mono); white-space: pre-wrap; }
 #saida:empty::before { content: "O que o Arduino enviar por Serial aparece aqui."; color: var(--suave); font-family: var(--letra); }
 #enviar { display: flex; gap: 6px; padding: 8px; }
-#painelSerial .modos { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 8px 0; }
+#painelSerial .modos { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; padding: 8px 8px 0; }
 #pagina { flex: 1; min-height: 0; display: flex; flex-direction: column; } #pagina form { display: flex; align-items: center; gap: 6px; padding: 8px; } #pagina form span { font-family: var(--mono); } #pagina input { flex: 1; min-width: 0; margin-left: -4px; }
 #pagina p { margin: 0; padding: 4px 12px 8px; } #pagina iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; color-scheme: light; }
-main[data-pagina] #painelSerial { flex: var(--serial, 2); }
-main:not([data-rede]) #painelSerial .modos, main:not([data-pagina]) #pagina, main[data-pagina] :is(#saida, #enviar) { display: none; }
+#mqtt { flex: 1; min-height: 0; display: flex; flex-direction: column; } #mqtt form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; padding: 8px; } #mqtt p { margin: 0; padding: 0 12px 6px; }
+#mqtt ol { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 0 12px 12px; font: calc(15px * var(--txt))/1.45 var(--mono); } #mqtt li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) auto; gap: 8px; padding: 6px 0; border-top: 1px solid var(--borda); overflow-wrap: anywhere; } #mqtt li small { color: var(--suave); font-family: var(--letra); font-size: inherit; }
+main:is([data-vista=pagina], [data-vista=mqtt]) #painelSerial { flex: var(--serial, 2); }
+main:not([data-rede]) #painelSerial .modos, main:not([data-vista=pagina]) #pagina, main:not([data-vista=mqtt]) #mqtt, main:is([data-vista=pagina], [data-vista=mqtt]) :is(#saida, #enviar) { display: none; }
 #entrada { flex: 1; }
 
 /* ---- desenho */

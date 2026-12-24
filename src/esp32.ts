@@ -1,5 +1,5 @@
 // ESP32, ESP32-S3 e ESP32-C3: o MicroPython oficial rodando no emulador esp32sim (WebAssembly, pasta esp32/), e a ligação elétrica dos pinos.
-import { RedeSimulada, redesDoPrograma, usaWifi } from './wifi.ts';
+import { RedeSimulada, redesDoPrograma, SSL_PY, usaWifi } from './wifi.ts';
 import type { Aba } from './compilador.ts';
 import { MicroPython } from './micropython.ts';
 
@@ -138,7 +138,7 @@ export class Esp32 extends MicroPython {
       avisos.rede = this.rede = new RedeSimulada();
     }
     w.ligar(this.c, 1);
-    this.iniciar(p.codigo, p.abas);
+    this.iniciar(p.codigo, p.abas, this.rede && SSL_PY);
     this.zero = this.agora;
     avisos.mudou = (ciclo, ...x) => this.mudou(ciclo, x);
     const pecaEm: (ReturnType<Esp32['achar']>)[] = [];

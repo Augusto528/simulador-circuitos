@@ -51,16 +51,21 @@ const METODOS: Record<string, Record<string, F>> = {
     on: f([2, 3]), onNotFound: f(1, VOID, { a: ['fn'] }), begin: f([0, 1]), handleClient: f(0), close: f(0), stop: f(0), enableCORS: f([0, 1]), send: f([1, 3], VOID, { a: [I32, STR, STR] }), send_P: f(3, VOID, { a: [I32, STR, STR] }), sendHeader: f([2, 3], VOID, { a: [STR, STR] }),
     uri: f(0, STR), method: f(0, I32, { nn: true }), args: f(0, I32, { nn: true }), hasArg: f(1, BOOL, { a: [STR] }), arg: f(1, STR), argName: f(1, STR),
   },
+  PubSubClient: {
+    setServer: f(2, VOID, { a: [STR, I32] }), setClient: f(1), setCallback: f(1, VOID, { a: ['fn'] }), setBufferSize: f(1, BOOL), getBufferSize: f(0, I32, { nn: true }), setKeepAlive: f(1), setSocketTimeout: f(1), state: f(0, I32), connected: f(0, BOOL), connect: f([1, 8], BOOL), disconnect: f(0), loop: f(0, BOOL),
+    publish: f([2, 4], BOOL), subscribe: f([1, 2], BOOL, { a: [STR, I32] }), unsubscribe: f(1, BOOL, { a: [STR] }),
+  },
   HTTPClient: { begin: f([1, 2], BOOL), addHeader: f([2, 4], VOID, { a: [STR, STR] }), setTimeout: f(1), GET: f(0, I32), POST: f(1, I32, { a: [STR] }), PUT: f(1, I32, { a: [STR] }), getString: f(0, STR), getSize: f(0, I32), errorToString: f(1, STR), end: f(0) },
 };
 Object.assign(METODOS.WiFiClient, METODOS.Serial);
+METODOS.WiFiClientSecure = { ...METODOS.WiFiClient, setInsecure: f(0), setCACert: f(1), setCertificate: f(1), setPrivateKey: f(1), setHandshakeTimeout: f(1) };
 METODOS.WiFiServer.available = METODOS.WiFiServer.accept = f(0, { k: 'obj', classe: 'WiFiClient' });
 /** Objetos que se criam sem argumentos. */
-const SOZINHOS = new Set(['Servo', 'WiFiClient', 'HTTPClient', 'WebServer', 'SPISettings']);
+const SOZINHOS = new Set(['Servo', 'WiFiClient', 'WiFiClientSecure', 'PubSubClient', 'HTTPClient', 'WebServer', 'SPISettings']);
 const LCD: Record<string, F> = { begin: f([0, 3]), clear: f(0), home: f(0), setCursor: f(2), write: f(1, I32), createChar: f(2), display: f(0), noDisplay: f(0), cursor: f(0), noCursor: f(0), blink: f(0), noBlink: f(0), scrollDisplayLeft: f(0), scrollDisplayRight: f(0) };
 for (const c of ['LiquidCrystal_I2C', 'LiquidCrystal']) METODOS[c] = { ...LCD, ...METODOS[c] };
-const IMPRIME = new Set(['Serial', 'LiquidCrystal_I2C', 'LiquidCrystal', 'WiFiClient']), PRONTOS = new Set(['Serial', 'Wire', 'SPI', 'WiFi']);
-const BIBLIOTECAS = new Set(['Arduino.h', 'Servo.h', 'ESP32Servo.h', 'DHT.h', 'DHT_U.h', 'Adafruit_Sensor.h', 'Wire.h', 'SPI.h', 'WiFi.h', 'WiFiClient.h', 'WiFiServer.h', 'WebServer.h', 'HTTPClient.h', 'LiquidCrystal_I2C.h', 'LiquidCrystal.h', 'math.h', 'stdint.h', 'stdio.h', 'stdlib.h', 'string.h', 'cmath', 'avr/pgmspace.h', 'pgmspace.h']);
+const IMPRIME = new Set(['Serial', 'LiquidCrystal_I2C', 'LiquidCrystal', 'WiFiClient', 'WiFiClientSecure']), PRONTOS = new Set(['Serial', 'Wire', 'SPI', 'WiFi']);
+const BIBLIOTECAS = new Set(['Arduino.h', 'Servo.h', 'ESP32Servo.h', 'DHT.h', 'DHT_U.h', 'Adafruit_Sensor.h', 'Wire.h', 'SPI.h', 'WiFi.h', 'WiFiClient.h', 'WiFiClientSecure.h', 'PubSubClient.h', 'WiFiServer.h', 'WebServer.h', 'HTTPClient.h', 'LiquidCrystal_I2C.h', 'LiquidCrystal.h', 'math.h', 'stdint.h', 'stdio.h', 'stdlib.h', 'string.h', 'cmath', 'avr/pgmspace.h', 'pgmspace.h']);
 const CONSTANTES: Record<string, { c?: string; t: T; v?: number }> = {
   true: { c: 'True', t: BOOL }, false: { c: 'False', t: BOOL }, HIGH: { t: I32, v: 1 }, LOW: { t: I32, v: 0 }, HEX: { c: '16', t: I32, v: 16 }, DEC: { c: '10', t: I32, v: 10 }, OCT: { c: '8', t: I32, v: 8 }, BIN: { c: '2', t: I32, v: 2 },
   HTTP_CODE_OK: { t: I32, v: 200, c: '200' }, NULL: { c: 'None', t: CSTR }, nullptr: { c: 'None', t: CSTR }, PI: { t: FLOAT }, M_PI: { c: 'PI', t: FLOAT }, TWO_PI: { c: '(2 * PI)', t: FLOAT }, HALF_PI: { c: '(PI / 2)', t: FLOAT }, DEG_TO_RAD: { c: '(PI / 180)', t: FLOAT }, RAD_TO_DEG: { c: '(180 / PI)', t: FLOAT }, NAN: { c: "float('nan')", t: FLOAT },
@@ -837,7 +842,7 @@ class Escritor {
       case 'id': return this.id(x);
       case 'virg': return falha(x.l, 'Vírgula no meio de uma conta não tem tradução.');
       case 'lista': return falha(x.l, 'Só sei usar chaves ao declarar uma lista.');
-      case 'cast': { const p = this.ex(x.x); return x.t.k === 'float' && p.t.k !== 'str' ? { ...p, t: FLOAT } : this.conv(p, x.t, x.l); }
+      case 'cast': { const p = this.ex(x.x); if (x.t.k === 'str' && p.t.k === 'lista' && p.t.de.k === 'int' && p.t.de.bits === 8) return at(`letras(${p.c})`, CSTR); return x.t.k === 'float' && p.t.k !== 'str' ? { ...p, t: FLOAT } : this.conv(p, x.t, x.l); }
       case 'cond': {
         const a = this.ex(x.a), b = this.ex(x.b), t = ehTexto(a.t) || ehTexto(b.t) ? (ehTexto(a.t) && ehTexto(b.t) && a.t.c && b.t.c ? CSTR : STR) : a.t.k === 'int' && b.t.k === 'int' && a.t.char && b.t.char ? CHAR : a.t.k === 'bool' && b.t.k === 'bool' ? BOOL : maior(a.t, b.t);
         return { c: `${par(this.conv(a, t, x.l), 2)} if ${par(this.cru(x.c), 2)} else ${par(this.conv(b, t, x.l), 1)}`, p: 1, t, nn: a.nn && b.nn };
@@ -870,7 +875,7 @@ class Escritor {
   private un(x: E & { e: 'un' }): P {
     if (x.op === '++' || x.op === '--') return this.dentroDaConta(x);
     const a = x.op === '!' ? this.cru(x.x) : this.ex(x.x);
-    if (!numero(a.t) && !(x.op === '!' && a.t.k === 'obj' && a.t.classe === 'WiFiClient')) falha(x.l, `O operador ${x.op} só vale para números.`);
+    if (!numero(a.t) && !(x.op === '!' && a.t.k === 'obj' && a.t.classe.startsWith('WiFiClient'))) falha(x.l, `O operador ${x.op} só vale para números.`);
     if (x.op === '!') return { c: `not ${par(a, 4)}`, p: 4, t: BOOL };
     if (x.op === '+') return a.t.k === 'bool' ? this.conv(a, I32, x.l) : a;
     const t = a.t.k === 'float' ? FLOAT : maior(a.t, I32), sem = t.k === 'int' && t.u;
@@ -1054,8 +1059,8 @@ const acaba = (s: S): boolean => s.s === 'volta' || s.s === 'siga' || (s.s === '
 
 /** Só as partes de arduino.py que o programa usa, para a placa ligar mais depressa. */
 function arduinoPara(codigo: string): string {
-  const partes = ARDUINO_PY.split(/\n(?=# ?PWM do ESP32|class Servo|DHT11, DHT22|class Wire|def tone|class SPISettings|# Wi-Fi do)/), usa = (re: RegExp) => re.test(codigo);
-  return partes.filter((p) => !(p.startsWith('# PWM do') && !usa(/\bledc/)) && !(p.startsWith('class Servo') && !usa(/\bServo\(/)) && !(p.startsWith('DHT11') && !usa(/\bDHT/)) && !(p.startsWith('class Wire') && !usa(/\b(Wire|LiquidCrystal)/)) && !(p.startsWith('class SPIS') && !usa(/\bSPI/)) && !(p.startsWith('# Wi-Fi') && !usa(/\b(?:WiFi|WebServer|HTTPClient)/))).join('\n');
+  const partes = ARDUINO_PY.split(/\n(?=# ?PWM do ESP32|class Servo|DHT11, DHT22|class Wire|def tone|class SPISettings|# Wi-Fi do|# MQTT)/), usa = (re: RegExp) => re.test(codigo);
+  return partes.filter((p) => !(p.startsWith('# PWM do') && !usa(/\bledc/)) && !(p.startsWith('class Servo') && !usa(/\bServo\(/)) && !(p.startsWith('DHT11') && !usa(/\bDHT/)) && !(p.startsWith('class Wire') && !usa(/\b(Wire|LiquidCrystal)/)) && !(p.startsWith('class SPIS') && !usa(/\bSPI/)) && !(p.startsWith('# Wi-Fi') && !usa(/\b(?:WiFi|WebServer|HTTPClient)/)) && !(p.startsWith('# MQTT') && !usa(/\bPubSub/))).join('\n');
 }
 
 export function traduzir(codigo: string, abas: Aba[] = []): Traduzido {

@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **3.4** (24/12/2026): https e MQTT simulados no ESP32, S3 e C3, em Python e nos sketches (PubSubClient, WiFiClientSecure e HTTPClient com https), com a janela MQTT para ver as mensagens e publicar. O https simulado não cifra nem confere certificado.
 - **3.3** (24/12/2026): Matemática com integral por fórmula, limites dos dois lados e no infinito, curva de encontro de duas superfícies no 3D e Meus gráficos, para guardar quantos quiser.
 - **3.2** (24/12/2026): gráfico 3D na área Matemática: superfícies z = f(x, y), equações no espaço, superfícies e curvas com parâmetro, pontos e vetores, girando com o dedo, com derivadas parciais, pontos críticos, plano tangente, integral dupla e produtos de vetores. Quinze lições de Cálculo, Álgebra Linear e Estatística abrem o gráfico do assunto.
 - **3.1** (24/12/2026): área Matemática na tela inicial, com gráfico 2D: funções, equações, regiões, curvas polares e com parâmetro, pontos e vetores, controles deslizantes, derivada, raízes, máximos e mínimos, encontros, integral, área e tabela, com exemplos por matéria. No circuito, o traço feito com o dedo no modo reto vira um fio que segue o desenho pela grade.
@@ -64,6 +65,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/cpu8086.ts`, `src/montador.ts` | processador 8086 e montador; referências do QEMU e do NASM em `teste/ref/` |
 | `src/gravador.ts`, `src/gravadorEsp.ts`, `src/usb.ts`, `src/telaUsb.ts` | gravação da placa real pela USB; o plugin nativo é `PortaUsb.java`, e os testes usam os bootloaders do [ArduinoCore-avr](https://github.com/arduino/ArduinoCore-avr) (GPL) guardados em `teste/ref/` |
 | `src/wifi.ts`, `src/telaPagina.ts` | O que está do outro lado do Wi-Fi do ESP32 e o navegador que abre a página da placa |
+| `src/mqtt.ts`, `src/telaMqtt.ts` | Servidor de MQTT simulado e a janela que mostra as mensagens e publica |
 | `src/esp32.ts`, `esp32/` | ESP32, S3 e C3: ligação com o circuito e o módulo em Rust que gera os `.wasm` de `public/esp32/` (`bash esp32/gerar.sh`) |
 | `src/kit8086.ts`, `src/tela8086.ts` | 8086 com 8255 e INT do DOS e da BIOS; painel da CPU |
 | `src/modulos.ts` | parte digital dos módulos: LCD, OLED, servo, encoder, ultrassom, DHT |

@@ -118,6 +118,10 @@ def shiftIn(d, c, ordem):
     return v
 
 # Contas com o arredondamento e os tamanhos do C.
+def letras(b):
+    b = bytes(b).split(b'\0')[0]
+    try: return b.decode()
+    except UnicodeError: return ''.join(chr(x) for x in b)
 def divide(a, b):
     q = abs(a) // abs(b)
     return q if (a < 0) == (b < 0) else -q
@@ -378,28 +382,37 @@ class _WiFi:
     def RSSI(self, i=None): return self._w.status('rssi') if i is None else self._r[i][3]
 WiFi = _WiFi()
 
+def _seguro(): # cifra, mas não confere o certificado, nem com setCACert
+    import ssl
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); c.verify_mode = ssl.CERT_NONE; return c
 class WiFiClient(_Serial):
+    _ok = False
     def __init__(self, s=None):
         self._s = s; self._b = b''; self._ms = 1000; self._fim = s is None
         if s: s.setblocking(False)
     def __bool__(self): return self.connected()
     def _enche(self):
         if self._fim or len(self._b) > 1024: return
-        try: d = self._s.recv(512)
+        try: d = self._s.read(512) if self._ok else self._s.recv(512) # o soquete com ssl não tem recv
         except OSError as e:
             if e.errno != 11: self._fim = True
             return
+        if d is None: return
         if d: self._b += d
         else: self._fim = True
     def connect(self, host, porta):
-        self.__init__(); s = socket.socket()
-        try: s.connect(socket.getaddrinfo(host, porta)[0][-1])
+        self.__init__()
+        if (porta in (443, 8883)) != self._ok: return 0 # essas portas só atendem quem usa WiFiClientSecure
+        s = socket.socket()
+        try:
+            s.connect(socket.getaddrinfo(host, porta)[0][-1])
+            if self._ok: s = _seguro().wrap_socket(s, server_hostname=host)
         except OSError: s.close(); return 0
         self.__init__(s); return 1
     def connected(self): self._enche(); return self._s is not None and (not self._fim or len(self._b) > 0)
     def _manda(self, d):
         if self._s is None: return 0
-        try: self._s.setblocking(True); self._s.sendall(d); self._s.setblocking(False)
+        try: self._s.setblocking(True); (self._s.write if self._ok else self._s.sendall)(d); self._s.setblocking(False)
         except OSError: self._fim = True; return 0
         return len(d)
     def print(self, s): return self._manda(s.encode())
@@ -409,6 +422,12 @@ class WiFiClient(_Serial):
     def stop(self):
         if self._s: self._s.close()
         self._s = None; self._fim = True
+
+class WiFiClientSecure(WiFiClient): # sem setInsecure nem certificado, a conexão falha, como na placa
+    def setInsecure(self, *a): self._ok = True
+    setCACert = setInsecure
+    def setCertificate(self, *a): pass
+    setPrivateKey = setHandshakeTimeout = setCertificate
 
 class WiFiServer:
     def __init__(self, porta=80, *a): self._porta = porta; self._l = None
@@ -477,10 +496,13 @@ class WebServer(WiFiServer):
 
 class HTTPClient:
     def __init__(self): self._h = {}; self._t = ''; self._ms = 5000
-    def begin(self, *a): self._u = a[-1]; self._h = {}; return True
+    def begin(self, *a):
+        self._u, c = (a[1], a[0]) if len(a) > 1 and isinstance(a[0], WiFiClient) else (a[0], None); self._h = {}
+        self._ok = c is None or c._ok == self._u.startswith('https'); return True
     def addHeader(self, k, v): self._h[k] = v
     def setTimeout(self, ms): self._ms = ms
     def _pede(self, m, d=None):
+        if not self._ok: self._t = ''; return -1
         import requests
         try: r = requests.request(m, self._u, data=d.encode() if d is not None else None, headers=self._h, timeout=self._ms / 1000)
         except (OSError, ValueError): self._t = ''; return -1
@@ -493,4 +515,54 @@ class HTTPClient:
     def getSize(self): return len(self._t)
     def errorToString(self, c): return 'connection refused' if c < 0 else ''
     def end(self): pass
+
+# MQTT
+class PubSubClient:
+    def __init__(self, *a):
+        self._m = None; self._cb = None; self._e = -1; self._tam = 256; self._k = 15; self._c = None; self._h = ''; self._p = 1883
+        if a and isinstance(a[0], str): self._h, self._p = a[:2]; a = a[2:]
+        for x in a:
+            if isinstance(x, WiFiClient): self._c = x
+            else: self._cb = x
+    def setServer(self, h, p): self._h = h; self._p = p
+    def setClient(self, c): self._c = c
+    def setCallback(self, f): self._cb = f
+    def setBufferSize(self, n): self._tam = n; return True
+    def getBufferSize(self): return self._tam
+    def setKeepAlive(self, s): self._k = s
+    def setSocketTimeout(self, s): pass
+    def state(self): return self._e
+    def connected(self): return self._m is not None
+    def _caiu(self, e): self._m = None; self._e = e; return False
+    def connect(self, nome, *a):
+        from umqtt.simple import MQTTClient, MQTTException
+        u = s = None
+        if len(a) in (2, 6, 7): u, s = a[:2]; a = a[2:]
+        if self._c is None or self._c._ok != (self._p == 8883): return self._caiu(-2)
+        m = MQTTClient(nome.encode(), self._h, self._p, u.encode() if u else None, (s or '').encode(), self._k, ssl=_seguro() if self._c._ok else None); m.set_callback(self._chegou)
+        if a: m.set_last_will(a[0].encode(), a[3].encode(), bool(a[2]), a[1])
+        try: m.connect()
+        except MQTTException as e: return self._caiu(e.args[0])
+        except OSError: return self._caiu(-2)
+        self._m = m; self._e = 0; return True
+    def disconnect(self):
+        if self._m: self._m.disconnect()
+        self._caiu(-1)
+    def _chegou(self, t, b):
+        if self._cb and len(t) + len(b) + 7 <= self._tam: self._cb(t.decode(), bytearray(b + b'\0'), len(b))
+    def _faz(self, f, *a):
+        if not self._m: return False
+        try: self._m.sock.setblocking(True); f(*a); return True
+        except OSError: return self._caiu(-3)
+    def loop(self): return self._m is not None and self._faz(self._m.check_msg)
+    def publish(self, t, d, *a):
+        t = t.encode(); d = d.encode() if isinstance(d, str) else bytes(d)
+        if a and not isinstance(a[0], bool): d = d[:a[0]]; a = a[1:]
+        return self._m is not None and len(t) + len(d) + 7 <= self._tam and self._faz(self._m.publish, t, d, bool(a and a[0])) # maior que isso, a biblioteca não envia
+    def subscribe(self, t, q=0): return self._m is not None and self._faz(self._m.subscribe, t.encode(), q)
+    def unsubscribe(self, t): return self._faz(self._larga, t.encode())
+    def _larga(self, t):
+        m = self._m; m.pid += 1; m.sock.write(bytes((0xa2, len(t) + 4, m.pid >> 8 & 255, m.pid & 255, 0, len(t))) + t) # o tópico cabe em 123 letras
+        while m.wait_msg() != 0xb0: pass
+        m.sock.read(3)
 `;

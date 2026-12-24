@@ -1,11 +1,12 @@
 // O outro lado do Wi-Fi do ESP32: um servidor de testes para a placa acessar e um navegador que acessa a placa. Nada sai do aparelho.
 import type { Aba } from './compilador.ts';
 import type { Rede } from './esp32.ts';
+import { ServidorMqtt, type Cliente } from './mqtt.ts';
 
 /** Páginas servidas pelo programa ficam em http://10.0.2.15, o endereço que a rede dá à placa. */
 export const IP_PLACA = '10.0.2.15';
 export interface Resposta { status: number; tipo: string; corpo: string; /** O corpo com um caractere por byte. */ bruto: string; cabecalhos: Record<string, string> }
-interface Conexao { paraPlaca: number[]; daPlaca: number[]; /** Nada mais vai para a placa. */ acabou: boolean; pronto?: (r: Resposta | Error) => void }
+interface Conexao { paraPlaca: number[]; daPlaca: number[]; /** Nada mais vai para a placa. */ acabou: boolean; pronto?: (r: Resposta | Error) => void; mqtt?: Cliente }
 
 const latim = (b: number[]) => { let s = ''; for (const x of b) s += String.fromCharCode(x); return s; };
 const utf8 = (s: string) => new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)));
@@ -49,10 +50,14 @@ export class RedeSimulada implements Rede {
   /** Portas que a placa tentou e não existem aqui, para avisar uma vez. */
   recusadas = new Set<number>();
 
+  readonly mqtt = new ServidorMqtt();
+
   private nova(c: Conexao) { do this.n = (this.n % 0xffff) + 1; while (this.con.has(this.n)); this.con.set(this.n, c); return this.n; }
   abrir(_: number, porta: number) {
-    if (porta !== 80) { this.recusadas.add(porta); return 0; }
-    return this.nova({ paraPlaca: [], daPlaca: [], acabou: false });
+    const c: Conexao = { paraPlaca: [], daPlaca: [], acabou: false };
+    if (porta === 1883 || porta === 8883) c.mqtt = this.mqtt.novo((b) => c.paraPlaca.push(...b), () => { c.acabou = true; });
+    else if (porta !== 80 && porta !== 443) { this.recusadas.add(porta); return 0; }
+    return this.nova(c);
   }
   escrever(id: number, b: Uint8Array) {
     const c = this.con.get(id);
@@ -60,6 +65,7 @@ export class RedeSimulada implements Rede {
     return b.length;
   }
   private conferir(c: Conexao, fechou: boolean) {
+    if (c.mqtt) { if (!c.acabou) this.mqtt.receber(c.mqtt, c.daPlaca); if (fechou) this.mqtt.caiu(c.mqtt); return; }
     if (c.pronto) {
       const r = lerHttp(c.daPlaca, fechou);
       if (r) this.entregar(c, { status: Number(r.linha.split(' ')[1]) || 200, tipo: r.cab['content-type'] ?? 'text/html', corpo: r.corpo, bruto: r.bruto, cabecalhos: r.cab });
@@ -90,6 +96,29 @@ export class RedeSimulada implements Rede {
   }
 }
 
+/** Troca o ssl da placa por um que não cifra: o outro lado é este arquivo, sem certificado para conferir. As linhas do programa seguem como se fosse a conexão segura. */
+// shortcut: uma conexão sem ssl nas portas 443 e 8883 também é aceita em Python; numa placa de verdade ela falha. Trocar se um dia houver TLS deste lado.
+export const SSL_PY = `def _f():
+    import sys
+    class C:
+        verify_mode = 0
+        check_hostname = False
+        def __init__(self, *a): pass
+        def wrap_socket(self, s, *a, **k): return s
+        def load_verify_locations(self, *a, **k): pass
+        load_cert_chain = set_ciphers = load_verify_locations
+        def get_ciphers(self): return []
+    class M:
+        SSLContext = C
+        CERT_NONE, CERT_OPTIONAL, CERT_REQUIRED = 0, 1, 2
+        PROTOCOL_TLS_CLIENT, PROTOCOL_TLS_SERVER = 0, 1
+        wrap_socket = lambda s, *a, **k: s
+    sys.modules['ssl'] = sys.modules['tls'] = M
+_f()
+del _f
+`;
+/** O programa usa MQTT? */
+export const usaMqtt = (codigo: string, abas: Aba[] = []) => [codigo, ...abas.map((a) => a.codigo)].some((c) => /mqtt|PubSubClient/i.test(c));
 /** O programa usa o Wi-Fi? */
 export const usaWifi = (codigo: string, abas: Aba[] = []) => [codigo, ...abas.map((a) => a.codigo)].some((c) => /^\s*(?:import|from)\s+.*\bnetwork\b/m.test(c));
 

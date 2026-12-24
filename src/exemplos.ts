@@ -400,6 +400,40 @@ while True:
     c.sendall((PAGINA % (sensor.temperature(), sensor.humidity(), "ligado" if led() else "desligado")).replace("\\n", "\\r\\n"))
     c.close()
 `;
+const ESP_MQTT = `# A placa publica a temperatura por MQTT e obedece ao tópico casa/luz.
+# Rode, espere "pronto" na serial, toque em MQTT e publique 1 ou 0 em casa/luz.
+import network, time, dht
+from machine import Pin
+from umqtt.simple import MQTTClient
+
+led = Pin(23, Pin.OUT)
+sensor = dht.DHT22(Pin(27))
+
+wifi = network.WLAN(network.STA_IF)
+wifi.active(True)
+wifi.connect("Simulador")          # na placa de verdade: o nome da sua rede e a senha
+while not wifi.isconnected():
+    time.sleep_ms(100)
+
+def chegou(topico, mensagem):
+    print("chegou", topico.decode(), mensagem.decode())
+    led(mensagem == b"1")
+
+mqtt = MQTTClient("minha-placa", "test.mosquitto.org")   # na placa de verdade: o seu servidor
+mqtt.set_callback(chegou)
+mqtt.connect()
+mqtt.subscribe(b"casa/luz")
+print("pronto")
+
+antes = time.ticks_ms()
+while True:
+    mqtt.check_msg()               # chama a função chegou se houver mensagem
+    if time.ticks_diff(time.ticks_ms(), antes) > 2000:
+        antes = time.ticks_ms()
+        sensor.measure()
+        mqtt.publish(b"casa/temperatura", b"%.1f" % sensor.temperature())
+    time.sleep_ms(20)
+`;
 const ESP_TOQUE = `# Encoste o dedo no sensor: o LED acende enquanto você segura.
 from machine import Pin, TouchPad
 import time
@@ -634,6 +668,8 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'di
     ['esp321.IO34 pot1.cursor', 'esp321.GND pot1.b -80,-210', 'esp321.3V3 pot1.a 180,-210', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130'], { codigo: ESP_ARDUINO }) },
   { grupo: 'esp32', sobre: 'Wi-Fi: uma página que acende o LED e mostra a temperatura', projeto: () => monta('ESP32: página web', [['esp32', 0, 0], ['dht', -20, -210], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
     ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND -80,-105 0,-105', 'esp321.3V3 dht1.VCC 180,-120 -40,-120', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130'], { codigo: ESP_PAGINA }) },
+  { grupo: 'esp32', sobre: 'MQTT: publica a temperatura e acende o LED por mensagem', projeto: () => monta('ESP32: MQTT', [['esp32', 0, 0], ['dht', -20, -210], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
+    ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND -80,-105 0,-105', 'esp321.3V3 dht1.VCC 180,-120 -40,-120', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130'], { codigo: ESP_MQTT }) },
   { grupo: 'esp32', sobre: 'Encoste o dedo no sensor e o LED acende', projeto: () => monta('ESP32: sensor de toque', [['esp32', 0, 0], ['toque', -60, 180, 2], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
     ['esp321.IO4 toque1.pad', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130'], { codigo: ESP_TOQUE }) },
   { grupo: 'esp32', sobre: 'DHT22 e OLED por I2C: toque no sensor e mude a temperatura', projeto: () => monta('ESP32: temperatura no OLED', [['esp32', 0, 0], ['dht', -20, -210], ['oled', 100, 290]],
