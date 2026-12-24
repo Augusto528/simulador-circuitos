@@ -57,9 +57,13 @@ export async function importar(arquivos: Arquivo[]): Promise<Importado> {
   for (const a of arquivos) {
     if (a.dados[0] === 0x50 && a.dados[1] === 0x4b) { lista.push(...await abrirZip(a.dados)); nome ||= semFim(a.nome); } else lista.push(a);
   }
-  // Fica a pasta mais rasa que tem o desenho ou o sketch.
-  const alvo = lista.filter((a) => /(^|\/)diagram.*\.json$|\.(ino|py)$/i.test(a.nome)).sort((a, b) => a.nome.split('/').length - b.nome.split('/').length)[0];
-  if (alvo) lista = lista.filter((a) => pasta(a.nome) === pasta(alvo.nome));
+  // O celular às vezes salva "main.ino (1)" ou "main.ino.txt".
+  lista = lista.map((a) => ({ ...a, nome: a.nome.replace(/(\.(?:ino|py|cpp|c|hpp|h))(?: ?\(\d+\))?(?:\.txt)?$/i, '$1') }));
+  // Ficam a pasta mais rasa do desenho e a do código, que pode ser outra, como src/. O nome do arquivo não importa, só a extensão.
+  const rasa = (e: RegExp) => lista.filter((a) => e.test(a.nome)).sort((a, b) => a.nome.split('/').length - b.nome.split('/').length)[0];
+  const desenhado = rasa(/(^|\/)diagram[^/]*\.json$/i), junto = desenhado && lista.some((a) => /\.(ino|py|cpp)$/i.test(a.nome) && pasta(a.nome) === pasta(desenhado.nome));
+  const pastas = [desenhado, junto ? undefined : rasa(/\.(ino|py)$/i) ?? rasa(/\.cpp$/i)].flatMap((a) => (a ? [pasta(a.nome)] : []));
+  if (pastas.length) lista = lista.filter((a) => pastas.includes(pasta(a.nome)));
   const fontes = lista.map((a) => ({ nome: base(a.nome), texto: texto(a.dados) }));
 
   const avisos: string[] = [];
@@ -71,9 +75,13 @@ export async function importar(arquivos: Arquivo[]): Promise<Importado> {
   }
 
   const inos = fontes.filter((f) => /\.ino$/i.test(f.nome)).sort((a, b) => a.nome.localeCompare(b.nome)), pys = fontes.filter((f) => /\.py$/i.test(f.nome));
-  if (!desenho && !inos.length && !pys.length) throw new Error('Não achei nada que o app saiba abrir. Ele aceita projetos do app, sketches .ino, programas .py do Pico ou do ESP32, e o diagram.json ou o .zip do Wokwi.');
-  // Um sketch com várias abas .ino começa pela que tem o nome da pasta, ou pela que tem o setup.
-  const principal = inos.find((f) => /^sketch\.ino$/i.test(f.nome)) ?? inos.find((f) => /\bvoid\s+setup\s*\(/.test(f.texto)) ?? inos[0], main = pys.find((f) => f.nome === 'main.py') ?? pys[0];
+  const temSetup = (f: { texto: string }) => /\bvoid\s+setup\s*\(/.test(f.texto), cpps = inos.length ? [] : fontes.filter((f) => /\.cpp$/i.test(f.nome) && temSetup(f));
+  if (!desenho && !inos.length && !pys.length && !cpps.length) throw new Error('Não achei nada que o app saiba abrir. Ele aceita projetos do app, sketches .ino ou .cpp, programas .py do Pico ou do ESP32, e o diagram.json ou o .zip do Wokwi.');
+  // Com mais de um candidato, o nome desempata: sketch, main ou o do projeto. Outro .ino só entra como aba se não tiver o próprio setup.
+  const nomes = ['sketch', 'main', nome.toLowerCase()], preferido = <T extends { nome: string }>(l: T[]) => nomes.flatMap((n) => l.filter((f) => semFim(f.nome).toLowerCase() === n))[0] ?? l[0];
+  const comSetup = inos.filter(temSetup), principal = preferido(comSetup.length ? comSetup : inos) ?? preferido(cpps), abasIno = inos.filter((f) => f !== principal && !temSetup(f));
+  const importado = (f: { nome: string }) => pys.some((k) => k !== f && new RegExp(`^\\s*(?:import|from)\\s+${semFim(f.nome).replace(/\W/g, '\\$&')}\\b`, 'm').test(k.texto));
+  const main = pys.find((f) => f.nome.toLowerCase() === 'main.py') ?? preferido(pys.filter((f) => !importado(f))) ?? pys[0];
 
   const c = desenho ? converterWokwi(desenho) : undefined;
   if (c) avisos.push(...c.avisos);
@@ -81,20 +89,20 @@ export async function importar(arquivos: Arquivo[]): Promise<Importado> {
   const soPlaca = principal ? 'uno' : /\b(esp32|esp|network|espnow|ATTN_\w+|DAC|TouchPad)\b/.test(main?.texto ?? '') ? 'esp32' : 'pico';
   if (c) { p.pecas = c.pecas; p.fios = c.fios; } else p.pecas.push(novaPeca(soPlaca, 0, 0, []));
   const placa = c ? c.placa : soPlaca, python = (placa && emPython(placa)) || (!placa && !principal && !!main);
-  const abas: Aba[] = [], fora: string[] = [];
+  const abas: Aba[] = [], fora = python ? [] : inos.filter((f) => f !== principal && !abasIno.includes(f)).map((f) => f.nome);
   if (python) {
     p.codigo = main?.texto ?? codigoVazio('pico');
     if (principal || (c && fontes.some((f) => /\.(c|cpp)$/i.test(f.nome)))) avisos.unshift('Esta placa roda MicroPython aqui. O código em C++ deste projeto não veio: reescreva em Python ou troque a placa por um Uno.');
   } else {
-    p.codigo = principal ? [principal, ...inos.filter((f) => f !== principal)].map((f) => f.texto).join('\n') : codigoVazio(placa ?? 'uno');
+    p.codigo = principal ? [principal, ...abasIno].map((f) => f.texto).join('\n') : codigoVazio(placa ?? 'uno');
     if (!principal && c?.placa) avisos.push('O arquivo aberto só tem o desenho. Cole o código do sketch na aba Código.');
   }
   for (const f of fontes) {
-    if (f === main && python) continue;
+    if (f === (python ? main : principal)) continue;
     if (!(python ? /\.py$/i : /\.(h|hpp|cpp|c)$/i).test(f.nome)) continue;
     if (NOME_ABA.test(f.nome) && !abas.some((a) => a.nome === f.nome)) abas.push({ nome: f.nome, codigo: f.texto }); else fora.push(f.nome);
   }
-  if (fora.length) avisos.push(`Arquivos de código que o app não aceita e ficaram de fora: ${fora.join(', ')}.`);
+  if (fora.length) avisos.push(`Arquivos de código que ficaram de fora, por não serem aceitos ou por serem outro sketch: ${fora.join(', ')}.`);
   if (abas.length) p.abas = abas;
   if (!python && /#\s*include\s*[<"](?:WiFi|BluetoothSerial|esp_|ESP32|BLE)/.test(p.codigo)) avisos.push('O código usa recursos do ESP32, como Wi-Fi ou Bluetooth, e não compila para as placas do Arduino.');
   // Passa pela mesma conferência de um projeto do app.

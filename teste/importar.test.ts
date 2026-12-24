@@ -125,3 +125,19 @@ test('.ino, .py, projeto do app e arquivos ruins', async () => {
   await assert.rejects(importar([arq('diagram.json', '{"parts": [')]), /quebrado/);
   await assert.rejects(importar([{ nome: 'x.zip', dados: new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]) }]), /Não consegui abrir o .zip/);
 });
+
+test('o código entra pela extensão, qualquer que seja o nome', async () => {
+  const LED = { parts: [{ type: 'wokwi-arduino-uno', id: 'u' }, { type: 'wokwi-led', id: 'l' }], connections: [['u:13', 'l:A'], ['u:GND.1', 'l:C']] };
+  const COD = 'void setup() {}\nvoid loop() {}\n', arq = (nome: string, t: unknown) => ({ nome, dados: new TextEncoder().encode(typeof t === 'string' ? t : JSON.stringify(t)) });
+  const abre = async (...a: [string, unknown][]) => (await importar(a.map(([n, t]) => arq(n, t))));
+  for (const n of ['main.ino', 'sketches.ino', 'Meu projeto.INO', 'main.ino (1)', 'main.ino.txt', 'main.cpp', 'src/main.cpp', 'codigo/farol.ino']) {
+    const { projeto, avisos } = await abre(['diagram.json', LED], [n, COD]);
+    assert.deepEqual([projeto.codigo, projeto.abas, projeto.pecas[0].tipo, avisos], [COD, undefined, 'uno', []], n);
+  }
+  assert.equal((await abre(['robo.cpp', COD])).projeto.codigo, COD);
+  // Dois sketches completos: o nome desempata e o outro é avisado. Aba .ino sem setup entra junto.
+  const dois = await abre(['antigo.ino', COD + '// velho'], ['main.ino', COD], ['zeta.ino', 'int f() { return 1; }']);
+  assert.equal(dois.projeto.codigo, COD + '\nint f() { return 1; }'); assert.match(dois.avisos[0], /antigo\.ino/);
+  const py = await abre(['farol.py', 'import led\nled.liga()'], ['ajuda.txt', 'x'], ['led.py', 'def liga(): pass']);
+  assert.equal(py.projeto.codigo, 'import led\nled.liga()'); assert.deepEqual(py.projeto.abas?.map((a) => a.nome), ['led.py']);
+});
