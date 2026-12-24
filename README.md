@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ## Versões
 
+- **1.7** (24/12/2026): Raspberry Pi Pico com MicroPython 1.26, sem internet: pinos em 3,3 V com aviso de tensão e corrente demais, conversor analógico, PWM, I2C, DHT22, OLED, arquivos .py em abas, erro com a linha e linha de comando do Python quando o programa acaba. Três exemplos.
 - **1.6** (24/12/2026): visual novo. Tela inicial com um osciloscópio vivo (mexa no resistor e abra o circuito), exemplos em três grupos, trilha do curso por período com o progresso, calculadoras por área, miniaturas das lições com o resultado de verdade, tema claro e escuro refeitos e ícone novo.
 - **1.5** (24/12/2026): eletromagnetismo, comunicações e Laboratório de Controle: quinze calculadoras (linhas de campo, método numérico, bobinas, circuito magnético, ondas planas, refração, carta de Smith, reflexões em cabos, guias, fibra, rádio, AM e FM, modulação digital, códigos de linha, tráfego); gerador com ondas AM e FM; 34 lições e 85 exercícios de seis disciplinas.
 - **1.4** (24/12/2026): instalações e eficiência energética: dez calculadoras (condutores e disjuntor pela NBR 5410, curto-circuito, luminotécnica, fator de potência, partida de motores, relés, hastes de aterramento, proteção contra raios, conta de energia e viabilidade); 17 lições e 48 exercícios de Instalações Prediais, Instalações Industriais e Eficiência Energética.
@@ -42,6 +43,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/ativos.ts` | transistores e amp-op: corrente e derivadas para o Newton |
 | `src/pecas.ts` | catálogo: para criar uma peça, acrescente uma entrada aqui |
 | `src/uno.ts`, `src/compilador.ts` | CPU (avr8js) e compilador (avr-gcc em WebAssembly) |
+| `src/pico.ts`, `src/romPico.ts`, `public/pico/` | Raspberry Pi Pico (rp2040js), a memória de partida escrita aqui e o firmware MicroPython 1.26.1, compilado sem mudanças de github.com/micropython/micropython (`make BOARD=RPI_PICO`) |
 | `src/cpu8086.ts`, `src/montador.ts` | processador 8086 e montador; referências do QEMU e do NASM em `teste/ref/` |
 | `src/kit8086.ts`, `src/tela8086.ts` | 8086 com 8255 e INT do DOS e da BIOS; painel da CPU |
 | `src/modulos.ts` | parte digital dos módulos: LCD, OLED, servo, encoder, ultrassom, DHT |
@@ -70,4 +72,4 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 
 A chave de assinatura (`debug.keystore`, em `~/.android/`) não fica no repositório; está nos arquivos do projeto, em `simulador/chaves/`, e no segredo `CHAVE_ASSINATURA` do GitHub. Assine sempre com ela: com outra, o Android exige desinstalar, e os projetos do app se perdem.
 
-Bibliotecas: avr8js e CodeMirror (MIT), fonte Atkinson Hyperlegible (OFL), Capacitor (MIT), avr-gcc-wasm (GPL, com núcleo Arduino LGPL).
+Bibliotecas: avr8js, rp2040js e CodeMirror (MIT), MicroPython (MIT; as licenças do firmware estão em `public/pico/LICENCAS.txt`), fonte Saira (OFL), fonte Atkinson Hyperlegible (OFL), Capacitor (MIT), avr-gcc-wasm (GPL, com núcleo Arduino LGPL).

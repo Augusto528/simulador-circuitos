@@ -1,6 +1,6 @@
 {
   "name": "simulador",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,7 @@
     "@capacitor/filesystem": "^8.1.7",
     "@capacitor/share": "^8.0.4",
     "@codemirror/lang-cpp": "^6.0.3",
+    "@codemirror/lang-python": "^6.2.1",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.4",
@@ -25,7 +26,8 @@
     "@fontsource/atkinson-hyperlegible-next": "^5.3.1",
     "@lezer/highlight": "^1.2.5",
     "avr8js": "^0.21.1",
-    "codemirror": "^6.0.2"
+    "codemirror": "^6.0.2",
+    "rp2040js": "^1.4.4"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.7.2",

@@ -75,7 +75,7 @@ export class TelaAnalise {
         (a.temDiodo || a.ativos.length) && (this.modo === 'bode' || this.f) ? 'Diodo, LED, transistor e amp-op entram linearizados no ponto de operação: vale para sinais pequenos, que não saturam.' : '',
         this.modo !== 'bode' && this.f && p.pecas.some((q) => q.tipo === 'gerador' && q.v.onda !== 'seno') ? 'De onda não senoidal entra só a fundamental.' : '',
         p.pecas.some((q) => q.tipo === 'scr' || q.tipo === 'triac') ? 'Tiristores entram apagados: para vê-los conduzir, rode o circuito.' : '',
-        p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'Da placa entram só 5V e 3V3; os pinos digitais contam como desligados.' : '',
+        p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'Da placa entram só as alimentações (5V, VBUS e 3V3); os pinos digitais contam como desligados.' : '',
         p.pecas.some((q) => TIPOS[q.tipo].modulo) ? 'Dos módulos e circuitos digitais entra só o consumo; a parte lógica fica de fora.' : '',
         this.modo !== 'bode' ? 'Voltímetros, wattímetros e canais não carregam o circuito nesta conta.' : '',
       ].filter(Boolean);

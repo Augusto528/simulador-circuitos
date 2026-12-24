@@ -5,7 +5,7 @@ import { avancar, ehAtivo, limitar, linear, regiao, trecho, type Ativo, type Est
 import { ABERTO, ErroCircuito, FECHADO, type Elemento } from './mna.ts';
 import { nomeCurto, pinoNoMundo, TIPOS, type Peca } from './pecas.ts';
 import type { Projeto } from './projeto.ts';
-import { numerarNos } from './simulacao.ts';
+import { ALIMENTA, numerarNos } from './simulacao.ts';
 import { raizesDe, type Fatores } from './polinomio.ts';
 import { mostrarValor } from './valor.ts';
 import { cx, grau, menos, modulo, polar, sobre, soma, vezes, type Cx } from './complexo.ts';
@@ -90,7 +90,7 @@ export class Analise {
         if (e.t !== 'P') this.ramos.push({ ...e, peca: q.id, nome: nomeCurto(q) + (t.partes ? ` ${t.partes[i]}` : '') });
       });
       // Do Uno entram só as alimentações; os pinos digitais ficam como entradas.
-      if (t.placa) for (const [k, v] of [['5V', 5], ['3V3', 3.3]] as const) {
+      if (t.placa) for (const [k, v] of Object.entries(ALIMENTA)) {
         if (!ligado(`${q.id}.${k}`)) continue;
         const meio = this.nos++;
         this.ramos.push({ t: 'V', a: meio, b: 0, v: () => v, peca: q.id, nome: `Placa ${k}` }, { t: 'R', a: meio, b: no.get(`${q.id}.${k}`)!, r: 0.05, peca: q.id, nome: `Placa r${k}` });

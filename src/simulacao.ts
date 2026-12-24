@@ -9,7 +9,10 @@ import { Uno } from './uno.ts';
 import type { EEPROMMemoryBackend } from 'avr8js';
 import { Kit8086 } from './kit8086.ts';
 import type { Programa } from './montador.ts';
+import { Pico, type ProgramaPico } from './pico.ts';
 
+/** Pinos de alimentação das placas; VBUS são os 5 V da USB no Pico. */
+export const ALIMENTA: Record<string, number> = { '5V': 5, VBUS: 5, '3V3': 3.3 };
 const PASSO_MAX = 50e-6;
 const chave = (peca: string, pino: string) => `${peca}.${pino}`;
 
@@ -43,7 +46,7 @@ export function numerarNos(p: Projeto): { no: Map<string, number>; total: number
 
 export class Simulacao {
   circ: Circuito;
-  uno?: Uno | Kit8086;
+  uno?: Uno | Kit8086 | Pico;
   avisos = new Set<string>();
   passoMax = PASSO_MAX;
   private no: Map<string, number>;
@@ -59,15 +62,15 @@ export class Simulacao {
   private tMedida = 0.1;
   private p: Projeto;
 
-  /** `programa`: o .hex do Arduino ou o que o montador do 8086 devolveu. */
-  constructor(p: Projeto, programa?: string | Programa, eeprom?: EEPROMMemoryBackend) {
+  /** `programa`: o .hex do Arduino, o que o montador do 8086 devolveu ou o código em Python do Pico. */
+  constructor(p: Projeto, programa?: string | Programa | ProgramaPico, eeprom?: EEPROMMemoryBackend) {
     this.p = p;
     const { no, total } = numerarNos(p);
     this.no = no;
     let nos = total;
     const els: Elemento[] = [];
     const uno = p.pecas.find((q) => TIPOS[q.tipo].placa);
-    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
+    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom) : 'firmware' in programa ? new Pico(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
     const ligados = new Set(p.fios.flatMap((f) => [chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino)]));
 
     for (const q of p.pecas) {
@@ -78,8 +81,8 @@ export class Simulacao {
     if (uno) for (const { n } of TIPOS[uno.tipo].pinos) {
       if (!ligados.has(chave(uno.id, n)) || n.startsWith('GND')) continue;
       const a = no.get(chave(uno.id, n))!;
-      if (n !== '5V' && n !== '3V3') this.pinosUno.push({ pino: n, no: a, el: els.length });
-      const v = n === '3V3' ? 3.3 : n === '5V' ? 5 : 0;
+      if (!ALIMENTA[n]) this.pinosUno.push({ pino: n, no: a, el: els.length });
+      const v = ALIMENTA[n] ?? 0;
       els.push({ t: 'P', a, b: 0, v, r: v ? 0.05 : 1e9 });
     }
     this.circ = new Circuito(nos, els);
@@ -102,12 +105,17 @@ export class Simulacao {
       const noFio = [...this.modulos].flatMap(([id, m]) => (m.i2c && no2(id, 'SDA', 'A4') && no2(id, 'SCL', 'A5') ? [m.i2c] : []));
       this.uno.i2c = () => noFio;
     }
+    if (this.uno instanceof Pico && uno) {
+      const { uno: pico } = this, gps = TIPOS.pico.pinos.map((k) => k.n).filter((n) => n.startsWith('GP')), no2 = (id: string, a: string) => gps.filter((g) => no.get(chave(id, a)) === no.get(chave(uno.id, g)));
+      for (const { pino } of this.pinosUno) pico.ligados.add(pino);
+      for (const [id, m] of this.modulos) if (m.i2c) for (const sda of no2(id, 'SDA')) for (const scl of no2(id, 'SCL')) pico.ligarPeca(sda, scl, m.i2c);
+    }
     if (this.uno) {
       this.uno.aoMudar = () => {
         // O circuito chega até agora com os níveis antigos; só então os novos entram.
         this.circ.avancar(this.uno!.tempo, this.passoMax);
         this.acionarPinos();
-        if (this.uno instanceof Uno && this.pinosUno.some(({ el }) => { const e = this.circ.els[el]; return e.t === 'P' && e.r > 1e4; })) this.uno.conferirEm(1e-6);
+        if (!(this.uno instanceof Kit8086) && this.pinosUno.some(({ el }) => { const e = this.circ.els[el]; return e.t === 'P' && e.r > 1e4; })) this.uno!.conferirEm(1e-6);
       };
       this.acionarPinos();
     }
@@ -223,7 +231,7 @@ export class Simulacao {
         uno.executarAte(alvo);
         const pausa = uno.pausada;
         // O Uno pode parar antes de `alvo` para conferir as entradas; o circuito não passa na frente dele.
-        circ.avancar(pausa || uno instanceof Uno ? uno.tempo : Math.max(alvo, uno.tempo), passoMax);
+        circ.avancar(pausa || !(uno instanceof Kit8086) ? uno.tempo : Math.max(alvo, uno.tempo), passoMax);
         this.lerPinos();
         if (pausa) return;
       } else circ.avancar(alvo, passoMax);
@@ -262,9 +270,12 @@ export class Simulacao {
       this.carga.set(q.id, { q: els.map((e) => e.q), t: this.circ.t, i });
       if (['led', 'rgb', 'display7'].includes(q.tipo) && i.some((x) => x > 0.03)) this.avisos.add('Corrente acima de 30 mA num LED: na bancada ele queimaria. Aumente o resistor.');
     }
-    for (const { pino, el } of this.pinosUno) {
+    const pico = this.uno instanceof Pico;
+    for (const { pino, no, el } of this.pinosUno) {
       const i = Math.abs(this.circ.els[el].i0);
-      if (this.kit ? i > 0.01 : i > 0.04) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} do Arduino passou de 40 mA, o limite do ATmega328P.`);
+      if (pico && this.circ.tensao(no) > 3.7) this.avisos.add(`${pino} do Pico recebeu mais de 3,3 V. Na bancada isso queima a placa: use um divisor de tensão.`);
+      if (pico && i > 0.012) this.avisos.add(`${pino} do Pico passou de 12 mA, o máximo que ele fornece. Aumente o resistor ou use um transistor.`);
+      if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} do Arduino passou de 40 mA, o limite do ATmega328P.`);
     }
   }
 

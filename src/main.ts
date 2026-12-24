@@ -7,6 +7,9 @@ import { EEPROMMemoryBackend } from 'avr8js';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { cpp } from '@codemirror/lang-cpp';
+import { python } from '@codemirror/lang-python';
+import { codigoVazio, intocado } from './exemplos.ts';
+import { carregarFirmware, Pico, type ProgramaPico } from './pico.ts';
 import { TelaAnalise } from './telaAnalise.ts';
 import { compilar, NOME_ABA, type ErroLinha } from './compilador.ts';
 import { Depuracao } from './depurar.ts';
@@ -48,11 +51,13 @@ function painel() {
   const asm = projeto.pecas.some((q) => q.tipo === 'm8086');
   const uno = !asm && $('main').hasAttribute('data-uno');
   if (!uno && $('main').hasAttribute('data-depurar')) depurando(false);
-  if (asm !== $('main').hasAttribute('data-asm')) {
-    for (const e of ['main', 'header']) $(e).toggleAttribute('data-asm', asm);
-    editor.dispatch({ effects: lingua.reconfigure(linguagem(asm)) });
+  const pico = projeto.pecas.some((q) => q.tipo === 'pico');
+  if (asm !== $('main').hasAttribute('data-asm') || pico !== $('main').hasAttribute('data-pico')) {
+    for (const e of ['main', 'header']) { $(e).toggleAttribute('data-asm', asm); $(e).toggleAttribute('data-pico', pico); }
+    if (pico) depurando(false); else listarArquivos();
+    editor.dispatch({ effects: lingua.reconfigure(linguagem()) });
     $('[data-aba=serial]').textContent = asm ? 'Saída' : 'Serial';
-    $<HTMLInputElement>('#entrada').placeholder = asm ? 'Teclas para o programa' : 'Enviar para o Arduino';
+    $<HTMLInputElement>('#entrada').placeholder = asm ? 'Teclas para o programa' : pico ? 'Enviar para o Pico' : 'Enviar para o Arduino';
     $('[data-aba=cpu]').textContent = asm ? 'CPU' : 'Depurar';
     mostrarCpu(false);
   }
@@ -126,8 +131,8 @@ const cores = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.comment, color: 'var(--c-nota)' }, { tag: tags.function(tags.variableName), color: 'var(--c-nome)' },
 ]));
 const lingua = new Compartment();
-const linguagem = (asm: boolean) => (asm ? assembly : [cpp(), depuravel]);
-const novoEstado = (texto: string) => EditorState.create({ doc: texto, extensions: [basicSetup, lingua.of(linguagem($('main').hasAttribute('data-asm'))), cores, EditorView.updateListener.of((u) => {
+const linguagem = () => ($('main').hasAttribute('data-asm') ? assembly : $('main').hasAttribute('data-pico') ? python() : [cpp(), depuravel]);
+const novoEstado = (texto: string) => EditorState.create({ doc: texto, extensions: [basicSetup, lingua.of(linguagem()), cores, EditorView.updateListener.of((u) => {
   levarParadas();
   if (!u.docChanged) return;
   const a = projeto.abas?.find((k) => k.nome === arquivo);
@@ -149,19 +154,20 @@ function abrirArquivo(nome: string) {
 }
 function listarArquivos() {
   const c = $('#arquivos'), nomes = ['sketch', ...(projeto.abas ?? []).map((a) => a.nome)];
-  const abas = nomes.map((n) => { const b = botao(n, () => abrirArquivo(n)); b.setAttribute('aria-pressed', String(n === arquivo)); return b; });
+  const abas = nomes.map((n) => { const b = botao(n === 'sketch' && $('main').hasAttribute('data-pico') ? 'main.py' : n, () => abrirArquivo(n)); b.setAttribute('aria-pressed', String(n === arquivo)); return b; });
   const nova = botao('+ Aba', () => {
     const i = document.createElement('input');
-    i.placeholder = 'sensor.h'; i.autocapitalize = 'none'; i.autocomplete = 'off'; i.setAttribute('aria-label', 'Nome da aba, terminado em .h ou .cpp');
+    const py = $('main').hasAttribute('data-pico'), fim = py ? '.py' : '.h ou .cpp';
+    i.placeholder = py ? 'sensor.py' : 'sensor.h'; i.autocapitalize = 'none'; i.autocomplete = 'off'; i.setAttribute('aria-label', `Nome da aba, terminado em ${fim}`);
     nova.replaceWith(i); i.focus();
     i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
     i.onblur = () => {
       const nome = i.value.trim();
-      if (nome && !NOME_ABA.test(nome)) avisar('O nome da aba precisa terminar em .h ou .cpp, sem espaço nem acento.');
+      if (nome && (!NOME_ABA.test(nome) || nome.endsWith('.py') !== py || nome === 'main.py')) avisar(`O nome da aba precisa terminar em ${fim}, sem espaço nem acento.`);
       else if (nomes.includes(nome)) avisar(`Já existe uma aba ${nome}.`);
       else if (nome) {
         avisar('');
-        (projeto.abas ??= []).push({ nome, codigo: nome.endsWith('.h') ? '#pragma once\n#include <Arduino.h>\n\n' : `#include <Arduino.h>\n${nomes.includes(nome.replace('.cpp', '.h')) ? `#include "${nome.replace('.cpp', '.h')}"\n` : ''}\n` });
+        (projeto.abas ??= []).push({ nome, codigo: py ? '' : nome.endsWith('.h') ? '#pragma once\n#include <Arduino.h>\n\n' : `#include <Arduino.h>\n${nomes.includes(nome.replace('.cpp', '.h')) ? `#include "${nome.replace('.cpp', '.h')}"\n` : ''}\n` });
         agendar(); abrirArquivo(nome);
         return;
       }
@@ -187,6 +193,7 @@ function depurando(sim: boolean) {
 function levarParadas() {
   const u = sim?.uno;
   if (!u) return;
+  if (u instanceof Pico) return;
   if (!(u instanceof Uno)) { u.paradas = linhasParadas(editor.state); return; }
   guardados.set(arquivo, editor.state);
   u.parar([...guardados].flatMap(([aba, e]) => [...linhasParadas(e)].map((linha) => ({ aba, linha }))));
@@ -290,13 +297,18 @@ async function rodar(passoAPasso = false) {
   avisar(''); mostrarErros([], '');
   esquema.cancelarFio();
   const alvo = projeto;
-  let programa: string | Programa | undefined, elf: Uint8Array | undefined;
+  let programa: string | Programa | ProgramaPico | undefined, elf: Uint8Array | undefined;
   if (projeto.pecas.some((q) => q.tipo === 'm8086')) {
     const r = montar(projeto.codigo);
     if (!r.ok) { mostrarErros(r.erros, ''); avisar('O programa não montou. Toque num erro para ir até a linha.'); aba('codigo'); return; }
     programa = r.prog;
     serial = ''; $('#saida').textContent = '';
     $('#salvo').title = `${r.prog.bytes} bytes, sintaxe ${r.prog.nasm ? 'NASM' : 'MASM'}`;
+  } else if (projeto.pecas.some((q) => q.tipo === 'pico')) {
+    compilando = true;
+    try { programa = { firmware: await carregarFirmware(), codigo: projeto.codigo, abas: projeto.abas }; } catch (e) { return avisar(erroDe(e)); } finally { compilando = false; }
+    if (alvo !== projeto) return;
+    serial = ''; decod.d = new TextDecoder(); $('#saida').textContent = '';
   } else if (projeto.pecas.some((q) => TIPOS[q.tipo].placa)) {
     compilando = true;
     $('#rodar').textContent = 'Compilando…';
@@ -317,9 +329,8 @@ async function rodar(passoAPasso = false) {
     if (k) {
       k.pausada = passoAPasso;
       k.aoEnviar = (b) => { serial = b === 8 ? serial.slice(0, -1) : b === 12 ? '' : b === 13 || b === 7 ? serial : (serial + (b === 10 ? '\n' : doDos(b))).slice(-20000); };
-    } else if (sim.uno instanceof Uno) {
-      sim.uno.depuracao = new Depuracao(elf!);
-      if (passoAPasso) sim.uno.proximaLinha(false);
+    } else if (sim.uno instanceof Uno || sim.uno instanceof Pico) {
+      if (sim.uno instanceof Uno) { sim.uno.depuracao = new Depuracao(elf!); if (passoAPasso) sim.uno.proximaLinha(false); }
       sim.uno.aoEnviar = (b) => { serial = (serial + decod.d.decode(new Uint8Array([b]), { stream: true })).slice(-20000); };
     }
     levarParadas();
@@ -348,6 +359,7 @@ function tique(t: number) {
     s.rodar(s.circ.t + dt, () => (++n & 15) === 0 && performance.now() > fim);
   } catch (e) { parar(); return avisar(erroDe(e)); }
   if (placa && !parado && (placa.pausada || (quadro % 6 === 0 && $('#painelCpu').offsetParent))) mostrarCpu(placa.pausada);
+  if (placa instanceof Pico && placa.erro) { mostrarErros([placa.erro], ''); avisar('O programa parou com um erro. Toque nele para ir até a linha.'); placa.erro = undefined; }
   if (++quadro % 3 === 0) {
     s.medir();
     esquema.atualizar();
@@ -389,13 +401,14 @@ for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
   for (const [k, t] of Object.entries(TIPOS)) {
     if (t.grupo !== grupo) continue;
     const b = document.createElement('button');
-    b.innerHTML = `<svg viewBox="${t.placa ? k === 'm8086' ? '-190 -115 380 230' : '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : t.modulo || k === 'teclado' ? `${t.caixa[0] - 12} ${Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) - 14} ${t.caixa[2] + 24} ${Math.max(...t.pinos.map((q) => q.y), t.caixa[1] + t.caixa[3]) - Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) + 28}` : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
+    b.innerHTML = `<svg viewBox="${t.placa ? k === 'm8086' ? '-190 -115 380 230' : k === 'pico' ? '-240 -115 450 230' : '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : t.modulo || k === 'teclado' ? `${t.caixa[0] - 12} ${Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) - 14} ${t.caixa[2] + 24} ${Math.max(...t.pinos.map((q) => q.y), t.caixa[1] + t.caixa[3]) - Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) + 28}` : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
     b.onclick = () => {
       if (t.placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita uma placa por projeto.');
       if (k === 'canal' && projeto.pecas.filter((q) => q.tipo === 'canal').length >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);
       if (k === 'sonda' && projeto.pecas.filter((q) => q.tipo === 'sonda').length >= MAX_SONDAS) return avisar(`O analisador lógico tem ${MAX_SONDAS} pontas.`);
       if (sim) parar();
       $('#paleta').hidden = true;
+      if (t.placa && intocado(projeto.codigo)) { abrirArquivo('sketch'); editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: codigoVazio(k) } }); }
       esquema.adicionar(k);
     };
     d.append(b);

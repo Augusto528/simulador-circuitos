@@ -1,6 +1,6 @@
 // Tela inicial: começar do zero, abrir um exemplo ou voltar a um projeto.
 import { miniatura } from './esquema.ts';
-import { EXEMPLOS, VAZIO_8086, VAZIO_ARDUINO } from './exemplos.ts';
+import { codigoVazio, EXEMPLOS } from './exemplos.ts';
 import * as guardar from './guardar.ts';
 import { novaPeca, novoProjeto, type Projeto } from './projeto.ts';
 import { ligarVitrine } from './vitrine.ts';
@@ -16,7 +16,7 @@ export interface AcoesInicio {
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const botao = (texto: string, f: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = texto; b.onclick = f; return b; };
 
-const GRUPOS = [['arduino', 'Exemplos com Arduino'], ['circuitos', 'Exemplos de circuitos e eletrônica'], ['digital', 'Exemplos de lógica digital e 8086']] as const;
+const GRUPOS = [['arduino', 'Exemplos com Arduino'], ['pico', 'Exemplos com Raspberry Pi Pico'], ['circuitos', 'Exemplos de circuitos e eletrônica'], ['digital', 'Exemplos de lógica digital e 8086']] as const;
 
 /** Nome livre: "Circuito 3". */
 async function proximo(base: string) {
@@ -32,7 +32,7 @@ export function ligarInicio(a: AcoesInicio) {
     b.insertAdjacentHTML('afterbegin', miniatura({ ...novoProjeto(''), pecas: [novaPeca(b.dataset.placa!, 0, 0, [])] }));
     b.onclick = () => void a.tentar(async () => {
       const p = novoProjeto(await proximo(b.dataset.nome!));
-      p.codigo = b.dataset.placa === 'm8086' ? VAZIO_8086 : VAZIO_ARDUINO;
+      p.codigo = codigoVazio(b.dataset.placa!);
       p.pecas.push(novaPeca(b.dataset.placa!, 0, 0, []));
       return a.criar(p);
     });

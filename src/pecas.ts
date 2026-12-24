@@ -67,6 +67,12 @@ const pinosUno: Pino[] = [
   ...['3V3', '5V', 'GND2', 'GND3', '', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'].map((n, i) => ({ n, x: -60 + 20 * i, y: 100 })).filter((p) => p.n),
 ];
 
+/** O Pico deitado, com a USB à esquerda, na ordem dos 40 pinos de verdade; RUN, 3V3_EN e ADC_VREF ficam sem ligação. */
+const pinosPico: Pino[] = [
+  ...['VBUS', '', 'GND', '', '3V3', '', 'GP28', 'GND2', 'GP27', 'GP26', '', 'GP22', 'GND3', 'GP21', 'GP20', 'GP19', 'GP18', 'GND4', 'GP17', 'GP16'].map((n, i) => ({ n, x: -200 + 20 * i, y: -60 })),
+  ...['GP0', 'GP1', 'GND5', 'GP2', 'GP3', 'GP4', 'GP5', 'GND6', 'GP6', 'GP7', 'GP8', 'GP9', 'GND7', 'GP10', 'GP11', 'GP12', 'GP13', 'GND8', 'GP14', 'GP15'].map((n, i) => ({ n, x: -200 + 20 * i, y: 60 })),
+].filter((p) => p.n);
+
 const pinosNano: Pino[] = [
   ...['13', '3V3', '', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', '5V', '', 'GND', ''].map((n, i) => ({ n, x: -140 + 20 * i, y: -50 })),
   ...['12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', 'GND2', '', '0', '1'].map((n, i) => ({ n, x: -140 + 20 * i, y: 50 })),
@@ -117,7 +123,7 @@ const pinosKit: Pino[] = [
   ...['PC7', 'PC6', 'PC5', 'PC4', 'PC3', 'PC2', 'PC1', 'PC0', '', 'NMI', '', 'INTR', '', '5V', 'GND', 'GND2', 'GND3'].map((n, i) => ({ n, x: -160 + 20 * i, y: 60 })),
 ].filter((p) => p.n);
 
-const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia"${p.n.length > 2 ? ` style="font-size:${p.n.length > 3 && p.n[0] !== 'G' ? 7.5 : 8.8}px"` : ''} x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND')}</text>`).join('');
+const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia"${p.n.length > 2 ? ` style="font-size:${p.n.length > 3 && p.n[0] !== 'G' ? 7.5 : 8.8}px"` : ''} x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND').replace(/^GP/, '')}</text>`).join('');
 
 /** Junção e resistência interna de um LED: 20 mA na tensão direta da cor. */
 const ledEm = (a: number, meio: number, b: number, vf: number): Elemento[] => [
@@ -310,6 +316,13 @@ export const TIPOS: Record<string, Tipo> = {
     desenho: (_, l) =>
       `<rect class="placa" x="-160" y="-58" width="320" height="116" rx="8"/><rect class="usb" x="-172" y="-16" width="40" height="32" rx="3"/><rect class="chip" x="-26" y="-18" width="36" height="36" rx="3"/>
        <text class="serigrafia grande" style="font-size:20px" x="80" y="7">NANO</text><circle cx="-90" cy="0" r="5" stroke="none" fill="${l?.led13 ? '#ffb02e' : '#35524b'}"/><text class="serigrafia" x="-78" y="4" style="text-anchor:start">L (13)</text>` + furos(pinosNano),
+    elementos: () => [],
+  },
+  pico: {
+    nome: 'Raspberry Pi Pico', grupo: 'Placas', placa: true, pinos: pinosPico, campos: [], caixa: [-220, -44, 440, 88],
+    desenho: (_, l) =>
+      `<rect class="placa pico" x="-220" y="-70" width="420" height="140" rx="8"/><rect class="usb" x="-232" y="-20" width="44" height="40" rx="3"/><rect class="chip" x="-20" y="-20" width="40" height="40" rx="3"/>
+       <text class="serigrafia grande" style="font-size:20px" x="105" y="7">PICO</text><circle cx="-150" cy="0" r="5" stroke="none" fill="${l?.led13 ? '#9be564' : '#2c4a35'}"/><text class="serigrafia" x="-139" y="4" style="text-anchor:start">LED (25)</text>` + furos(pinosPico),
     elementos: () => [],
   },
   m8086: {

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Peças da 0.3 contra conta analítica, Nano e exemplos da tela inicial.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,7 +62,7 @@ test('exemplos abrem, compilam e rodam sem aviso', async () => {
   for (const e of EXEMPLOS) {
     const p = lerProjeto(JSON.stringify(e.projeto())), placa = p.pecas.some((q) => TIPOS[q.tipo].placa);
     let prog: ConstructorParameters<typeof Simulacao>[1];
-    if (p.pecas.some((q) => q.tipo === 'm8086')) { const r = montarAsm(p.codigo); assert.ok(r.ok, JSON.stringify(r)); prog = r.prog; } else if (placa) prog = await (await firmware(p.codigo, p.abas)).hex;
+    if (p.pecas.some((q) => q.tipo === 'm8086')) { const r = montarAsm(p.codigo); assert.ok(r.ok, JSON.stringify(r)); prog = r.prog; } else if (e.grupo === 'pico') prog = { firmware: readFileSync('public/pico/micropython.bin'), codigo: p.codigo, abas: p.abas }; else if (placa) prog = await (await firmware(p.codigo, p.abas)).hex;
     const s = new Simulacao(p, prog);
     s.rodar(0.05); s.medir();
     assert.deepEqual([...s.avisos], [], p.nome);

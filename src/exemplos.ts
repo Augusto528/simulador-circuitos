@@ -1,4 +1,5 @@
 // Circuitos prontos da tela inicial.
+import { SSD1306_PY } from './ssd1306py.ts';
 import { exemploBlink, novaPeca, novoProjeto, OSC_PADRAO, type Osc, type Projeto } from './projeto.ts';
 
 export type P = [tipo: string, x: number, y: number, rot?: number, v?: Record<string, number | string>];
@@ -299,11 +300,69 @@ segment stack stack
 stacktop:
 `;
 
-export const EXEMPLOS: { grupo: 'arduino' | 'circuitos' | 'digital'; sobre: string; projeto: () => Projeto }[] = [
+const VAZIO_PICO = 'from machine import Pin\nimport time\n\n';
+const PICO_PISCA = `# Pisca o LED do GP15 e o da placa, que é o 25
+from machine import Pin
+import time
+
+led = Pin(15, Pin.OUT)
+placa = Pin(25, Pin.OUT)
+
+while True:
+    led.toggle()
+    placa.toggle()
+    print("LED", led.value())
+    time.sleep(0.5)
+`;
+const PICO_BRILHO = `# O potenciômetro no GP26 ajusta o brilho do LED por PWM
+from machine import ADC, PWM, Pin
+import time
+
+pot = ADC(26)
+led = PWM(Pin(15))
+led.freq(1000)
+
+while True:
+    x = pot.read_u16()          # de 0 a 65535
+    led.duty_u16(x)
+    print("%.2f V, brilho %d %%" % (x * 3.3 / 65535, x * 100 // 65535))
+    time.sleep(0.2)
+`;
+const PICO_TEMPERATURA = `# DHT22 no GP22 e OLED no I2C 0 (SDA no GP4, SCL no GP5)
+from machine import I2C, Pin
+from ssd1306 import SSD1306_I2C
+import dht
+import time
+
+sensor = dht.DHT22(Pin(22, Pin.IN, Pin.PULL_UP))
+i2c = I2C(0, sda=Pin(4), scl=Pin(5), freq=400000)
+tela = SSD1306_I2C(128, 64, i2c)
+
+while True:
+    sensor.measure()
+    t, u = sensor.temperature(), sensor.humidity()
+    tela.fill(0)
+    tela.text("Pico", 48, 0)
+    tela.hline(0, 12, 128, 1)
+    tela.text("Temp. %.1f C" % t, 8, 24)
+    tela.text("Umid. %.0f %%" % u, 8, 42)
+    tela.show()
+    print(t, u)
+    time.sleep(2)
+`;
+
+export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'circuitos' | 'digital'; sobre: string; projeto: () => Projeto }[] = [
   { grupo: 'arduino', sobre: 'Primeiro programa do Arduino', projeto: exemploBlink },
   { grupo: 'arduino', sobre: 'Entrada analógica e monitor serial', projeto: () => monta('Potenciômetro na serial', [['uno', 0, 0], ['pot', 0, 190]], ['uno1.5V pot1.a', 'uno1.GND3 pot1.b', 'uno1.A0 pot1.cursor'], { codigo: POT }) },
   { grupo: 'arduino', sobre: 'PWM com Arduino Nano', projeto: () => monta('Cores com LED RGB', [['nano', 0, 0], ['resistor', -200, 130, 1, { r: 220 }], ['resistor', -100, 130, 1, { r: 220 }], ['resistor', 0, 130, 1, { r: 220 }], ['rgb', 160, 230]],
     ['nano1.11 resistor1.a', 'nano1.10 resistor2.a', 'nano1.9 resistor3.a', 'resistor1.b rgb1.B', 'resistor2.b rgb1.G', 'resistor3.b rgb1.R', 'nano1.GND2 rgb1.K 80,90 200,90'], { codigo: RGB }) },
+  { grupo: 'pico', sobre: 'Primeiro programa em MicroPython', projeto: () => monta('Pico: pisca LED', [['pico', 0, 0], ['resistor', 180, 160, 1, { r: 220 }], ['led', 180, 260, 1]],
+    ['pico1.GP15 resistor1.a', 'resistor1.b led1.a', 'led1.b pico1.GND8 140,300'], { codigo: PICO_PISCA }) },
+  { grupo: 'pico', sobre: 'Entrada analógica e PWM: gire o potenciômetro', projeto: () => monta('Pico: brilho do LED', [['pico', 0, 0], ['pot', -20, -190, 2], ['resistor', 180, 160, 1, { r: 220 }], ['led', 180, 260, 1], ['canal', 280, 210, 1]],
+    ['pico1.GP26 pot1.cursor', 'pico1.GND2 pot1.b', 'pico1.3V3 pot1.a -120,-240 20,-240', 'pico1.GP15 resistor1.a', 'resistor1.b led1.a', 'led1.b pico1.GND8 140,300', 'pico1.GP15 canal1.+ 180,90 280,90', 'canal1.− led1.b 280,300'], { codigo: PICO_BRILHO, osc: { base: 5e-4 } }) },
+  { grupo: 'pico', sobre: 'DHT22 e OLED por I2C: toque no sensor e mude a temperatura', projeto: () => monta('Pico: temperatura no OLED', [['pico', 0, 0], ['dht', 20, -190], ['oled', 60, 270]],
+    ['pico1.GP22 dht1.DADO', 'pico1.GND3 dht1.GND', 'pico1.3V3 dht1.VCC -120,-95 0,-95', 'pico1.GP4 oled1.SDA -100,135 80,135', 'pico1.GP5 oled1.SCL -80,115 60,115', 'pico1.GND6 oled1.GND -60,155 20,155', 'pico1.3V3 oled1.VCC -120,-110 -260,-110 -260,175 40,175'],
+    { codigo: PICO_TEMPERATURA, abas: [{ nome: 'ssd1306.py', codigo: SSD1306_PY }] }) },
   { grupo: 'circuitos', sobre: 'Transitório no osciloscópio', projeto: () => monta('Carga do capacitor', [['fonte', -120, 60, 1], ['resistor', 0, 0], ['capacitor', 100, 60, 1], ['canal', 200, 60, 1], ['terra', -120, 140]],
     ['fonte1.+ resistor1.a', 'resistor1.b capacitor1.a', 'fonte1.− capacitor1.b', 'canal1.+ capacitor1.a', 'canal1.− capacitor1.b', 'terra1.terra fonte1.−'], { osc: { base: 5e-4, doInicio: true } }) },
   { grupo: 'circuitos', sobre: 'Diodo, filtro e ondulação', projeto: () => monta('Retificador de meia onda', [['gerador', -160, 60, 1, { amp: 12 }], ['diodo', -60, 0], ['capacitor', 40, 60, 1, { c: 1e-4 }], ['resistor', 160, 60, 1], ['canal', 260, 60, 1], ['canal', -260, 60, 1], ['terra', -160, 140]],
@@ -356,8 +415,8 @@ export const EXEMPLOS: { grupo: 'arduino' | 'circuitos' | 'digital'; sobre: stri
     'display71.comum m80861.GND3 180,-200 220,-200 220,90 160,90', 'gerador1.+ m80861.INTR', 'gerador1.− m80861.GND 60,220 120,220'], { codigo: CONTADOR }) },
 ];
 
-export const VAZIO_ARDUINO = 'void setup() {\n  \n}\n\nvoid loop() {\n  \n}\n';
-export const VAZIO_8086 = `org 100h
+const VAZIO_ARDUINO = 'void setup() {\n  \n}\n\nvoid loop() {\n  \n}\n';
+const VAZIO_8086 = `org 100h
 
     mov ah, 9
     mov dx, offset texto
@@ -368,3 +427,7 @@ export const VAZIO_8086 = `org 100h
 
 texto db 'Pronto$'
 `;
+
+export const codigoVazio = (placa: string) => (placa === 'm8086' ? VAZIO_8086 : placa === 'pico' ? VAZIO_PICO : VAZIO_ARDUINO);
+/** Código que a pessoa ainda não tocou: pode dar lugar ao da placa que ela puser. */
+export const intocado = (codigo: string) => [novoProjeto('').codigo, VAZIO_ARDUINO, VAZIO_8086, VAZIO_PICO].includes(codigo);
