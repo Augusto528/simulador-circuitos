@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **3.5** (24/12/2026): Estudos completos: 28 lições e 128 exercícios nas nove obrigatórias que só tinham ementa (Laboratório de Química, Engenharia Ambiental, Metodologia, os três Projetos Extensionistas, Higiene e Segurança, Gestão Empresarial, Aspectos Legais). As 53 disciplinas têm lições e os quatro níveis.
 - **3.4** (24/12/2026): https e MQTT simulados no ESP32, S3 e C3, em Python e nos sketches (PubSubClient, WiFiClientSecure e HTTPClient com https), com a janela MQTT para ver as mensagens e publicar. O https simulado não cifra nem confere certificado.
 - **3.3** (24/12/2026): Matemática com integral por fórmula, limites dos dois lados e no infinito, curva de encontro de duas superfícies no 3D e Meus gráficos, para guardar quantos quiser.
 - **3.2** (24/12/2026): gráfico 3D na área Matemática: superfícies z = f(x, y), equações no espaço, superfícies e curvas com parâmetro, pontos e vetores, girando com o dedo, com derivadas parciais, pontos críticos, plano tangente, integral dupla e produtos de vetores. Quinze lições de Cálculo, Álgebra Linear e Estatística abrem o gráfico do assunto.
@@ -92,7 +93,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/versao.ts` | pergunta ao GitHub se há versão nova; sem internet, segue calado |
 | `src/esquema.ts` | desenho por toque |
 | `src/importar.ts`, `src/wokwi.ts` | arquivos de fora (`.ino`, `.py`, `.zip`); conversão do diagram.json do Wokwi: para aceitar mais uma peça, acrescente uma entrada em `TROCAS` |
-| `src/licoesExatas.ts`, `src/licoesCiencias.ts` | lições das disciplinas básicas e complementos; conferência em `teste/basico.ts` |
+| `src/licoesExatas.ts`, `src/licoesCiencias.ts`, `src/licoesGerais.ts` | lições das disciplinas básicas, gerais e complementos; conferência em `teste/basico.ts` e `teste/gerais.ts` |
 | `src/licoesNiveis*.ts`, `src/licoesTreino.ts` | exercícios por nível; os novos entram no fim da lista do nível, com a conferência em `NIVEL` ou `NIVEL2`, em `teste/licoes.test.ts` |
 | `src/projeto.ts`, `src/guardar.ts` | formato do arquivo, validação, gravação |
 

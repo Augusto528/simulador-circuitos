@@ -45,7 +45,7 @@ void loop() {
     }
 }
 `;
-const doExemplo = (nome: string, novo: string, texto: string, codigo?: string) => ({ texto, projeto: () => { const p = EXEMPLOS.map((e) => e.projeto()).find((q) => q.nome === nome)!; p.nome = novo; if (codigo) p.codigo = codigo; return p; } });
+export const doExemplo = (nome: string, novo: string, texto: string, codigo?: string) => ({ texto, projeto: () => { const p = EXEMPLOS.map((e) => e.projeto()).find((q) => q.nome === nome)!; p.nome = novo; if (codigo) p.codigo = codigo; return p; } });
 
 export const CIENCIAS: Record<string, Licao[]> = {
   ELE15923: [

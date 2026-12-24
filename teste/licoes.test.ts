@@ -28,6 +28,7 @@ import { Simulacao } from '../src/simulacao.ts';
 import { Uno } from '../src/uno.ts';
 import { firmware, hexDe, montar } from './util.ts';
 import { CONFERE_BASICO, NIVEL_BASICO } from './basico.ts';
+import { CONFERE_GERAIS, NIVEL_GERAIS } from './gerais.ts';
 
 const licao = (cod: string, id: string) => LICOES[cod].find((l) => l.id === id)!;
 const projetoDe = (l: Licao) => { assert.ok('projeto' in l.pratica); return l.pratica.projeto(); };
@@ -413,7 +414,7 @@ const CONFERE_ONDAS: Record<string, () => number | Promise<number>> = {
 };
 
 const CONFERE: Record<string, () => number | Promise<number>> = {
-  ...CONFERE_BASICO,
+  ...CONFERE_BASICO, ...CONFERE_GERAIS,
   [`${SIS}/fourier/0`]: () => harm('fourier', {}).amp[2],
   [`${SIS}/fourier/1`]: () => harm('fourier', { 'gerador1.onda': 'triangular' }).amp[0],
   [`${SIS}/fourier/2`]: () => { const h = harm('fourier', {}); return 100 * Math.sqrt((25 / (h.amp[0] ** 2 / 2)) - 1); }, // RMS da quadrada é 5 V
@@ -610,7 +611,7 @@ const sinc = (e: number) => { const E = polar(e, rad(20)), v = cx(127), i = sobr
 const VR = 138e3 / Math.sqrt(3);
 
 const NIVEL: Record<string, Record<Nivel, [Conta, Conta]>> = {
-  ...NIVEL_BASICO,
+  ...NIVEL_BASICO, ...NIVEL_GERAIS,
   [LAB]: {
     iniciante: [() => ohm(5, 250), () => harmonicas(corrida(doNivel(LAB, 'iniciante', 1), 0.2).registro!, 0, 0.1, 0.2)!.f],
     mediano: [() => ohm(10, 950), () => busca((v) => { const s = corrida(montar([['fonte', { v }], ['resistor', { r: 9e6 }], ['resistor', { r: 1e6 }]], ['fonte1.+ resistor1.a', 'resistor1.b resistor2.a', 'resistor2.b fonte1.−']), 1e-3); return s.tensao('resistor2', 'a') - s.tensao('resistor2', 'b') - 0.33; }, 1, 10)],

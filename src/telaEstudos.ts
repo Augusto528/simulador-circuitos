@@ -41,7 +41,7 @@ const CANAL: Record<string, string> = {
   ...Object.fromEntries(['23', '24', '29', '34', '40', '43', '49'].map((c) => [c, 'circuitos'])), 35: 'digital', 42: 'digital',
   ...Object.fromEntries(['46', '50', '55', '60', '61', '62', '65', '67'].map((c) => [c, 'energia'])),
 };
-const AREA: Record<string, string> = { INF: 'digital', FIS: 'energia', QUI: 'energia', EPR: 'circuitos' };
+const AREA: Record<string, string> = { INF: 'digital', FIS: 'energia', QUI: 'energia', EPR: 'circuitos', HID: 'digital' };
 const assunto = (cod: string) => (cod.startsWith('ELE') ? CANAL[cod.slice(-2)] : AREA[cod.slice(0, 3)]) ?? 'sinais';
 
 let acoes: AcoesInicio;
@@ -87,7 +87,7 @@ function disciplinas() {
   }));
   const placar = h('p', 'placar', h('b', '', String(certos)), ` de ${todos.length} exercícios certos em ${com.length} disciplinas`);
   trocar(null, h('div', 'manta', h('div', 'abertura', h('div', '', placar, vistas), ...(ultima ? [seguir] : []))),
-    ...(vista === 'contas' ? calculadoras() : [trilha(com), h('h2', '', 'Sem lições no app'),
+    ...(vista === 'contas' ? calculadoras() : [trilha(com), ...(sem.length ? [h('h2', '', 'Sem lições no app')] : []),
       ...sem.map((e) => h('details', 'ler', h('summary', '', `${e.nome} (${e.periodo}º período)`), h('p', 'suave', e.ementa)))]));
 }
 

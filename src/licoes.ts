@@ -7,6 +7,7 @@ import { ELETRONICA2 } from './licoesEletronica2.ts';
 import { ENERGIA } from './licoesEnergia.ts';
 import { ONDULATORIO } from './licoesOndas.ts';
 import { EXATAS } from './licoesExatas.ts';
+import { GERAIS } from './licoesGerais.ts';
 import { INSTALACAO } from './licoesInstalacoes.ts';
 import { POTENCIA } from './licoesPotencia.ts';
 import { SINAIS } from './licoesSinais.ts';
@@ -478,7 +479,7 @@ export const LICOES: Record<string, Licao[]> = {
   ...POTENCIA,
   ...ELETRONICA2,
   ...ENERGIA, ...INSTALACAO, ...ONDULATORIO,
-  ...EXATAS, ...CIENCIAS,
+  ...EXATAS, ...CIENCIAS, ...GERAIS,
 };
 for (const [cod, ls] of Object.entries(COMPLEMENTOS)) LICOES[cod].push(...ls);
 

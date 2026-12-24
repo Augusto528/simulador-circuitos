@@ -11,15 +11,15 @@ type Conta = () => number | Promise<number>;
 const { PI, sqrt, abs, sin, cos, exp, log } = Math;
 
 // ---- Ferramentas numéricas
-const conta = (n: number, f: (i: number) => number) => { let s = 0; for (let i = 0; i < n; i++) s += f(i); return s; };
-const integra = (f: (x: number) => number, a: number, b: number, n = 20000) => { const h = (b - a) / n; return h * conta(n, (i) => f(a + (i + 0.5) * h)); };
+export const conta = (n: number, f: (i: number) => number) => { let s = 0; for (let i = 0; i < n; i++) s += f(i); return s; };
+export const integra = (f: (x: number) => number, a: number, b: number, n = 20000) => { const h = (b - a) / n; return h * conta(n, (i) => f(a + (i + 0.5) * h)); };
 const deriva = (f: (x: number) => number, x: number, h = 1e-4) => (f(x + h) - f(x - h)) / (2 * h);
 /** Zero de f entre a e b, por bisseção. */
-const zero = (f: (x: number) => number, a: number, b: number) => { const s = f(a) > 0; for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (f(m) > 0 === s) a = m; else b = m; } return (a + b) / 2; };
+export const zero = (f: (x: number) => number, a: number, b: number) => { const s = f(a) > 0; for (let i = 0; i < 80; i++) { const m = (a + b) / 2; if (f(m) > 0 === s) a = m; else b = m; } return (a + b) / 2; };
 /** Ponto da grade em que f é menor. */
-const menor = (f: (x: number) => number, a: number, b: number, n = 200000) => { let x = a, m = Infinity; for (let i = 0; i <= n; i++) { const t = a + ((b - a) * i) / n, y = f(t); if (y < m) { m = y; x = t; } } return { x, m }; };
+export const menor = (f: (x: number) => number, a: number, b: number, n = 200000) => { let x = a, m = Infinity; for (let i = 0; i <= n; i++) { const t = a + ((b - a) * i) / n, y = f(t); if (y < m) { m = y; x = t; } } return { x, m }; };
 /** Resolve y' = f(t, y) por Runge-Kutta e chama ver(t, y) a cada passo. */
-const edo = (f: (t: number, y: number[]) => number[], y: number[], fim: number, ver: (t: number, y: number[]) => boolean | void = () => {}, n = 20000) => {
+export const edo = (f: (t: number, y: number[]) => number[], y: number[], fim: number, ver: (t: number, y: number[]) => boolean | void = () => {}, n = 20000) => {
   const h = fim / n, mais = (a: number[], b: number[], k: number) => a.map((v, i) => v + k * b[i]);
   for (let i = 0; i < n; i++) {
     const t = i * h, a = f(t, y), b = f(t + h / 2, mais(y, a, h / 2)), c = f(t + h / 2, mais(y, b, h / 2)), d = f(t + h, mais(y, c, h));
@@ -29,7 +29,7 @@ const edo = (f: (t: number, y: number[]) => number[], y: number[], fim: number, 
   return { t: fim, y };
 };
 /** Gerador congruente: o sorteio é sempre o mesmo, e o teste não oscila. */
-const sorteio = () => { let s = 12345; return () => (s = (s * 48271) % 2147483647) / 2147483647; };
+export const sorteio = () => { let s = 12345; return () => (s = (s * 48271) % 2147483647) / 2147483647; };
 const normal = (z: number) => integra((x) => exp(-x * x / 2) / sqrt(2 * PI), -z, z);
 const det = (m: number[][]): number => (m.length === 1 ? m[0][0] : m[0].reduce((s, v, j) => s + (j % 2 ? -v : v) * det(m.slice(1).map((l) => l.filter((_, k) => k !== j))), 0));
 const cramer = (a: number[][], b: number[], k: number) => det(a.map((l, i) => l.map((v, j) => (j === k ? b[i] : v)))) / det(a);
@@ -37,7 +37,7 @@ type C = [number, number];
 const vez = (a: C, b: C): C => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]], div = (a: C, b: C): C => { const m = b[0] ** 2 + b[1] ** 2; return [(a[0] * b[0] + a[1] * b[1]) / m, (a[1] * b[0] - a[0] * b[1]) / m]; }, mais = (a: C, b: C): C => [a[0] + b[0], a[1] + b[1]];
 /** Resíduo em z0, integrando num círculo pequeno. */
 const residuo = (f: (z: C) => C, z0: C, r = 0.3): C => { let s: C = [0, 0]; const n = 2000; for (let i = 0; i < n; i++) { const d: C = [r * cos(2 * PI * i / n), r * sin(2 * PI * i / n)]; s = mais(s, vez(f(mais(z0, d)), d)); } return [s[0] / n, s[1] / n]; };
-const vpl = (i: number, xs: number[]) => xs.reduceRight((v, x) => v / (1 + i) + x, 0);
+export const vpl = (i: number, xs: number[]) => xs.reduceRight((v, x) => v / (1 + i) + x, 0);
 const parcela = (v: number, i: number, n: number) => zero((p) => { let d = v; for (let k = 0; k < n; k++) d = d * (1 + i) - p; return d; }, 0, v * 2);
 const ano = (i: number) => { let v = 100; for (let k = 0; k < 12; k++) v += v * i; return v - 100; };
 
@@ -45,13 +45,13 @@ const ano = (i: number) => { let v = 100; for (let k = 0; k < 12; k++) v += v * 
 const projetoDe = (chave: string) => { const [cod, id] = chave.split('/'), q = LICOES[cod].find((l) => l.id === id)!.pratica; assert.ok('projeto' in q); return q.projeto(); };
 const seriais = new Map<string, Promise<string>>();
 /** Roda o programa da prática e lê "nome = valor" na serial. */
-const placa = (chave: string, nome: string, t = 1) => async () => {
+export const placa = (chave: string, nome: string, t = 1) => async () => {
   if (!seriais.has(chave)) seriais.set(chave, (async () => { const u = new Uno((await firmware(projetoDe(chave).codigo)).hex); let s = ''; u.aoEnviar = (b) => { s += String.fromCharCode(b); }; u.executarAte(t); return s; })());
   const m = new RegExp(`(?:^|\\n)${nome} = (-?[\\d.]+)`).exec(await seriais.get(chave)!);
   assert.ok(m, `a serial não traz ${nome}`); return Number(m[1]);
 };
 /** Fonte com dois resistores em série: tensão no segundo e corrente. */
-const serie = (v: number, r1: number, r2: number) => {
+export const serie = (v: number, r1: number, r2: number) => {
   const s = new Simulacao(montar([['fonte', { v }], ['resistor', { r: r1 }], ['resistor', { r: r2 }], ['amperimetro'], ['voltimetro']],
     ['fonte1.+ amperimetro1.+', 'amperimetro1.− resistor1.a', 'resistor1.b resistor2.a', 'resistor2.b fonte1.−', 'voltimetro1.+ resistor2.a', 'voltimetro1.− resistor2.b']));
   s.rodar(0.01); s.medir(); return { v: s.leitura('voltimetro1'), i: s.leitura('amperimetro1') };
