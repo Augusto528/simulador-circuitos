@@ -65,6 +65,7 @@ test('botão com INPUT_PULLUP e PWM filtrado por RC', async () => {
 
 test('valores, projeto e protótipos', () => {
   assert.equal(lerValor('4k7'), 4700);
+  assert.equal(lerValor('1e999'), null);
   perto(lerValor('10 uF')!, 1e-5, 1e-12);
   assert.equal(lerValor('1,5M'), 1.5e6);
   assert.equal(lerValor('abc'), null);

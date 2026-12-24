@@ -123,6 +123,8 @@ export function lerRacional(texto: string, v = 's'): Racional {
   const r = { num: limpo(h.num), den: limpo(h.den) };
   if (r.num.length > 13 || r.den.length > 13) throw new ErroPolinomio('Até grau 12.');
   if (!r.den[0]) throw new ErroPolinomio('O denominador é zero.');
+  // Além disto as contas estouram, e um gráfico de escala infinita prende a tela.
+  if (![...r.num, ...r.den].every((k) => k === 0 || (Math.abs(k) > 1e-150 && Math.abs(k) < 1e150))) throw new ErroPolinomio('Há um número grande ou pequeno demais.');
   return r;
 }
 

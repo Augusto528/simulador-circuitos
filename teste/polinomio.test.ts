@@ -51,3 +51,6 @@ test('resposta ao degrau: fórmula, polo repetido e motor no tempo', () => {
   const d = resposta(H(p).f, 'degrau').v, s = new Simulacao(p);
   for (const t of [1e-4, 3.6e-4, 8e-4]) { s.rodar(t); perto(s.tensao('canal1', '+'), d(t), 3e-3); }
 });
+test('polinômio: número que estoura vira aviso, e não gráfico sem fim', () => {
+  for (const t of ['1e999', '1/(s+1e999)', '(1e60 s)^3', '1/(1e-90 s)^2']) assert.throws(() => lerRacional(t), /grande ou pequeno demais|divisão por zero/, t);
+});
