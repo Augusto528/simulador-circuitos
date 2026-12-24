@@ -2,7 +2,7 @@
 // sistemas de nós e malhas. Usa medidores ideais; não depende do motor no tempo, e por isso serve
 // para conferir um pelo outro.
 import { avancar, ehAtivo, limitar, linear, regiao, trecho, type Ativo, type Estado, type Lin } from './ativos.ts';
-import { ABERTO, ErroCircuito, FECHADO, type Elemento } from './mna.ts';
+import { ABERTO, CURTO, ErroCircuito, FECHADO, type Elemento } from './mna.ts';
 import { nomeCurto, pinoNoMundo, TIPOS, type Peca } from './pecas.ts';
 import type { Projeto } from './projeto.ts';
 import { ALIMENTA, numerarNos } from './simulacao.ts';
@@ -200,7 +200,9 @@ export class Analise {
         corr[j] = { i: e.is * (ex - 1) + GMIN * vd[j] - go * vd[j], j: 0 };
         return { ...nulo, go };
       });
-      const sol = this.resolver(0, fontes, din, corr), u = (a: number, b: number) => menos(sol.v[a], sol.v[b]).re;
+      let sol: Solucao;
+      try { sol = this.resolver(0, fontes, din, corr); } catch (e) { throw e instanceof ErroCircuito && this.ramos.some((r, j) => (r.t === 'D' ? vd[j] : r.t === 'Q' ? Math.abs(est[j].vc) : 0) > 1) ? new ErroCircuito(CURTO) : e; } // junção direto na fonte: a corrente explode e a conta se perde
+      const u = (a: number, b: number) => menos(sol.v[a], sol.v[b]).re;
       let ok = true;
       const usado = est;
       est = this.ramos.map((e, j) => {

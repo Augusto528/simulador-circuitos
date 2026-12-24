@@ -140,6 +140,20 @@ def randomSeed(s): _r.seed(s)
 def poe(lista, i, v):
     lista[i] = v
     return v
+_resto = ''
+def strtok(s, fim):
+    global _resto
+    s = (_resto if s is None else s).lstrip(fim)
+    n = 0
+    while n < len(s) and s[n] not in fim: n += 1
+    _resto = s[n + 1:]
+    return s[:n] or None
+def strstr(a, b):
+    i = a.find(b)
+    return a[i:] if i >= 0 else None
+def poeCampo(o, n, v):
+    setattr(o, n, v)
+    return v
 def poeLetra(s, i, c):
     s = s + '\0' * (i - len(s))
     return s[:i] + chr(c) + s[i + 1:] if c else s[:i]

@@ -138,15 +138,15 @@ test('tradutor: o exemplo do potenciômetro', async () => {
 });
 
 test('tradutor: o que não tem tradução vira erro com a linha', () => {
-  assert.match(erros('int *p = &x;')[0], /^3: Ponteiros/);
+  assert.match(erros('int *p = &x;')[0], /^3: /);
   assert.match(erros('  Foo x;')[0], /^3: /);
   assert.match(erros('  digitalWrite(led, HIGH);')[0], /^3: led não foi declarada/);
   assert.match(erros('  int a = 1\n  a = 2;')[0], /^3: Falta um ;/);
   assert.match(erros('  soma(1);')[0], /^3: Não sei traduzir a função soma/);
   assert.match(erros('', '#include <SD.h>')[0], /^1: A biblioteca SD\.h/);
-  assert.match(erros('', 'struct P { int x; };')[0], /^1: Ainda não sei traduzir struct/);
+  assert.match(erros('', 'template<class T> T f(T x) { return x; }')[0], /^1: Ainda não sei traduzir template/);
   assert.match(erros('  char a[4] = "x"; if (a == "x") {}')[0], /^3: .*strcmp/);
-  assert.match(erros('', 'void f(int &x) { x = 1; }')[0], /^1: O parâmetro x é passado por referência/);
+  assert.match(erros('f(3);', 'void f(int &x) { x = 1; }')[0], /^3: Não sei guardar um valor aqui/);
   assert.match(erros('  const int k = 1; k = 2;')[0], /^3: k é const/);
   // Vários erros de uma vez, cada um na sua linha, e o resto do sketch continua lido.
   assert.deepEqual(erros('  aa = 1;\n  int b = 2;\n  b = cc;\n  if (b) { dd(); }').map((e) => e.slice(0, 2)), ['3:', '5:', '6:']);
@@ -161,4 +161,50 @@ test('tradutor: nomes do Python, comentários e linhas do sketch', () => {
   assert.match(t.codigo, /^ {4}global in_$/m);
   assert.equal(t.linhas[t.codigo.split('\n').indexOf('    in_ = print_ + lista')]?.linha, 6);
   assert.ok(ehArduino('void setup() {}') && ehArduino('void loop(void) {}') && !ehArduino('# void setup()\ndef setup(): pass'));
+});
+
+// struct, classe, referência, ponteiro para variável e int que dá a volta: a saída vem do avr-gcc, não de mim.
+const OBJETOS = [
+  `struct P{ int x; float y; }; P p={1,2.5}; P ps[2];
+struct Cor{ byte r,g,b; }; const int N=3; struct Est { Cor c; int v[N]; const char* nome; bool on; } est={{1,2,3},{4,5},"abc",true};
+typedef struct { int pino; unsigned long ult; bool estado; } Botao; Botao bs[]={{2,0,false},{4,0,true}};
+void muda(P &q){ q.x=99; } void naomuda(P q){ q.x=77; } P faz(int a){ P r; r.x=a; r.y=a/2.0; return r; } void ptr(P *q){ q->x+=1; (*q).y=0.5; }
+int soma(const P &q){ return q.x+(int)q.y; }
+void setup(){ Serial.begin(115200); p.x+=2; Serial.println(p.x*p.y); ps[1].x=7; ps[0]=ps[1]; ps[1].x=8; Serial.println(ps[0].x); muda(p); Serial.println(p.x); naomuda(p); Serial.println(p.x); P z=faz(5); Serial.println(z.y); ptr(&z); Serial.println(z.x); Serial.println(z.y); Serial.println(soma(z)); P w=z; w.x=1; Serial.println(z.x);
+ Serial.println(est.c.g); Serial.println(est.v[1]); Serial.println(est.v[2]); Serial.println(est.nome); est.c.r=250; est.c.r+=10; Serial.println(est.c.r); Est e2=est; e2.v[0]=77; e2.c.b=9; Serial.println(est.v[0]); Serial.println(est.c.b);
+ for(Botao &b: bs){ b.ult+=5; b.estado=!b.estado; } Serial.println(bs[1].ult); Serial.println(bs[0].estado); Serial.println(bs[1].pino++); Serial.println(++bs[1].pino); Serial.println(sizeof(bs)/sizeof(bs[0])); struct Loc{int a; int b;}; Loc l={3}; Serial.println(l.a+l.b); int k=est.v[0]=6; Serial.println(k+est.v[0]);
+ Serial.println("FIM"); }
+void loop(){}`,
+  `int g1=10; int lista[3]={1,2,3}; struct S{int a;}; S s={5};
+void troca(int &a,int &b){ int t=a;a=b;b=t; } int divide2(int n,int &r){ r=n%3; return n/3; } void zera(int *p){ *p=0; } bool le(float &t, float *h){ t=1.5; *h=2.5; if(g1>100) return false; return true; } void acr(String &s){ s+="x"; } void cresce(byte &b){ b+=200; if(b<100) return; b=1; }
+int rec(int n,int &c){ c++; if(n<=0) return 0; return rec(n-1,c)+n; } void dobra(int v[],int n){ for(int i=0;i<n;i++) v[i]*=2; } void ds(int *v,int n){ for(int i=0;i<n;i++) v[i]+=1; }
+void setup(){ Serial.begin(115200); int a=1,b=2; troca(a,b); Serial.println(a); Serial.println(b); int r; int q=divide2(11,r); Serial.println(q); Serial.println(r); zera(&a); Serial.println(a); float t,h; if(le(t,&h)){ Serial.println(t+h);} String st="a"; acr(st); acr(st); Serial.println(st); byte y=100; cresce(y); Serial.println(y); int c=0; Serial.println(rec(4,c)); Serial.println(c);
+ troca(g1,lista[1]); Serial.println(g1); Serial.println(lista[1]); troca(lista[0],s.a); Serial.println(lista[0]); Serial.println(s.a); if(divide2(8,s.a)==2) Serial.println(s.a); Serial.println(divide2(7,lista[2])+lista[2]); dobra(lista,3); ds(lista,3); Serial.println(lista[2]); divide2(5,g1); Serial.println(g1); zera(&g1); Serial.println(g1);
+ int x=6,yy=3; x+=yy*=2; Serial.println(x); Serial.println(yy); int m=1; m=yy-=2;  Serial.println(m); Serial.println(word(1,2)); Serial.println(String(255,HEX)); Serial.println(String(5,BIN)); Serial.println(highByte(word(0x1234)));
+ Serial.println("FIM"); }
+void loop(){}`,
+  `void inc(int *c){ (*c)++; *c+=2; if(*c>10) *c=0; } int g=0; void h(int *c){ inc(c); inc(c); }
+void setup(){ Serial.begin(115200); int a=1; inc(&a); Serial.println(a); h(&a); Serial.println(a); inc(&g); Serial.println(g); Serial.println("FIM"); }
+void loop(){}`,
+  `long sem=12345; int prox(){ sem=sem*1103+12345; return (sem>>8)&0x7fff; }
+void setup(){ Serial.begin(115200); for(int i=0;i<12;i++) Serial.println(prox()); long x=7; x=x*5+1; Serial.println(x); int k=3; k=k*2; Serial.println(k); Serial.println("FIM"); }
+void loop(){}`,
+  `int total=0;
+class Conta { private: float saldo; int n = 0; int v[3]; public: Conta(float s = 10) : saldo(s) { n++; for(int i=0;i<3;i++) v[i]=i*i; } void poe(float v); float ler() const { return saldo; } int vezes(){ return n++; } bool tira(float v, float &resto){ static int usos=0; usos++; Serial.println(usos); if(v>saldo){ resto=saldo; return false; } saldo-=v; resto=saldo; ++n; total++; return true; } int dobro(int saldo){ this->saldo=saldo; return ajuda()*2; } int ajuda(){ return (int)saldo; } int item(int i){ return v[i]; } void troca(Conta &o){ float t=saldo; saldo=o.saldo; o.saldo=t; } };
+void Conta::poe(float v){ saldo+=v; n+=1; if(n>100) n=0; }
+struct Ponto { int x, y; Ponto(int a, int b){ x=a; y=b; } Ponto mais(const Ponto &o) const { return Ponto(x+o.x, y+o.y); } int norma1(){ return abs(x)+abs(y); } };
+Conta a(50), c; Conta cs[2]={Conta(1),Conta(2)}; Ponto o(1,2);
+void mostra(const Conta &k){ Serial.println(k.ler()); }
+void setup(){ Serial.begin(115200); a.poe(2.5); Serial.println(a.ler()); Serial.println(c.ler()); float r; if(a.tira(10,r)) Serial.println(r); a.tira(1000,r); Serial.println(r); Serial.println(total); Serial.println(a.vezes()); Serial.println(a.vezes()+1); Serial.println(a.dobro(7)); mostra(a); a.troca(c); mostra(a); mostra(c); Serial.println(cs[1].ler()); cs[0].poe(4); mostra(cs[0]); Ponto p=o.mais(Ponto(3,-9)); Serial.println(p.x); Serial.println(p.norma1()); Serial.println(o.x); Conta k(5); k.poe(1); mostra(k); Serial.println(k.item(2)); Conta w=k; w.poe(1); mostra(k); p=Ponto(8,8); Serial.println(p.y); Ponto q={4,5}; Serial.println(q.mais(p).x);
+ Serial.println("FIM"); }
+void loop(){}`,
+];
+test('tradutor: struct, classe e passagem por referência dão a mesma saída no Uno e no ESP32', async () => {
+  for (const c of OBJETOS) {
+    const uno = new Simulacao(monta('t', [['uno', 0, 0]], []), await hexDe(c)), a = saida(uno), { s, o, u } = await noEsp(monta('t', [['esp32', 0, 0]], [], { codigo: c }));
+    while (!a.t.includes('FIM') && uno.circ.t < 3) uno.rodar(uno.circ.t + 0.02);
+    while (!o.t.includes('FIM') && !u.erro && s.circ.t < 6) s.rodar(s.circ.t + 0.02);
+    assert.equal(u.erro, undefined);
+    assert.ok(a.t.includes('FIM')); assert.equal(o.t.split('FIM')[0], a.t.split('FIM')[0]);
+  }
 });

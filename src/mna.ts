@@ -30,6 +30,7 @@ export type Elemento = (
 export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s: Estado; y: number; gira?: Girando; /** Corrente de base do bipolar. */ ib?: number };
 
 export class ErroCircuito extends Error {}
+export const CURTO = 'Curto-circuito: há uma fonte ligada direto em si mesma, em outra fonte ou num diodo ou transistor sem resistor. Ponha um resistor no caminho.';
 
 const GMIN = 1e-10;
 const apagado = (e: Vivo) => e.t === 'D' && !!e.porta && !e.y;
@@ -45,6 +46,12 @@ export class Circuito {
   private nos: number;
   private A: Float64Array;
   private z: Float64Array;
+  private troca: Int32Array;
+  /** A parte linear da matriz e do lado direito. A matriz só muda com o passo ou com um valor de peça, anotados em `chave`; até lá ela serve, e num circuito linear a fatoração também. */
+  private A0: Float64Array; private z0: Float64Array; private chave: Float64Array;
+  /** Peças que mudam a matriz a cada volta: semicondutores, amplificadores e máquinas. */
+  private variam: [e: Vivo, j: number][];
+  private temMaquina: boolean;
   suave = false; // falso: próximo passo em Euler, para não oscilar depois de um degrau
   private naoLinear: boolean;
   private ultimoTrecho: number[] = [];
@@ -61,6 +68,11 @@ export class Circuito {
     this.x = new Float64Array(k);
     this.A = new Float64Array(k * k);
     this.z = new Float64Array(k);
+    this.troca = new Int32Array(k);
+    this.A0 = new Float64Array(k * k); this.z0 = new Float64Array(k);
+    this.chave = new Float64Array(this.els.length + 2);
+    this.temMaquina = els.some((e) => e.t === 'X');
+    this.variam = this.els.flatMap((e, j): [Vivo, number][] => (e.t === 'D' || e.t === 'X' || ehAtivo(e) ? [[e, j]] : []));
     this.semMemoria = els.every((e) => (e.t === 'R' && !e.bob) || e.t === 'P' || e.t === 'I' || e.t === 'V' || (e.t === 'D' && !e.porta));
     this.naoLinear = els.some((e) => e.t === 'D' || ehAtivo(e));
   }
@@ -74,7 +86,18 @@ export class Circuito {
   }
 
   avancar(ate: number, passoMax: number) {
-    while (ate - this.t > 1e-12) this.passo(Math.min(passoMax, ate - this.t));
+    for (let falta = ate - this.t; falta > 1e-12; falta = ate - this.t) this.passo(falta > passoMax - 1e-12 ? passoMax : falta);
+  }
+
+  private mudouMatriz(h: number, m: number) {
+    const { chave, els } = this;
+    let mudou = chave[0] !== h || chave[1] !== m;
+    chave[0] = h; chave[1] = m;
+    for (let j = 0; j < els.length; j++) {
+      const e = els[j], x = e.t === 'R' || e.t === 'P' ? e.r : e.t === 'C' ? e.c : e.t === 'L' ? e.l : 0;
+      if (chave[j + 2] !== x) { chave[j + 2] = x; mudou = true; }
+    }
+    return mudou;
   }
 
   private g(a: number, b: number, g: number) {
@@ -96,7 +119,8 @@ export class Circuito {
   /** Corrente i de a para b mandada pela tensão de c para d. */
   private gm(a: number, b: number, c: number, d: number, g: number) {
     const { A, n } = this;
-    for (const [l, sl] of [[a, 1], [b, -1]]) for (const [k, sk] of [[c, 1], [d, -1]]) if (l && k) A[(l - 1) * n + k - 1] += sl * sk * g;
+    if (a) { if (c) A[(a - 1) * n + c - 1] += g; if (d) A[(a - 1) * n + d - 1] -= g; }
+    if (b) { if (c) A[(b - 1) * n + c - 1] -= g; if (d) A[(b - 1) * n + d - 1] += g; }
   }
 
   /** Dispara e apaga os tiristores; `y` = 1 enquanto conduzem. */
@@ -150,30 +174,46 @@ export class Circuito {
     }
     this.fontes = fontes;
     const m = this.suave ? 2 : 1;
-    const maqs = this.els.map((e) => (e.t === 'X' ? norton(e.maq, e.gira!, h, m) : null));
-    this.eixos();
-    const vd = this.els.map((e) => (e.t === 'D' ? e.v0 : 0));
-    const est = this.els.map((e): Estado => (e.t === 'A' ? { ...e.s, reg: e.max < Infinity ? 2 : 0 } : e.s));
-    const tr = this.els.map((e) => (ehAtivo(e) ? trecho(e, e.y, h) : null));
+    const maqs = this.temMaquina ? this.els.map((e) => (e.t === 'X' ? norton(e.maq, e.gira!, h, m) : null)) : [];
+    if (this.temMaquina) this.eixos();
+    const nl = this.naoLinear ? this.els : [];
+    const vd = nl.map((e) => (e.t === 'D' ? e.v0 : 0));
+    const est = nl.map((e): Estado => (e.t === 'A' ? { ...e.s, reg: e.max < Infinity ? 2 : 0 } : e.s));
+    const tr = nl.map((e) => (ehAtivo(e) ? trecho(e, e.y, h) : null));
+    const nova = this.mudouMatriz(h, m), { A0, z0, variam } = this;
+    if (nova) {
+      A.fill(0);
+      for (const e of this.els) {
+        const { a, b } = e;
+        if (e.t === 'R' || e.t === 'P') this.g(a, b, 1 / e.r);
+        else if (e.t === 'C') this.g(a, b, (m * e.c) / h);
+        else if (e.t === 'L') this.g(a, b, h / (m * e.l));
+        else if (e.t === 'V') {
+          if (a) { A[(a - 1) * n + e.k] += 1; A[e.k * n + a - 1] += 1; }
+          if (b) { A[(b - 1) * n + e.k] -= 1; A[e.k * n + b - 1] -= 1; }
+        }
+      }
+      // Nó solto não deixa a matriz singular.
+      for (let i = 0; i < this.nos - 1; i++) A[i * n + i] += GMIN;
+      A0.set(A);
+    }
+    z.fill(0);
+    this.els.forEach((e, j) => {
+      const { a, b } = e;
+      if (e.t === 'C') this.i(a, b, -(((m * e.c) / h) * e.v0 + (m === 2 ? e.i0 : 0)));
+      else if (e.t === 'L') this.i(a, b, e.i0 + (m === 2 ? (h / (m * e.l)) * e.v0 : 0));
+      else if (e.t === 'I') this.i(a, b, e.i);
+      else if (e.t === 'P') this.i(a, b, -e.v / e.r);
+      else if (e.t === 'V') z[e.k] = fontes[j];
+    });
+    z0.set(z);
 
     for (let volta = 0; ; volta++) {
       if (volta > 200) throw new ErroCircuito('A conta não convergiu. Veja se há componente ligado de forma incomum.');
-      A.fill(0);
-      z.fill(0);
-      this.els.forEach((e, j) => {
+      if (variam.length) { A.set(A0); z.set(z0); }
+      for (const [e, j] of variam) {
         const { a, b } = e;
-        if (e.t === 'R') this.g(a, b, 1 / e.r);
-        else if (e.t === 'C') {
-          const g = (m * e.c) / h;
-          this.g(a, b, g);
-          this.i(a, b, -(g * e.v0 + (m === 2 ? e.i0 : 0)));
-        } else if (e.t === 'L') {
-          const g = h / (m * e.l);
-          this.g(a, b, g);
-          this.i(a, b, e.i0 + (m === 2 ? g * e.v0 : 0));
-        } else if (e.t === 'I') this.i(a, b, e.i);
-        else if (e.t === 'P') { this.g(a, b, 1 / e.r); this.i(a, b, -e.v / e.r); }
-        else if (e.t === 'X') {
+        if (e.t === 'X') {
           const { y, j: inj, y0, j0 } = maqs[j]!, i = fases(inj, j0);
           // i = T⁻¹·Y·T·v: a parte real reparte por fase e a imaginária cruza as outras duas.
           e.enrol.forEach(([a, b], p) => {
@@ -200,28 +240,23 @@ export class Circuito {
             this.gm(e.c, e.d, a, b, l.gr);
             this.i(e.c, e.d, l.j - l.gi * s.vc - l.gr * s.vo);
           }
-        } else {
-          if (a) { A[(a - 1) * n + e.k] += 1; A[e.k * n + a - 1] += 1; }
-          if (b) { A[(b - 1) * n + e.k] -= 1; A[e.k * n + b - 1] -= 1; }
-          z[e.k] = fontes[j];
         }
-      });
-      // Nó solto não deixa a matriz singular.
-      for (let i = 0; i < this.nos - 1; i++) A[i * n + i] += GMIN;
-      this.resolver();
+      }
+      if (nova || variam.length) this.fatorar();
+      this.substituir();
       if (!this.naoLinear) break;
       let ok = true;
-      this.els.forEach((e, j) => {
+      for (const [e, j] of variam) {
         if (ehAtivo(e)) {
           const p = avancar(e, est[j], this.tz(e.c) - this.tz(e.d), this.tz(e.a) - this.tz(e.b), tr[j]!);
           est[j] = p.s; if (!p.ok) ok = false;
         }
-        if (e.t !== 'D' || apagado(e)) return;
+        if (e.t !== 'D' || apagado(e)) continue;
         const novo = this.tz(e.a) - this.tz(e.b);
         const lim = limitar(novo, vd[j], e.nvt, e.nvt * Math.log(e.nvt / (Math.SQRT2 * e.is)));
         if (Math.abs(novo - vd[j]) > 1e-7 + 1e-6 * Math.abs(novo)) ok = false;
         vd[j] = lim;
-      });
+      }
       if (ok) break;
     }
 
@@ -261,28 +296,26 @@ export class Circuito {
     return no === 0 ? 0 : this.z[no - 1];
   }
 
-  /** Eliminação de Gauss com pivotamento; a solução fica em z. */
-  private resolver() {
-    const { A, z, n } = this;
+  /** Eliminação de Gauss com pivotamento. Os fatores ficam em A, no lugar dos zeros, e as trocas de linha em `troca`. */
+  private fatorar() {
+    const { A, n, troca } = this;
     for (let c = 0; c < n; c++) {
       let p = c;
       for (let l = c + 1; l < n; l++) if (Math.abs(A[l * n + c]) > Math.abs(A[p * n + c])) p = l;
-      if (!(Math.abs(A[p * n + c]) > 1e-13)) {
-        throw new ErroCircuito('Curto-circuito: há uma fonte ligada direto em si mesma ou em outra fonte.');
-      }
-      if (p !== c) {
-        for (let k = c; k < n; k++) {
-          const s = A[c * n + k]; A[c * n + k] = A[p * n + k]; A[p * n + k] = s;
-        }
-        const s = z[c]; z[c] = z[p]; z[p] = s;
-      }
+      if (!(Math.abs(A[p * n + c]) > 1e-13)) { this.chave[0] = 0; throw new ErroCircuito(CURTO); }
+      troca[c] = p;
+      if (p !== c) for (let k = 0; k < n; k++) { const s = A[c * n + k]; A[c * n + k] = A[p * n + k]; A[p * n + k] = s; }
       for (let l = c + 1; l < n; l++) {
-        const f = A[l * n + c] / A[c * n + c];
-        if (f === 0) continue;
-        for (let k = c; k < n; k++) A[l * n + k] -= f * A[c * n + k];
-        z[l] -= f * z[c];
+        const f = (A[l * n + c] /= A[c * n + c]);
+        if (f !== 0) for (let k = c + 1; k < n; k++) A[l * n + k] -= f * A[c * n + k];
       }
     }
+  }
+  /** A solução fica em z. */
+  private substituir() {
+    const { A, z, n, troca } = this;
+    for (let c = 0; c < n; c++) { const p = troca[c]; if (p !== c) { const s = z[c]; z[c] = z[p]; z[p] = s; } }
+    for (let l = 1; l < n; l++) { let s = z[l]; for (let k = 0; k < l; k++) s -= A[l * n + k] * z[k]; z[l] = s; }
     for (let l = n - 1; l >= 0; l--) {
       let s = z[l];
       for (let k = l + 1; k < n; k++) s -= A[l * n + k] * z[k];

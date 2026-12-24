@@ -8,7 +8,7 @@ export type Traduzido = { ok: true; codigo: string; /** Linha do sketch de cada 
 export const ehArduino = (codigo: string) => /^[^#\n]*\bvoid\s+(?:setup|loop)\s*\(/m.test(codigo.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ''));
 
 // ---- tipos
-type T = { k: 'int'; bits: number; u: boolean; char?: boolean } | { k: 'bool' | 'float' | 'void' | 'auto' } | { k: 'str'; c?: boolean } | { k: 'lista'; de: T } | { k: 'obj'; classe: string };
+type T = { k: 'int'; bits: number; u: boolean; char?: boolean } | { k: 'bool' | 'float' | 'void' | 'auto' } | { k: 'str'; c?: boolean } | { k: 'lista'; de: T } | { k: 'obj'; classe: string } | { k: 'reg'; nome: string; campos: Map<string, Var>; /** Funções de dentro; o construtor tem o nome da classe. */ metodos: Map<string, Funcao> };
 const int = (bits: number, u = false): T => ({ k: 'int', bits, u }), I32 = int(32), U32 = int(32, true), U8 = int(8, true), CHAR: T = { k: 'int', bits: 8, u: true, char: true };
 const BOOL: T = { k: 'bool' }, FLOAT: T = { k: 'float' }, VOID: T = { k: 'void' }, STR: T = { k: 'str' }, CSTR: T = { k: 'str', c: true };
 const TIPOS_C: Record<string, T> = {
@@ -192,15 +192,17 @@ type E = { l: Tok } & ({ e: 'num'; t: T; c: string; v: number } | { e: 'str'; v:
 interface Var { nome: string; t: T; dims: (E | null)[]; ini?: E; args?: E[]; l: Tok; fixa: boolean; estatica: boolean; ref: boolean }
 type S = { l: Tok; com?: Tok['antes'] } & ({ s: 'decl'; vars: Var[] } | { s: 'expr'; x: E } | { s: 'se'; c: E; a: S; b?: S } | { s: 'enquanto'; c: E; a: S } | { s: 'faca'; c: E; a: S } | { s: 'para'; ini?: S; c?: E; passo?: E; a: S } | { s: 'cada'; v: Var; x: E; a: S }
   | { s: 'escolha'; x: E; casos: { v: E | null; corpo: S[] }[] } | { s: 'pare' | 'siga' | 'vazio' } | { s: 'volta'; x?: E } | { s: 'bloco'; corpo: S[]; fim?: Tok['antes'] });
-interface Funcao { nome: string; t: T; params: Var[]; corpo: S[]; l: Tok; com?: Tok['antes']; fim?: Tok['antes'] }
+interface Funcao { nome: string; t: T; params: Var[]; corpo: S[]; l: Tok; com?: Tok['antes']; fim?: Tok['antes']; /** Valores antes do corpo do construtor: Led(int p) : pino(p). */ antes?: { campo: Tok; x: E }[] }
 
 const PREC: Record<string, number> = { '||': 1, '&&': 2, '|': 3, '^': 4, '&': 5, '==': 6, '!=': 6, '<': 7, '>': 7, '<=': 7, '>=': 7, '<<': 8, '>>': 8, '+': 9, '-': 9, '*': 10, '/': 10, '%': 10 };
 const ATRIBUI = new Set(['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=']);
-const FORA: Record<string, string> = { struct: 'struct', class: 'classes próprias', template: 'template', namespace: 'namespace', union: 'union', goto: 'goto', new: 'new', delete: 'delete', try: 'try' };
+const FORA: Record<string, string> = { template: 'template', namespace: 'namespace', union: 'union', goto: 'goto', new: 'new', delete: 'delete', try: 'try' };
 
+type Reg = T & { k: 'reg' };
+interface Registro { reg: Reg; l: Tok }
 class Leitor {
   i = 0; tipos: Record<string, T> = { ...TIPOS_C }; erros: Falha[];
-  funcoes: Funcao[] = []; globais: (Extract<S, { s: 'decl' }> | Funcao)[] = [];
+  funcoes: Funcao[] = []; globais: (Extract<S, { s: 'decl' }> | Funcao | Registro)[] = [];
   private k: Tok[];
   constructor(k: Tok[], erros: Falha[]) {
     this.k = [...k.filter((x) => x.v), { t: 'fim', v: '', linha: k.at(-1)?.linha ?? 1, aba: k.at(-1)?.aba, antes: k.at(-1)?.v ? undefined : k.at(-1)?.antes }];
@@ -231,8 +233,12 @@ class Leitor {
     const d = this.enumOuTipo();
     if (d) { if (d.vars.length) this.globais.push(d); return; }
     if (FORA[l.v]) falha(l, `Ainda não sei traduzir ${FORA[l.v]}.`);
+    const dona = this.tipos[l.v];
+    if (dona?.k === 'reg' && this.eh('::', 1)) { this.i += 2; return this.metodo(dona, VOID, this.nome()); } // Led::Led(…)
     if (!this.ehTipo()) falha(l, l.t === 'id' ? `"${l.v}" não é um tipo que eu conheça.` : `Não entendi "${l.v}" aqui.`);
-    const j = this.i, base = this.tipo(), nome = this.eh('*') || this.eh('&') ? null : this.ver();
+    const j = this.i, base = this.tipo(), fora = this.tipos[this.ver().v];
+    if (fora?.k === 'reg' && this.eh('::', 1)) { this.i += 2; return this.metodo(fora, base.t, this.nome()); }
+    const nome = this.eh('*') || this.eh('&') ? null : this.ver();
     // Função: tipo nome( tipo … ) ou nome(); objeto global com argumentos também tem parênteses.
     if (nome?.t === 'id' && this.eh('(', 1) && (this.eh(')', 2) || this.eh('void', 2) || (this.ehTipo(2) && !this.eh('(', 3)))) {
       this.i += 2;
@@ -245,15 +251,65 @@ class Leitor {
       const fn: Funcao = { nome: nome.v, t: base.t, params, corpo: [], l: nome, com: l.antes };
       if (this.funcoes.some((x) => x.nome === nome.v)) this.erros.push(new Falha(nome, `Há duas funções com o nome ${nome.v}, e Python só aceita uma. Dê nomes diferentes.`));
       this.funcoes.push(fn); this.globais.push(fn);
-      fn.corpo = this.ate('}'); fn.fim = this.ver().antes; this.exige('}');
+      this.corpoDe(fn);
       return;
     }
     this.i = j;
     this.globais.push({ s: 'decl', vars: this.declaracao(), l, com: l.antes });
   }
-  /** enum, typedef e using. */
+  /** struct ou class: variáveis, funções e construtor. Público e privado não fazem diferença aqui. */
+  private registro(l: Tok): T {
+    const nome = this.ver().t === 'id' ? this.nome().v : '', de = this.i, r: Reg = { k: 'reg', nome, campos: new Map(), metodos: new Map() };
+    if (nome) this.tipos[nome] = r;
+    if (this.eh(':')) falha(this.ver(), 'Ainda não sei traduzir uma classe que herda de outra.');
+    this.exige('{');
+    while (!this.tira('}')) {
+      if (this.ver().t === 'fim') falha(l, 'Falta fechar a chave deste struct ou desta classe.');
+      if (['public', 'private', 'protected'].includes(this.ver().v)) { this.i++; this.exige(':'); continue; }
+      this.tira('explicit');
+      if (this.eh('~') || this.eh('virtual') || this.eh('operator', 1)) falha(this.ver(), 'Numa classe, só sei traduzir variáveis, funções comuns e o construtor.');
+      if (nome && this.eh(nome) && this.eh('(', 1)) { this.metodo(r, VOID, this.nome()); continue; }
+      const j = this.i, b = this.tipo(), t = this.estrela(b.t);
+      if (!this.eh('&') && this.eh('(', 1)) { if (b.estatica) falha(this.ver(), 'Função static dentro de uma classe não tem tradução aqui.'); this.metodo(r, t, this.nome()); continue; }
+      this.i = j;
+      for (const v of this.declaracao()) { if (v.estatica && !v.fixa) falha(v.l, 'Variável static dentro de uma classe não tem tradução aqui.'); r.campos.set(v.nome, v); }
+    }
+    if (!r.campos.size && !r.metodos.size) falha(this.k[de], 'Este struct está vazio.');
+    this.globais.push({ reg: r, l });
+    return r;
+  }
+  /** Uma função de classe, a partir dos parênteses. */
+  private metodo(r: Reg, t: T, nome: Tok) {
+    const params: Var[] = [], fn: Funcao = { nome: nome.v, t, params, corpo: [], l: nome, com: nome.antes };
+    this.exige('(');
+    if (this.eh('void') && this.eh(')', 1)) this.i++;
+    while (!this.eh(')')) { params.push(this.param()); if (!this.tira(',')) break; }
+    this.exige(')'); this.tira('const'); this.tira('override');
+    if (this.tira(';')) { if (!r.metodos.has(nome.v)) r.metodos.set(nome.v, fn); return; } // só a declaração; o corpo vem depois
+    if (this.tira(':')) { fn.antes = []; do { const campo = this.nome(); this.exige('('); const [x] = this.args(')'); if (x) fn.antes.push({ campo, x }); } while (this.tira(',')); }
+    const outra = r.metodos.get(nome.v);
+    if (outra?.corpo.length) this.erros.push(new Falha(nome, `${r.nome} tem duas funções com o nome ${nome.v}, e Python só aceita uma.`));
+    if (outra) for (const [i, p] of params.entries()) p.ini ??= outra.params[i]?.ini;
+    r.metodos.set(nome.v, fn);
+    this.exige('{'); this.corpoDe(fn);
+  }
+  private corpoDe(fn: Funcao) {
+    fn.corpo = this.ate('}'); fn.fim = this.ver().antes; this.exige('}');
+    // int *p em que o corpo usa *p é uma variável de quem chamou; sem isso, é uma lista.
+    for (const p of fn.params) if (p.t.k === 'lista' && apontado(fn.corpo, p.nome, this.funcoes)) { p.t = p.t.de; p.ref = true; }
+  }
+  /** enum, struct, typedef e using. */
   private enumOuTipo(): Extract<S, { s: 'decl' }> | null {
     const l = this.ver();
+    if ((this.eh('struct') || this.eh('class')) && this.ver(1).t === 'id' && (this.eh('{', 2) || this.eh(':', 2)) || (this.eh('typedef') && this.eh('struct', 1) && (this.eh('{', 2) || this.eh('{', 3)))) {
+      const nomeia = this.tira('typedef'); this.i++;
+      const t = this.registro(l), vars: Var[] = [];
+      if (nomeia) { const n = this.nome().v; this.tipos[n] = t; if (t.k === 'reg') t.nome ||= n; } else if (!this.eh(';')) vars.push(...this.umaVar({ t, fixa: false, estatica: false }));
+      this.exige(';');
+      return { s: 'decl', vars, l, com: l.antes };
+    }
+    if (this.eh('class') && this.eh(';', 2)) { this.i += 3; return { s: 'decl', vars: [], l }; }
+    this.tira('struct'); // struct Nome x;
     if (this.tira('typedef')) { const b = this.tipo(); this.tipos[this.nome().v] = b.t; this.exige(';'); return { s: 'decl', vars: [], l }; }
     if (this.eh('using') && this.eh('=', 2)) { this.i++; const n = this.nome().v; this.i++; this.tipos[n] = this.tipo().t; this.exige(';'); return { s: 'decl', vars: [], l }; }
     if (!this.tira('enum')) return null;
@@ -303,18 +359,17 @@ class Leitor {
     let n = 0;
     while (this.eh('*') || this.eh('const')) if (this.ver().v === '*') { n++; this.i++; } else this.i++;
     if (!n) return t;
-    if (t.k === 'int' && t.char) { t = CSTR; n--; }
+    if (t.k === 'int' && t.char) { t = CSTR; n--; } else if (t.k === 'reg') n--; // em Python um registro já anda por referência
     for (; n; n--) t = { k: 'lista', de: t };
     return t;
   }
   private param(): Var {
-    const b = this.tipo(), l = this.ver(), t = this.estrela(b.t), ref = this.tira('&'), nome = this.ver().t === 'id' ? this.nome().v : '_', dims: (E | null)[] = [];
+    const b = this.tipo(), l = this.ver(), ponteiro = this.eh('*'), t = this.estrela(b.t), ref = this.tira('&'), nome = this.ver().t === 'id' ? this.nome().v : '_', dims: (E | null)[] = [];
     while (this.tira('[')) { dims.push(this.eh(']') ? null : this.expr()); this.exige(']'); }
     const ini = this.tira('=') ? this.atribuicao() : undefined;
     let q = t;
     for (const _ of dims) q = q.k === 'int' && q.char ? CSTR : { k: 'lista', de: q };
-    if (ref && !b.fixa && q.k !== 'lista' && q.k !== 'obj') falha(l, `O parâmetro ${nome} é passado por referência (&), e uma função em Python não altera a variável de quem chamou. Devolva o valor com return ou use uma variável global.`);
-    return { nome, t: q, dims: [], ini, l, fixa: b.fixa, estatica: false, ref };
+    return { nome, t: q, dims: [], ini, l, fixa: b.fixa, estatica: false, ref: ref || (ponteiro && t.k === 'reg') };
   }
   private umaVar(b: { t: T; fixa: boolean; estatica: boolean }): Var[] {
     const t = this.estrela(b.t);
@@ -382,9 +437,8 @@ class Leitor {
     this.exige('(');
     if (this.ehTipo()) {
       const j = this.i, b = this.tipo(), t = this.estrela(b.t);
-      this.tira('&');
-      const n = this.ver();
-      if (n.t === 'id' && this.eh(':', 1)) { this.i += 2; const x = this.expr(); this.exige(')'); return { ...pos, s: 'cada', v: { nome: n.v, t, dims: [], l: n, fixa: b.fixa, estatica: false, ref: false }, x, a: this.comando() }; }
+      const ref = this.tira('&'), n = this.ver();
+      if (n.t === 'id' && this.eh(':', 1)) { this.i += 2; const x = this.expr(); this.exige(')'); return { ...pos, s: 'cada', v: { nome: n.v, t, dims: [], l: n, fixa: b.fixa, estatica: false, ref }, x, a: this.comando() }; }
       this.i = j;
     }
     const l = this.ver(), ini: S | undefined = this.tira(';') ? undefined : this.ehTipo() ? { s: 'decl', vars: this.declaracao(), l } : { s: 'expr', x: this.expr(), l };
@@ -421,7 +475,7 @@ class Leitor {
     const l = this.ver();
     if (l.t === 'op') {
       if (['!', '~', '-', '+', '++', '--'].includes(l.v)) { this.i++; return { e: 'un', op: l.v, x: this.unario(), l }; }
-      if (l.v === '*' || l.v === '&') falha(l, 'Ponteiros não têm tradução para Python.');
+      if (l.v === '*' || l.v === '&') { this.i++; return { e: 'un', op: l.v, x: this.unario(), l }; }
       if (l.v === '(' && this.ehTipo(1)) {
         const j = this.i++, t = this.estrela(this.tipo().t);
         if (this.tira(')')) return { e: 'cast', t, x: this.unario(), l };
@@ -438,8 +492,7 @@ class Leitor {
       const o = this.ver();
       if (this.tira('(')) x = { e: 'cham', f: x, args: this.args(')'), l: x.l };
       else if (this.tira('[')) { const i = this.expr(); this.exige(']'); x = { e: 'idx', x, i, l: o }; }
-      else if (this.tira('.')) x = { e: 'membro', x, v: this.nome().v, l: o };
-      else if (this.eh('->')) falha(o, 'Ponteiros não têm tradução para Python.');
+      else if (this.tira('.') || this.tira('->')) x = { e: 'membro', x, v: this.nome().v, l: o };
       else if (this.eh('++') || this.eh('--')) { this.i++; x = { e: 'pos', op: o.v, x, l: o }; } else return x;
     }
   }
@@ -463,7 +516,7 @@ class Leitor {
     if (l.v === '[') return this.semNome(l);
     if (l.t === 'id') {
       const t = this.tipos[l.v];
-      if (t && t.k !== 'obj' && this.eh('(')) { this.i++; const a = this.args(')'); return a.length > 1 || t.k === 'str' ? { e: 'cham', f: { e: 'id', v: l.v, l }, args: a, l } : { e: 'cast', t, x: a[0] ?? { e: 'num', t: I32, c: '0', v: 0, l }, l }; }
+      if (t && t.k !== 'obj' && this.eh('(')) { this.i++; const a = this.args(')'); return a.length > 1 || t.k === 'str' || t.k === 'reg' ? { e: 'cham', f: { e: 'id', v: l.v, l }, args: a, l } : { e: 'cast', t, x: a[0] ?? { e: 'num', t: I32, c: '0', v: 0, l }, l }; }
       if (t && t.k !== 'obj' && t.k !== 'str' && !this.eh('::') || QUALIFICA.has(l.v)) falha(l, `Não esperava o tipo ${l.v} aqui.`);
       if (this.tira('::')) return { e: 'id', v: `${l.v}::${this.nome().v}`, l };
       return { e: 'id', v: l.v, l };
@@ -491,9 +544,9 @@ const TAMANHO = (t: T): number => (t.k === 'int' ? t.bits / 8 : t.k === 'bool' ?
 
 class Escritor {
   linhas: string[] = []; de: (Onde | undefined)[] = [];
-  private erros: Falha[]; private funcoes: Map<string, Funcao>; private escopos: Map<string, Nome>[] = [new Map()];
-  private recuo = 0; private fn: { nome: string; t: T; usa: Set<string> } | null = null; private lacos: Laco[] = []; private estaticas: string[] = []; private nTemp = 0;
-  usaMath = false;
+  private erros: Falha[]; private funcoes: Map<string, Funcao>; private registros = new Map<string, Reg>(); private escopos: Map<string, Nome>[] = [new Map()];
+  private recuo = 0; private fn: { nome: string; t: T; usa: Set<string>; volta: string[] } | null = null; private lacos: Laco[] = []; private estaticas: string[] = []; private nTemp = 0;
+  usaMath = false; private dona?: Reg;
   constructor(erros: Falha[], funcoes: Funcao[]) { this.erros = erros; this.funcoes = new Map(funcoes.map((x) => [x.nome, x])); }
 
   // ---- saída
@@ -506,8 +559,9 @@ class Escritor {
   }
   private dentro(fazer: () => void) { this.recuo++; const n = this.linhas.length; fazer(); if (!this.linhas.slice(n).some((l) => !/^\s*(#|$)/.test(l))) this.por('pass'); this.recuo--; }
 
-  programa(constantes: Map<string, { valor: Tok[]; onde: Tok }>, globais: Leitor['globais']) {
+  programa(constantes: Map<string, { valor: Tok[]; onde: Tok }>, { globais }: Leitor) {
     this.por('from arduino import *'); this.por('');
+    for (const g of globais) if ('reg' in g) { this.registros.set(g.reg.nome, g.reg); for (const v of g.reg.campos.values()) this.tentar(v.l, () => { v.t = this.tipoDe(v); }); }
     for (const [nome, { valor, onde }] of constantes) {
       const u = valor.at(-1)!, x: E = u.t === 'num' ? numeroC(u) : u.t === 'str' ? { e: 'str', v: abrirTexto(u.v.slice(1, -1)), l: u } : u.t === 'chr' ? { e: 'chr', v: abrirTexto(u.v.slice(1, -1)).charCodeAt(0), l: u } : { e: 'id', v: u.v, l: u };
       this.tentar(onde, () => { const p = this.ex(valor.length > 1 ? { e: 'un', op: '-', x, l: u } : x), n = this.nova(nome, p.t, true, onde); n.n = p; this.por(`${n.py} = ${p.c}`, onde); });
@@ -516,7 +570,8 @@ class Escritor {
     for (const g of globais) if ('s' in g) for (const v of g.vars) this.tentar(v.l, () => { this.nova(v.nome, this.tipoDe(v), v.fixa, v.l); });
     for (const n of ['setup', 'loop']) if (!this.funcoes.has(n)) this.erros.push(new Falha({ linha: 1 }, `Falta a função void ${n}().`));
     for (const g of globais) {
-      if ('s' in g) { this.comentar(g.com, g.l); for (const v of g.vars) this.tentar(v.l, () => { const n = this.achar(v.nome)!; if (v.ini && !v.dims.length) { const p = this.tentarConst(v.ini); if (p && v.fixa) n.n = { ...p, t: n.t }; } this.por(`${n.py} = ${this.inicial(v, n.t).c}`, v.l); }); } else this.funcao(g);
+      if ('reg' in g) this.tentar(g.l, () => this.classe(g.reg, g.l));
+      else if ('s' in g) { this.comentar(g.com, g.l); for (const v of g.vars) this.tentar(v.l, () => { const n = this.achar(v.nome)!; if (v.ini && !v.dims.length) { const p = this.tentarConst(v.ini); if (p && v.fixa) n.n = { ...p, t: n.t }; } this.por(`${n.py} = ${this.inicial(v, n.t).c}`, v.l); }); } else this.funcao(g);
     }
     this.por(''); this.por('setup()'); this.por('while True:'); this.recuo = 1; this.por('loop()'); this.recuo = 0;
     if (this.usaMath) { this.linhas.splice(0, 0, 'import math'); this.de.unshift(undefined); }
@@ -525,21 +580,53 @@ class Escritor {
   /** Valor de uma constante, se a conta couber numa expressão só de números. */
   private tentarConst(x: E): P | null { try { const p = this.ex(x); return p.v === undefined ? null : p; } catch { return null; } }
 
-  private funcao(g: Funcao) {
+  /** Um struct vira uma classe: os valores entram na ordem dos campos, e `copia` faz o que o = do C faz. */
+  private classe(t: Reg, l: Tok) {
+    const cs = [...t.campos.values()].map((v) => { return { n: sao(v.nome), t: v.t, ini: this.inicial({ ...v, t: base(v.t) }, v.t).c }; });
+    const nasce = (c: (typeof cs)[number]) => c.t.k === 'lista' || c.t.k === 'reg';
+    this.comentar(l.antes, l);
+    this.por(`class ${sao(t.nome)}:`, l); this.recuo++;
+    this.por(`def __init__(self, ${cs.map((c) => `${c.n}=${nasce(c) ? 'None' : c.ini}`).join(', ')}):`); this.recuo++;
+    for (const c of cs) this.por(`self.${c.n} = ${nasce(c) ? `${c.ini} if ${c.n} is None else ${c.n}` : c.n}`);
+    this.recuo--; this.por('def copia(self):'); this.recuo++;
+    this.por(`return ${sao(t.nome)}(${cs.map((c) => copiar(`self.${c.n}`, c.t)).join(', ')})`); this.recuo--;
+    for (const m of t.metodos.values()) this.funcao(m, t);
+    this.recuo--;
     this.por('');
+  }
+  /** Um registro que já tem dono é copiado ao ser guardado ou passado por valor. */
+  private solto(x: E, p: P): P { return p.t.k === 'reg' && x.e !== 'cham' && x.e !== 'lista' ? at(`${par(p, 14)}.copia()`, p.t) : p; }
+  private constroi(t: Reg, args: E[], l: Tok): P {
+    const u = t.metodos.get(t.nome) ?? falha(l, `${t.nome} não tem construtor. Use chaves: ${t.nome} x = {…};`);
+    return at(`${sao(t.nome)}().${this.pedir({ e: 'cham', f: { e: 'id', v: 'cria', l }, args, l }, u, 'cria')}`, t);
+  }
+  private valores(t: Reg, ini: E & { e: 'lista' }): P {
+    if (t.metodos.has(t.nome)) return this.constroi(t, ini.itens, ini.l);
+    const cs = [...t.campos.values()];
+    if (ini.itens.length > cs.length) falha(ini.l, `${t.nome} tem ${cs.length} campos, e há ${ini.itens.length} valores entre as chaves.`);
+    return at(`${sao(t.nome)}(${ini.itens.map((i, k) => this.inicial({ ...cs[k], t: base(cs[k].t), ini: i }, cs[k].t).c).join(', ')})`, t);
+  }
+  /** Os parâmetros que voltam para quem chamou. */
+  private devolve(g: Funcao) { return g.params.map((p, i) => ({ p, i })).filter(({ p }) => p.ref && !p.fixa && !['lista', 'obj', 'reg'].includes(p.t.k)); }
+
+  private funcao(g: Funcao, dona?: Reg) {
+    if (!dona) this.por('');
     this.comentar(g.com, g.l);
-    this.fn = { nome: g.nome, t: g.t, usa: new Set() }; this.escopos.push(new Map());
-    const antes = this.linhas.length;
+    this.fn = { nome: g.nome, t: g.t, usa: new Set(), volta: [] }; this.escopos.push(new Map());
+    const antes = this.linhas.length, escopos = this.escopos.length;
+    if (dona) { this.dona = dona; for (const v of dona.campos.values()) this.escopos.at(-1)!.set(v.nome, { py: `self.${sao(v.nome)}`, t: v.t, global: false, fixa: v.fixa && g.nome !== dona.nome }); this.escopos.at(-1)!.set('this', { py: 'self', t: dona, global: false, fixa: false }); this.escopos.push(new Map()); }
+    const cria = !!dona && g.nome === dona.nome;
     this.tentar(g.l, () => {
       const ps = g.params.map((p) => { const n = this.nova(p.nome, p.t, false, p.l); n.param = true; return n.py + (p.ini ? `=${this.conv(this.ex(p.ini), p.t, p.l).c}` : ''); });
-      this.por(`def ${sao(g.nome)}(${ps.join(', ')}):`, g.l);
-      this.dentro(() => { this.corpo(g.corpo); this.comentar(g.fim, g.l); });
+      this.fn!.volta = this.devolve(g).map(({ p }) => this.achar(p.nome)!.py);
+      this.por(`def ${cria ? 'cria' : sao(g.nome)}(${[...(dona ? ['self'] : []), ...ps].join(', ')}):`, g.l);
+      this.dentro(() => { for (const { campo, x } of g.antes ?? []) this.tentar(campo, () => { const v = dona!.campos.get(campo.v) ?? falha(campo, `${dona!.nome} não tem o campo ${campo.v}.`); this.por(`self.${sao(campo.v)} = ${this.valor(x, v.t, campo).c}`, campo); }); this.corpo(g.corpo); this.comentar(g.fim, g.l); if (cria) this.por('return self'); if (this.fn!.volta.length && !(g.corpo.length && acaba(g.corpo.at(-1)!))) this.por(`return ${[...(g.t.k === 'void' ? [] : ['None']), ...this.fn!.volta].join(', ')}`); });
     });
-    this.escopos.pop();
+    this.escopos.length = escopos - 1; this.dona = undefined;
     const { usa } = this.fn; this.fn = null;
-    if (usa.size) { const k = this.linhas.findIndex((l, i) => i >= antes && l.startsWith('def ')); this.linhas.splice(k + 1, 0, `    global ${[...usa].join(', ')}`); this.de.splice(k + 1, 0, undefined); }
+    if (usa.size) { const k = this.linhas.findIndex((l, i) => i >= antes && l.trimStart().startsWith('def ')); this.linhas.splice(k + 1, 0, `${'    '.repeat(this.recuo + 1)}global ${[...usa].join(', ')}`); this.de.splice(k + 1, 0, undefined); }
     // As static moram fora da função.
-    if (this.estaticas.length) { this.linhas.splice(antes, 0, ...this.estaticas); this.de.splice(antes, 0, ...this.estaticas.map(() => undefined)); this.estaticas = []; }
+    if (this.estaticas.length) { const onde = dona ? this.linhas.findLastIndex((l) => l.startsWith('class ')) : antes; this.linhas.splice(onde, 0, ...this.estaticas); this.de.splice(onde, 0, ...this.estaticas.map(() => undefined)); this.estaticas = []; }
   }
 
   // ---- nomes
@@ -563,13 +650,18 @@ class Escritor {
     if (t.k === 'void') falha(v.l, 'Uma variável não pode ser void.');
     return t;
   }
-  private zero(t: T): string { return t.k === 'float' ? '0.0' : t.k === 'bool' ? 'False' : t.k === 'str' ? "''" : t.k === 'lista' ? '[]' : t.k === 'obj' ? `${t.classe}()` : '0'; }
+  private zero(t: T): string { return t.k === 'float' ? '0.0' : t.k === 'bool' ? 'False' : t.k === 'str' ? "''" : t.k === 'lista' ? '[]' : t.k === 'obj' ? `${t.classe}()` : t.k === 'reg' ? `${sao(t.nome)}()` : '0'; }
+  private letras(x: E & { e: 'lista' }): P { return at(lit(x.itens.map((i) => (i.e === 'chr' || i.e === 'num' ? String.fromCharCode(i.v) : falha(x.l, 'Só sei montar este texto com letras fixas.'))).join('').replace(/\0+$/, '')), CSTR); }
+  /** O valor de `x` para guardar num `t`; entre chaves, só um registro. */
+  private valor(x: E, t: T, l: Onde): P { return x.e === 'lista' && t.k === 'reg' ? this.valores(t, x) : x.e === 'lista' && t.k === 'str' ? this.letras(x) : this.conv(this.ex(x), t, l); }
   private inicial(v: Var, t: T): P {
     if (t.k === 'obj') {
       if (v.ini) { const p = this.ex(v.ini); return p.t.k === 'obj' && p.t.classe === t.classe ? p : falha(v.l, `Não sei iniciar ${v.nome} com =.`); }
       if (!SOZINHOS.has(t.classe) && !v.args) falha(v.l, `Faltam os argumentos de ${v.nome}, como ${t.classe} ${v.nome}(…).`);
       return at(`${t.classe}(${(v.args ?? []).map((a) => this.ex(a).c).join(', ')})`, t);
     }
+    if (t.k === 'reg' && !v.ini && (v.args || t.metodos.has(t.nome))) return this.constroi(t, v.args ?? [], v.l);
+    if (t.k === 'reg') return v.ini ? this.solto(v.ini, this.valor(v.ini, t, v.l)) : at(this.zero(t), t);
     if (v.args) { if (v.args.length !== 1) falha(v.l, `Não sei iniciar ${v.nome} assim.`); return this.conv(this.ex(v.args[0]), t, v.l); }
     const dims = t.k === 'str' ? v.dims.slice(0, -1) : v.dims, nDims = v.dims.length && !(v.t.k === 'int' && v.t.char) ? v.dims : dims;
     if (t.k === 'lista') {
@@ -577,18 +669,18 @@ class Escritor {
       return at(this.lista(t, tam, v.ini, v.l), t);
     }
     if (v.ini?.e === 'lista') {
-      if (t.k === 'str') return at(lit(v.ini.itens.map((i) => (i.e === 'chr' ? String.fromCharCode(i.v) : i.e === 'num' ? String.fromCharCode(i.v) : falha(v.l, 'Só sei montar este texto com letras fixas.'))).join('').replace(/\0+$/, '')), t);
+      if (t.k === 'str') return this.letras(v.ini);
       if (v.ini.itens.length > 1) falha(v.l, 'Valores demais entre chaves para uma variável só.');
       return v.ini.itens.length ? this.conv(this.ex(v.ini.itens[0]), t, v.l) : at(this.zero(t), t);
     }
     return v.ini ? this.conv(this.ex(v.ini), t, v.l) : at(this.zero(t), t);
   }
   private lista(t: T & { k: 'lista' }, tam: (P | null)[], ini: E | undefined, l: Onde): string {
-    const n = tam[0], cheia = (de: T, resto: (P | null)[]) => (de.k === 'lista' ? this.lista(de, resto, undefined, l) : this.zero(de)), novo = cheia(t.de, tam.slice(1)), simples = t.de.k !== 'lista' && t.de.k !== 'obj';
+    const n = tam[0], cheia = (de: T, resto: (P | null)[]) => (de.k === 'lista' ? this.lista(de, resto, undefined, l) : this.zero(de)), novo = cheia(t.de, tam.slice(1)), simples = !['lista', 'obj', 'reg'].includes(t.de.k);
     const varias = (q: string) => (simples ? `[${novo}] * ${q}` : `[${novo} for _ in range(${q})]`);
     if (!ini) return n ? varias(par(n, 11)) : falha(l, 'Falta o tamanho entre colchetes.');
     if (ini.e !== 'lista') return falha(l, 'Os valores de uma lista vão entre chaves.');
-    const { de } = t, itens = ini.itens.map((i) => (de.k === 'lista' ? this.lista(de, tam.slice(1), i, l) : this.conv(this.ex(i), de, i.l).c)), dado = `[${itens.join(', ')}]`;
+    const { de } = t, itens = ini.itens.map((i) => (de.k === 'lista' ? this.lista(de, tam.slice(1), i, l) : this.solto(i, this.valor(i, de, i.l)).c)), dado = `[${itens.join(', ')}]`;
     if (!n || n.v === itens.length) return dado;
     if (n.v !== undefined && n.v < itens.length) falha(l, `A lista tem ${itens.length} valores e o tamanho é ${n.v}.`);
     return !itens.length ? varias(par(n, 11)) : n.v !== undefined ? `${dado} + ${varias(String(n.v - itens.length))}` : `(${dado} + ${varias(par(n, 11))})[:${n.c}]`;
@@ -629,7 +721,9 @@ class Escritor {
         const x = this.ex(s.x);
         if (x.t.k !== 'lista' && x.t.k !== 'str') falha(s.l, 'Este for só anda por uma lista.');
         this.escopos.push(new Map());
-        const de = x.t.k === 'lista' ? x.t.de : CHAR, n = this.nova(s.v.nome, s.v.t.k === 'auto' ? de : s.v.t, false, s.v.l);
+        const de = x.t.k === 'lista' ? x.t.de : CHAR;
+        if (s.v.ref && de.k !== 'reg' && mexe(s.a, s.v.nome)) falha(s.l, 'Este for muda os itens pela referência (&), e em Python a lista não mudaria. Ande pela posição: for (int i = 0; i < n; i++).');
+        const n = this.nova(s.v.nome, s.v.t.k === 'auto' ? de : s.v.t, false, s.v.l);
         this.por(`for ${n.py} in ${x.t.k === 'str' ? `${par(x, 14)}.encode()` : x.c}:`, s.l); this.laco('simples', () => this.bloco(s.a));
         this.escopos.pop();
         return;
@@ -646,13 +740,14 @@ class Escritor {
       case 'volta': {
         const { t, nome } = this.fn!;
         if (s.x && t.k === 'void') falha(s.l, `A função ${nome} é void e não devolve valor.`);
-        this.por(s.x ? `return ${this.conv(this.ex(s.x), t, s.l).c}` : 'return', s.l);
+        const { volta } = this.fn!, x = s.x && this.solto(s.x, this.valor(s.x, t, s.l));
+        this.por(`return ${[...(x ? [volta.length ? par(x, 1) : x.c] : []), ...volta].join(', ')}`.trimEnd(), s.l);
       }
     }
   }
   private declarar(v: Var) {
     if (v.estatica) {
-      const t = this.tipoDe(v), c = this.inicial(v, t).c, g = `${this.fn!.nome}_${v.nome}`, n: Nome = { py: sao(g), t, global: true, fixa: v.fixa };
+      const t = this.tipoDe(v), c = this.inicial(v, t).c, g = `${this.dona ? `${this.dona.nome}_` : ''}${this.fn!.nome}_${v.nome}`, n: Nome = { py: sao(g), t, global: true, fixa: v.fixa };
       this.escopos.at(-1)!.set(v.nome, n); this.estaticas.push(`${n.py} = ${c}`);
       return;
     }
@@ -714,7 +809,7 @@ class Escritor {
     if (x.e === 'virg') { for (const k of x.itens) this.efeito(k); return; }
     if ((x.e === 'pos' || x.e === 'un') && (x.op === '++' || x.op === '--')) return this.guardar(x.x, x.op[0], { e: 'num', t: I32, c: '1', v: 1, l: x.l }, x.l);
     if (x.e === 'atr') {
-      if (x.op === '=' && x.b.e === 'atr' && x.b.a.e === 'id') { this.efeito(x.b); return this.guardar(x.a, '', x.b.a, x.l); }
+      if (x.b.e === 'atr' && x.b.a.e === 'id' && (x.op === '=' || (x.a.e === 'id' && x.a.v !== x.b.a.v))) { this.efeito(x.b); return this.guardar(x.a, x.op.slice(0, -1), x.b.a, x.l); }
       return this.guardar(x.a, x.op.slice(0, -1), x.b, x.l);
     }
     if (x.e === 'cond') { this.por(`if ${this.cond(x.c)}:`, x.l); this.dentro(() => this.efeito(x.a)); this.por('else:', x.l); this.dentro(() => this.efeito(x.b)); return; }
@@ -738,6 +833,8 @@ class Escritor {
           return;
         }
       }
+      const meu = this.metodoDe(x.f), u = meu?.u ?? (x.f.e === 'id' ? this.funcoes.get(nome) : undefined), volta = u ? this.devolve(u) : [];
+      if (u && volta.length) return this.por(`${[...(u.t.k === 'void' ? [] : ['_']), ...volta.map(({ i }) => this.recebe(x, u, i).c)].join(', ')} = ${this.pedir(x, u, meu?.py)}`, x.l);
       // Métodos que mudam o próprio texto: em Python devolvem outro.
       if (x.f.e === 'membro' && ['.trim', '.toUpperCase', '.toLowerCase', '.replace', '.concat', '.remove'].includes(nome)) {
         const alvo = this.ex(x.f.x);
@@ -750,6 +847,13 @@ class Escritor {
     const p = this.ex(x);
     if (p.c) this.por(p.c, x.l);
   }
+  /** A função de classe que `f` chama, e como escrevê-la. */
+  private metodoDe(f: E): { u: Funcao; py: string } | null {
+    if (f.e === 'id') { const u = f.v !== this.dona?.nome ? this.dona?.metodos.get(f.v) : undefined; return u ? { u, py: `self.${sao(u.nome)}` } : null; }
+    if (f.e !== 'membro' || (f.x.e === 'id' && !this.achar(f.x.v))) return null;
+    const o = this.ex(f.x), u = o.t.k === 'reg' ? o.t.metodos.get(f.v) : undefined;
+    return u ? { u, py: `${par(o, 14)}.${sao(u.nome)}` } : null;
+  }
   /** Guarda um texto pronto numa variável. */
   private texto(alvo: E, c: string, l: Onde) { this.alvo(alvo, l, (n) => { if (n.param) falha(l, 'Esta função muda um texto que recebeu (char*), e em Python quem chamou não veria a mudança. Devolva um String.'); }); this.por(`${this.ex(alvo).c} = ${c}`, l); }
   /** Marca a variável como escrita pela função. */
@@ -761,6 +865,8 @@ class Escritor {
       ver?.(n);
       return n;
     }
+    if (x.e === 'membro') { const n = raizDe(x); if (n && this.achar(n)?.fixa) falha(l, `${n} é const e não pode mudar.`); return null; }
+    if (x.e === 'un' && x.op === '*') { this.un(x); return this.alvo(x.x, l, ver); }
     if (x.e === 'idx') { if (x.x.e === 'id') { const n = this.achar(x.x.v); if (n?.t.k === 'str') this.alvo(x.x, l, ver); } return null; }
     return falha(l, 'Não sei guardar um valor aqui.');
   }
@@ -770,8 +876,10 @@ class Escritor {
     this.alvo(alvo, l, (n) => { if (n.param && n.t.k === 'str' && n.t.c && op) falha(l, 'Não sei mudar um texto recebido como char*. Use String.'); });
     const a = this.ex(alvo);
     if (a.t.k === 'lista') falha(l, 'Não dá para trocar uma lista inteira: copie item por item.');
-    if (!op) return this.por(`${a.c} = ${this.conv(this.ex(b), a.t, l).c}`, l);
-    const r = this.bin(op, alvo, b, l), v = this.conv(r, a.t, l), dir = this.ex(b);
+    if (!op) { const v = this.valor(b, a.t, l); return this.por(`${a.c} = ${(b.e === 'bin' && a.t.k === 'int' && v.t.k === 'int' && cresce(b, a.c, (k) => this.ex(k).c) ? this.conv({ ...v, est: true }, a.t, l) : this.solto(b, v)).c}`, l); }
+    const r = this.bin(op, alvo, b, l);
+    if (op === '*' && a.t.k === 'int') r.est = true; // x *= 3 num laço passa do tamanho do int e dá a volta
+    const v = this.conv(r, a.t, l), dir = this.ex(b);
     // Só vira += quando o Python faz a mesma conta, sem corte nem conversão.
     const py = op === '/' && a.t.k === 'int' ? '//' : op;
     if (a.t.k === 'str') return this.por(`${a.c} += ${this.conv(dir, STR, l).c}`, l);
@@ -791,6 +899,7 @@ class Escritor {
       return de.k === 'str' ? x : t.c && de.k !== 'lista' && de.k !== 'obj' ? falha(l, 'Um número não vira texto (char*) sozinho. Use String(...) ou sprintf.') : this.emTexto(x, undefined, l);
     }
     if (de.k === 'str') return falha(l, 'Um texto não vira número sozinho. Use toInt(), toFloat() ou atoi().');
+    if (t.k === 'reg' || de.k === 'reg') return t === de ? x : falha(l, 'Os tipos dos dois lados não combinam.');
     if (t.k === 'lista' || t.k === 'obj' || de.k === 'lista' || de.k === 'obj') return t.k === de.k ? x : falha(l, 'Os tipos dos dois lados não combinam.');
     if (t.k === 'float') return { ...x, t };
     if (t.k === 'bool') return de.k === 'bool' ? x : x.v !== undefined && /^\d+$/.test(x.c) ? at(x.v ? 'True' : 'False', t) : x.v !== undefined ? { ...x, t } : at(`bool(${x.c})`, t);
@@ -808,7 +917,7 @@ class Escritor {
   private emTexto(x: P, f: P | undefined, l: Onde): P {
     const { t } = x;
     if (t.k === 'str') return x;
-    if (t.k === 'lista' || t.k === 'obj' || t.k === 'void') return falha(l, 'Não sei escrever isto como texto.');
+    if (['lista', 'obj', 'void', 'reg'].includes(t.k)) return falha(l, 'Não sei escrever isto como texto.');
     if (t.k === 'float') return !f || f.v !== undefined ? { c: `'%.${f?.v ?? 2}f' % ${par(x, 12)}`, p: 11, t: STR } : at(`texto(float(${x.c}), ${f.c})`, STR);
     if (f && f.v !== 10) return at(`texto(${x.c}, ${f.c})`, STR);
     if (t.k === 'int' && t.char && !f) return x.v !== undefined ? at(lit(String.fromCharCode(x.v)), STR) : at(`chr(${x.c})`, STR);
@@ -849,6 +958,7 @@ class Escritor {
       }
       case 'tam': {
         const t = x.t ?? this.ex(x.x!).t;
+        if (t.k === 'reg') falha(x.l, 'O tamanho de um struct em bytes não existe em Python.');
         if (!x.x || t.k !== 'lista') return t.k === 'str' && x.x ? { c: `len(${this.ex(x.x).c}) + 1`, p: 10, t: U32, nn: true } : at(String(TAMANHO(t)), U32, { v: TAMANHO(t), nn: true });
         return { c: `len(${this.ex(x.x).c}) * ${TAMANHO(t.de)}`, p: 11, t: U32, nn: true };
       }
@@ -860,7 +970,11 @@ class Escritor {
         if (i.t.k !== 'int' && i.t.k !== 'bool') falha(x.l, 'O índice precisa ser um número inteiro.');
         return a.t.k === 'lista' ? at(`${par(a, 14)}[${i.c}]`, a.t.de, { nn: a.t.de.k === 'int' && a.t.de.u }) : a.t.k === 'str' ? at(`letra(${a.c}, ${i.c})`, CHAR, { nn: true }) : falha(x.l, 'Só listas e textos têm índice.');
       }
-      case 'membro': return falha(x.l, `Não sei traduzir .${x.v} aqui.`);
+      case 'membro': {
+        const o = this.ex(x.x), v = o.t.k === 'reg' ? o.t.campos.get(x.v) : undefined;
+        if (!v) return falha(x.l, o.t.k === 'reg' ? `${o.t.nome} não tem o campo ${x.v}.` : `Não sei traduzir .${x.v} aqui.`);
+        return at(`${par(o, 14)}.${sao(x.v)}`, v.t, { nn: v.t.k === 'int' && v.t.u });
+      }
       case 'cham': return this.cham(x);
     }
   }
@@ -874,6 +988,11 @@ class Escritor {
   }
   private un(x: E & { e: 'un' }): P {
     if (x.op === '++' || x.op === '--') return this.dentroDaConta(x);
+    if (x.op === '*' || x.op === '&') {
+      const p = this.ex(x.x);
+      if (p.t.k === 'reg' || (x.op === '&' && p.t.k === 'lista') || (x.op === '*' && x.x.e === 'id' && this.achar(x.x.v)?.param && this.fn?.volta.includes(p.c))) return p;
+      return falha(x.l, 'Este ponteiro não tem tradução para Python. Ponteiro só vale para passar uma variável a uma função, com &.');
+    }
     const a = x.op === '!' ? this.cru(x.x) : this.ex(x.x);
     if (!numero(a.t) && !(x.op === '!' && a.t.k === 'obj' && a.t.classe.startsWith('WiFiClient'))) falha(x.l, `O operador ${x.op} só vale para números.`);
     if (x.op === '!') return { c: `not ${par(a, 4)}`, p: 4, t: BOOL };
@@ -888,6 +1007,7 @@ class Escritor {
     const alvo = x.e === 'atr' ? x.a : x.x, um: E = { e: 'num', t: I32, c: '1', v: 1, l: x.l };
     this.alvo(alvo, x.l);
     const a = this.ex(alvo), v = this.conv(x.e === 'atr' ? (x.op === '=' ? this.ex(x.b) : this.bin(x.op.slice(0, -1), x.a, x.b, x.l)) : this.bin(x.op[0], alvo, um, x.l), a.t, x.l);
+    if (alvo.e === 'membro' || a.c.startsWith('self.')) { if (muda(alvo)) falha(x.l, 'Esta conta muda uma variável no meio. Separe em duas linhas.'); const poe = this.escreve(alvo, a.c, v.c); return at(x.e === 'pos' ? `(${a.c}, ${poe})[0]` : poe, a.t); }
     if (alvo.e === 'id') return x.e === 'pos' ? at(`(${a.c}, ${a.c} := ${v.c})[0]`, a.t, { nn: a.nn }) : { c: `${a.c} := ${v.c}`, p: 0, t: a.t };
     if (alvo.e !== 'idx' || muda(alvo.i) || this.ex(alvo.x).t.k !== 'lista') return falha(x.l, 'Esta conta muda uma variável no meio. Separe em duas linhas.');
     const poe = `poe(${this.ex(alvo.x).c}, ${this.ex(alvo.i).c}, ${v.c})`;
@@ -904,7 +1024,7 @@ class Escritor {
     if (str) {
       const s = (k: P) => ehTexto(k.t) && !k.t.c;
       if (compara) {
-        if (a.c === 'None' || b.c === 'None') falha(l, 'Comparar um texto com NULL não tem tradução.');
+        if ((a.c === 'None' || b.c === 'None') && (op === '==' || op === '!=')) { const q = a.c === 'None' ? b : a; return op === '==' ? { c: `not ${par(q, 4)}`, p: 4, t: BOOL } : at(`bool(${q.c})`, BOOL); } // o texto vazio também conta como NULL
         if (!ehTexto(a.t) || !ehTexto(b.t)) falha(l, 'Comparação de texto com número. Para uma letra só, use aspas simples.');
         if (!s(a) && !s(b)) falha(l, 'No C, comparar dois char* compara os endereços, não as letras. Use strcmp ou String.');
         return { c: `${par(a, 6)} ${op} ${par(b, 6)}`, p: 5, t: BOOL };
@@ -940,6 +1060,36 @@ class Escritor {
   }
 
   // ---- chamadas
+  /** Chamada de uma função do sketch, no meio de uma conta. */
+  private chamar(x: E & { e: 'cham' }, u: Funcao, nome = sao(u.nome)): P {
+    const volta = this.devolve(u), nn = u.t.k === 'int' && u.t.u, pede = this.pedir(x, u, nome);
+    if (!volta.length) return at(pede, u.t, { nn });
+    // Guarda o que voltou, reparte entre as variáveis e segue com o valor da função.
+    const r = `volta${this.nTemp++ || ''}`, vai = volta.map(({ i }, k) => { const q = this.recebe(x, u, i), v = `${r}[${k + 1}]`, a = x.args[i]; return this.escreve(a.e === 'un' && a.op === '&' ? a.x : a, q.c, v); });
+    return at(`(${r} := ${pede}, ${vai.join(', ')})[0][0]`, u.t, { nn });
+  }
+  /** Guardar no meio de uma conta: := só vale para nomes simples. */
+  private escreve(alvo: E, c: string, v: string): string {
+    if (alvo.e === 'idx') return `poe(${this.ex(alvo.x).c}, ${this.ex(alvo.i).c}, ${v})`;
+    const p = c.lastIndexOf('.');
+    return p < 0 ? `${c} := ${v}` : `poeCampo(${c.slice(0, p)}, '${c.slice(p + 1)}', ${v})`;
+  }
+  private pedir(x: E & { e: 'cham' }, u: Funcao, nome = sao(u.nome)) {
+    const min = u.params.filter((p) => !p.ini).length;
+    if (x.args.length < min || x.args.length > u.params.length) falha(x.l, `${u.nome} precisa de ${u.params.length} valor${u.params.length === 1 ? '' : 'es'}, e recebeu ${x.args.length}.`);
+    return `${nome}(${x.args.map((a, i) => { const p = u.params[i], v = p.ref && !p.fixa && !['lista', 'obj', 'reg'].includes(p.t.k) ? this.recebe(x, u, i) : this.valor(a, p.t, a.l); return (p.ref ? v : this.solto(a, v)).c; }).join(', ')})`;
+  }
+  /** A variável que a função muda por referência. */
+  private recebe(x: E & { e: 'cham' }, u: Funcao, i: number): P {
+    let a = x.args[i];
+    if (!a) return falha(x.l, `${u.nome} muda ${u.params[i].nome}: passe uma variável.`);
+    if (a.e === 'un' && a.op === '&') a = a.x;
+    this.alvo(a, x.l);
+    const p = this.ex(a), t = u.params[i].t;
+    if (a.e === 'idx' && this.ex(a.x).t.k === 'str') falha(a.l, 'Uma letra de um texto não pode ser mudada pela função.');
+    if (p.t.k !== t.k || (p.t.k === 'int' && t.k === 'int' && (p.t.bits !== t.bits || p.t.u !== t.u))) falha(a.l, `O tipo de ${u.params[i].nome} em ${u.nome} é outro.`);
+    return p;
+  }
   private args(x: E & { e: 'cham' }, g: F, nome: string) {
     const [min, max] = g.n!;
     if (x.args.length < min || x.args.length > max) falha(x.l, `${nome} precisa de ${min === max ? `${min} valor${min === 1 ? '' : 'es'}` : `${min} a ${max} valores`}, e recebeu ${x.args.length}.`);
@@ -948,14 +1098,14 @@ class Escritor {
   /** Os valores de frequência, tempo e ângulo de uma função de números inteiros perdem as casas, como no C. */
   private inteiros(a: P[], l: Onde) { return a.map((p) => (p.t.k === 'float' ? this.conv(p, I32, l) : p.t.k === 'int' && p.t.char && p.v === undefined ? p : p)); }
   private cham(x: E & { e: 'cham' }): P {
-    if (x.f.e === 'membro') return this.metodo(x, x.f);
+    if (x.f.e === 'membro') { const meu = this.metodoDe(x.f); return meu ? this.chamar(x, meu.u, meu.py) : this.metodo(x, x.f); }
     if (x.f.e !== 'id') return falha(x.l, 'Não sei chamar isto como função.');
     const nome = x.f.v, u = this.funcoes.get(nome);
-    if (u) {
-      const min = u.params.filter((p) => !p.ini).length;
-      if (x.args.length < min || x.args.length > u.params.length) falha(x.l, `${nome} precisa de ${u.params.length} valor${u.params.length === 1 ? '' : 'es'}, e recebeu ${x.args.length}.`);
-      return at(`${sao(nome)}(${x.args.map((a, i) => this.conv(this.ex(a), u.params[i].t, a.l).c).join(', ')})`, u.t, { nn: u.t.k === 'int' && u.t.u });
-    }
+    const meu = this.metodoDe(x.f);
+    if (meu) return this.chamar(x, meu.u, meu.py);
+    if (u) return this.chamar(x, u);
+    const classe = this.registros.get(nome);
+    if (classe) return this.constroi(classe, x.args, x.l);
     const g = FUNCOES[nome];
     if (g) {
       let a = this.args(x, g, nome);
@@ -976,13 +1126,16 @@ class Escritor {
     if (nome === 'bit') return { c: `1 << ${par(quer(1)[0], 10)}`, p: 9, t: I32, nn: true };
     if (nome === 'lowByte') return { c: `${par(quer(1)[0], 8)} & 255`, p: 8, t: U8, nn: true };
     if (nome === 'highByte') return { c: `${par(quer(1)[0], 9)} >> 8 & 255`, p: 8, t: U8, nn: true };
+    if (nome === 'strtok') { const [p, q] = quer(2); return at(`strtok(${p.c}, ${q.c})`, CSTR); }
+    if (nome === 'strstr') { const [p, q] = quer(2); return at(`strstr(${p.c}, ${q.c})`, CSTR); }
+    if (nome === 'word') { const a = quer(x.args.length > 1 ? 2 : 1); return a[1] ? { c: `(${par(a[0], 8)} & 255) << 8 | ${par(a[1], 8)} & 255`, p: 6, t: int(16, true), nn: true } : this.conv(a[0], int(16, true), x.l); }
     if (nome === 'atof') return at(`numero(${quer(1)[0].c}, True)`, FLOAT);
     if (/^is(D|d)igit$/.test(nome)) return at(`chr(${quer(1)[0].c}).isdigit()`, BOOL);
     if (/^is(A|a)lpha$/.test(nome)) return at(`chr(${quer(1)[0].c}).isalpha()`, BOOL);
     if (/^is(S|s)pace$/.test(nome)) return at(`chr(${quer(1)[0].c}).isspace()`, BOOL);
     if (nome === 'toupper' || nome === 'toUpperCase') return at(`ord(chr(${quer(1)[0].c}).upper())`, CHAR);
     if (nome === 'tolower' || nome === 'toLowerCase') return at(`ord(chr(${quer(1)[0].c}).lower())`, CHAR);
-    if (nome === 'String') { if (!x.args.length) return at("''", STR); const [p, q] = a(); return { ...this.emTexto(p, q, x.l), t: STR }; }
+    if (nome === 'String') { if (!x.args.length) return at("''", STR); const [p, q] = a(), r = this.emTexto(p, q, x.l); return q && q.v !== 10 && p.t.k !== 'float' ? at(`${par(r, 14)}.lower()`, STR) : { ...r, t: STR }; }
     if (NADA.has(nome) || ['bitSet', 'bitClear', 'bitWrite', 'sprintf', 'snprintf', 'strcpy', 'strncpy', 'strcat', 'dtostrf', 'itoa', 'ltoa', 'attachInterrupt'].includes(nome)) return falha(x.l, `Use ${nome} sozinho numa linha.`);
     return falha(x.l, `Não sei traduzir a função ${nome}. Ela existe no sketch com este nome?`);
   }
@@ -1036,6 +1189,20 @@ class Escritor {
     return falha(x.l, `Não sei traduzir .${m.v}() de um texto${['trim', 'replace', 'toUpperCase', 'toLowerCase', 'concat', 'remove'].includes(m.v) ? ' no meio de uma conta: use sozinho numa linha' : ''}.`);
   }
 }
+/** O tipo de um item da lista, sem os colchetes. */
+const base = (t: T): T => (t.k === 'lista' ? base(t.de) : t);
+/** Python que copia um valor do tipo `t`. */
+const copiar = (c: string, t: T, n = 0): string => (t.k === 'reg' ? `${c}.copia()` : t.k !== 'lista' ? c : ['reg', 'lista'].includes(t.de.k) ? `[${copiar(`k${n}`, t.de, n + 1)} for k${n} in ${c}]` : `${c}[:]`);
+/** x = x * k + c: a conta multiplica o valor anterior da própria variável? */
+const cresce = (x: E, nome: string, py: (x: E) => string, vezes = false): boolean => (x.e === 'bin' ? cresce(x.a, nome, py, vezes || x.op === '*') || cresce(x.b, nome, py, vezes || x.op === '*') : vezes && x.e === 'id' && py(x) === nome);
+const raizDe = (x: E): string | null => (x.e === 'id' ? x.v : x.e === 'membro' || x.e === 'idx' ? raizDe(x.x) : null);
+/** O corpo usa *nome, ou o entrega a uma função que usa? */
+function apontado(o: unknown, nome: string, fs: Funcao[]): boolean {
+  if (Array.isArray(o)) return o.some((k) => apontado(k, nome, fs));
+  if (!o || typeof o !== 'object') return false;
+  const x = o as Record<string, any>;
+  return (x.e === 'un' && x.op === '*' && x.x?.e === 'id' && x.x.v === nome) || (x.e === 'cham' && x.args.some((a: E, i: number) => a.e === 'id' && a.v === nome && fs.some((g) => g.nome === x.f.v && g.params[i]?.ref && g.params[i].t.k !== 'reg'))) || Object.entries(x).some(([k, v]) => k !== 'l' && k !== 't' && k !== 'com' && k !== 'fim' && apontado(v, nome, fs));
+}
 const sao = (n: string) => { const s = n.replace('::', '_'); return RESERVADOS.has(s) ? `${s}_` : s; };
 /** Tipo do resultado de uma conta entre dois números. */
 function maior(a: T, b: T): T {
@@ -1067,7 +1234,7 @@ export function traduzir(codigo: string, abas: Aba[] = []): Traduzido {
   const erros: Falha[] = [], fontes = abas.filter((a) => /\.(h|cpp)$/.test(a.nome)), { toks, constantes } = palavras(codigo, fontes, erros), l = new Leitor(toks, erros);
   l.programa();
   const w = new Escritor(erros, l.funcoes);
-  w.programa(constantes, l.globais);
+  w.programa(constantes, l);
   if (erros.length) {
     const vistos = new Set<string>(), r = erros.map((e) => ({ linha: e.onde.linha, texto: e.message, ...(e.onde.aba && { aba: e.onde.aba }) }));
     return { ok: false, erros: r.filter((e) => { const k = `${e.aba}:${e.linha}:${e.texto}`; return !vistos.has(k) && !!vistos.add(k); }).sort((a, b) => (a.aba ?? '').localeCompare(b.aba ?? '') || a.linha - b.linha).slice(0, 30) };
