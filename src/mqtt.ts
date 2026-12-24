@@ -1,5 +1,5 @@
 // Um servidor de MQTT 3.1.1 dentro do app, para o ESP32 simulado publicar e assinar. Nada sai do aparelho.
-export interface Mensagem { topico: string; texto: string; daPlaca: boolean; retida: boolean }
+interface Mensagem { topico: string; texto: string; daPlaca: boolean; retida: boolean }
 interface Publicacao { topico: string; dados: number[]; qos: number; reter: boolean }
 /** Uma placa ligada ao servidor. `envia` leva bytes a ela e `fecha` encerra a conexão. */
 export interface Cliente { envia(b: number[]): void; fecha(): void; nome?: string; vontade?: Publicacao; filtros: Map<string, number>; ids: Set<number>; vez: number }

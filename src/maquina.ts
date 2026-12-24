@@ -17,7 +17,7 @@ export interface Norton { y: Cx; j: Cx; y0: number; j0: number; e: Cx; k: number
 
 const esc = (a: Cx, k: number) => cx(a.re * k, a.im * k);
 export const parada = (d: Dados): Girando => ({ is: cx(0), ir: cx(0), v: cx(0), i0: 0, v0: 0, w: d.w0, th: d.th0, torque: 0 });
-export const alfaBeta = (v: number[]): [Cx, number] => [cx((2 * v[0] - v[1] - v[2]) / 3, (v[1] - v[2]) / Math.sqrt(3)), (v[0] + v[1] + v[2]) / 3];
+const alfaBeta = (v: number[]): [Cx, number] => [cx((2 * v[0] - v[1] - v[2]) / 3, (v[1] - v[2]) / Math.sqrt(3)), (v[0] + v[1] + v[2]) / 3];
 export const fases = (x: Cx, zero: number) => [x.re + zero, -x.re / 2 + (Math.sqrt(3) / 2) * x.im + zero, -x.re / 2 - (Math.sqrt(3) / 2) * x.im + zero];
 
 const matriz = (d: Dados, we: number) => ({ // tensão = L·di/dt + A·i

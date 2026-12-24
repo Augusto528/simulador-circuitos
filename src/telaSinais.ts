@@ -108,7 +108,7 @@ export function plano(cv: HTMLCanvasElement, f: Fatores, z: boolean) {
 }
 
 // ---- projeto de filtros
-export interface EstadoFiltro { tipo: 'lc' | 'iir' | 'fir'; faixa: Faixa; ordem: number; taps: number; ond: number; janela: string; f1: number; f2: number; fs: number; r: number }
+interface EstadoFiltro { tipo: 'lc' | 'iir' | 'fir'; faixa: Faixa; ordem: number; taps: number; ond: number; janela: string; f1: number; f2: number; fs: number; r: number }
 export const FILTRO_PADRAO: EstadoFiltro = { tipo: 'lc', faixa: 'baixas', ordem: 3, taps: 31, ond: 0, janela: 'Hamming', f1: 100, f2: 200, fs: 1000, r: 600 };
 
 export function telaFiltros(L: HTMLElement, est: EstadoFiltro, refazer: () => void, criar: (p: Projeto) => void) {

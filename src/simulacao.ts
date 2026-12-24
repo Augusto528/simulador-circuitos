@@ -120,7 +120,7 @@ export class Simulacao {
       for (const { pino } of this.pinosUno) pico.ligados.add(pino);
       for (const [id, m] of this.modulos) if (m.i2c) for (const sda of no2(id, 'SDA')) for (const scl of no2(id, 'SCL')) pico.ligarPeca(sda, scl, m.i2c);
     }
-    if (uno && (this.uno instanceof Uno || this.uno instanceof MicroPython)) this.ligarSpi(uno, this.uno);
+    if (uno && (this.uno instanceof Uno || this.uno instanceof MicroPython)) this.ligarSpi(this.uno);
     for (const q of p.pecas) if (q.tipo === 'toque') this.tocar(q);
     if (this.uno) {
       this.uno.aoMudar = () => {
@@ -136,7 +136,7 @@ export class Simulacao {
   }
 
   /** Entrega cada byte do SPI às peças no mesmo relógio, da que está no fio do chip até a última da fila. */
-  private ligarSpi(uno: Projeto['pecas'][number], chip: Uno | MicroPython) {
+  private ligarSpi(chip: Uno | MicroPython) {
     const no = (id: string, pino: string) => this.no.get(chave(id, pino))!, pecas = [...this.modulos].flatMap(([id, m]) => (m.spi ? [{ spi: m.spi, clk: no(id, m.spi.clk), din: no(id, m.spi.din), dout: no(id, m.spi.dout) }] : []));
     if (!pecas.length) return;
     chip.aoSpi = (sck, mosi, miso, b) => {

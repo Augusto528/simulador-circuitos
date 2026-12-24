@@ -4,7 +4,7 @@ import { CHIPS } from './chips.ts';
 export interface ErroLinha { linha: number; texto: string; /** Nome da aba; sem ele, o sketch. */ aba?: string }
 export interface Aba { nome: string; codigo: string }
 export const NOME_ABA = /^[A-Za-z_][\w-]*\.(?:h|cpp|py)$/;
-export type Compilado = { ok: true; hex: string; elf: Uint8Array; bytes: number; ms: number; avisos: ErroLinha[] } | { ok: false; erros: ErroLinha[]; bruto: string };
+type Compilado = { ok: true; hex: string; elf: Uint8Array; bytes: number; ms: number; avisos: ErroLinha[] } | { ok: false; erros: ErroLinha[]; bruto: string };
 
 const apagar = (s: string) => s.replace(/[^\n]/g, ' ');
 

@@ -10,7 +10,7 @@ export interface LeituraFio { v: Grandeza; i: Grandeza | null; p: number; motivo
 const chave = (peca: string, pino: string) => `${peca}.${pino}`;
 
 /** Lado do fio cujas correntes contam. `sinal`: +1 se o que entra nas peças desse lado vai de `a` para `b`. */
-export function ladoDoFio(p: Projeto, k: number): { pinos: string[]; outros: string[] | null; sinal: 1 | -1 } | null {
+function ladoDoFio(p: Projeto, k: number): { pinos: string[]; outros: string[] | null; sinal: 1 | -1 } | null {
   // Terras desenhados e GNDs da placa são o mesmo ponto; os GNDs de uma peça também se ligam por dentro.
   const tipo = new Map(p.pecas.map((q) => [q.id, q.tipo]));
   const ponto = (e: { peca: string; pino: string }) => {

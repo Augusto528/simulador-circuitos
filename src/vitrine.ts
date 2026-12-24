@@ -9,7 +9,7 @@ import { mostrarValor } from './valor.ts';
 
 /** Uma varredura: instantes e a tensão de cada canal. */
 export interface Onda { t: number[]; v: number[][] }
-export interface Cena {
+interface Cena {
   nome: string; controle: string; unid: string; min: number; max: number; passo: number; padrao: number; escala?: number;
   projeto(x: number): Projeto;
   /** Segundos para assentar, segundos na tela e pontos nela. */

@@ -586,7 +586,7 @@ export const TIPOS: Record<string, Tipo> = {
     nome: 'Relé', grupo: 'Relé e motor', sigla: 'K', partes: ['bobina R', 'bobina L', 'bobina perda', 'NA', 'NF'], caixa: [-46, -46, 92, 92],
     pinos: [{ n: 'A1', x: -60, y: -20 }, { n: 'A2', x: -60, y: 20 }, { n: 'NA', x: 60, y: -40 }, { n: 'COM', x: 60, y: 0 }, { n: 'NF', x: 60, y: 40 }],
     campos: [{ id: 'v', rotulo: 'Tensão da bobina', padrao: 5, unid: 'V', min: 0.1 }, { id: 'r', rotulo: 'Resistência da bobina', padrao: 70, unid: 'Ω', min: 0.1 }],
-    desenho: (v, l) => {
+    desenho: (_, l) => {
       const on = l?.ligado;
       return `<path d="M-60-20H-30V-14M-60 20H-30V14"/><rect class="${on ? 'cheio' : 'fundo'}" x="-40" y="-14" width="20" height="28"/><path stroke-dasharray="4 4" d="M-20 0H18"/>` +
         `<path d="M60-40H34V-22M60 40H34V22M60 0H46L${on ? '34-20' : '34 20'}"/><circle cx="34" cy="-20" r="3"/><circle cx="34" cy="20" r="3"/>` +

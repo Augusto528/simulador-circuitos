@@ -54,14 +54,14 @@ jobs:
           npm test
           npm run build
           npx cap sync android
-          cd android && ./gradlew -q -I espelho.gradle assembleDebug
+          cd android && ./gradlew -q -I espelho.gradle assembleRelease
       - name: Conferir a assinatura e publicar
         if: steps.v.outputs.nova
         env:
           V: ${{ steps.v.outputs.versao }}
         run: |
           apk="simulador-$V.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk" | tee assinatura.txt
           grep -qF "$CERTIFICADO" assinatura.txt || { echo "::error::O APK saiu com outra assinatura"; exit 1; }
           # O texto da release é a linha da versão no README.

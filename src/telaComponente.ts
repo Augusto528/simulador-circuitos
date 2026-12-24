@@ -7,7 +7,7 @@ import type { Projeto } from './projeto.ts';
 import { h } from './telaAnalise.ts';
 import { projetoDeTeste, testar } from './testeComponente.ts';
 
-export interface AcoesComponente { por: (chave: string) => void; abrir: (p: Projeto) => void }
+interface AcoesComponente { por: (chave: string) => void; abrir: (p: Projeto) => void }
 const CHAVE = 'componentes';
 const guardados = (): string[] => { try { const x = JSON.parse(localStorage.getItem(CHAVE) ?? '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
 

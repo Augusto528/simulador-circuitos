@@ -134,7 +134,10 @@ function agendar() {
   clearTimeout(relogio);
   relogio = window.setTimeout(gravar, 700);
 }
-async function gravar() {
+/** Uma gravação de cada vez: quem chega no meio espera a que está em curso. */
+let gravando: Promise<void> = Promise.resolve();
+const gravar = () => (gravando = gravando.then(gravarJa));
+async function gravarJa() {
   if (!pendente) return;
   clearTimeout(relogio);
   pendente = false;
@@ -336,6 +339,7 @@ esquema.aoTocarPino = () => {
 let serial = '';
 const decod = { d: new TextDecoder() };
 function parar() {
+  cancelAnimationFrame(proximo);
   sim = null; esquema.sim = null; falhou = ''; pagina.limpar(); mqtt.limpar();
   for (const q of projeto.pecas) if (TIPOS[q.tipo].aperta) q.v.on = 0;
   $('#rodar').textContent = 'Rodar'; $('#rodar').classList.remove('parar');
@@ -412,19 +416,24 @@ async function rodar(passoAPasso = false) {
     compilando = true;
     $('#rodar').textContent = 'Ligando…'; estado();
     const { codigo, abas } = py, esp = projeto.pecas.find((q) => q.tipo.startsWith('esp32'));
-    try { programa = esp ? { esp32: await carregarEsp32(esp.tipo), codigo, abas } : { firmware: await carregarFirmware(), codigo, abas }; } catch (e) { return avisar(erroDe(e)); } finally { compilando = false; $('#rodar').textContent = 'Rodar'; estado(); }
-    if (alvo !== projeto) return;
-    if ('esp32' in programa) { $('#rodar').textContent = 'Ligando…'; await new Promise((r) => setTimeout(r, 30)); if (alvo !== projeto) return; } // ligar prende a tela por um instante
+    try {
+      programa = esp ? { esp32: await carregarEsp32(esp.tipo), codigo, abas } : { firmware: await carregarFirmware(), codigo, abas };
+      if (esp) await new Promise((r) => setTimeout(r, 30)); // ligar prende a tela por um instante: o texto do botão precisa aparecer antes
+    } catch (e) { return avisar(erroDe(e)); } finally { compilando = false; $('#rodar').textContent = 'Rodar'; estado(); }
+    if (alvo !== projeto || !$('#inicio').hidden) return;
     serial = ''; decod.d = new TextDecoder(); $('#saida').textContent = '';
   } else if (projeto.pecas.some((q) => TIPOS[q.tipo].placa)) {
     compilando = true;
     $('#rodar').textContent = 'Compilando…'; estado();
     $<HTMLButtonElement>('#rodar').disabled = true;
-    const { tipo } = projeto.pecas.find((q) => TIPOS[q.tipo].placa)!, r = await compilar(projeto.codigo, projeto.abas, tipo);
-    compilando = false;
-    $<HTMLButtonElement>('#rodar').disabled = false;
-    $('#rodar').textContent = 'Rodar'; estado();
-    if (alvo !== projeto) return; // trocou de projeto enquanto compilava
+    const { tipo } = projeto.pecas.find((q) => TIPOS[q.tipo].placa)!;
+    let r: Awaited<ReturnType<typeof compilar>>;
+    try { r = await compilar(projeto.codigo, projeto.abas, tipo); } catch (e) { return avisar(erroDe(e)); } finally {
+      compilando = false;
+      $<HTMLButtonElement>('#rodar').disabled = false;
+      $('#rodar').textContent = 'Rodar'; estado();
+    }
+    if (alvo !== projeto || !$('#inicio').hidden) return; // trocou de projeto ou voltou ao início enquanto compilava
     if (!r.ok) { mostrarErros(r.erros, r.bruto); falhou = 'O código não compilou e nada está rodando. Toque num erro para ir até a linha.'; estado(); aba('codigo'); return; }
     programa = r.hex; elf = r.elf;
     if (eeprom.memory.length !== CHIPS[tipo].eeprom) eeprom = new EEPROMMemoryBackend(CHIPS[tipo].eeprom);
@@ -448,13 +457,13 @@ async function rodar(passoAPasso = false) {
   $('#rodar').textContent = 'Parar'; $('#rodar').classList.add('parar');
   esquema.desenhar(); ficha(); mostrarCpu(true); estado();
   ultimo = performance.now(); janela = { real: ultimo, sim: 0 }; quadro = 0;
-  requestAnimationFrame(tique);
+  proximo = requestAnimationFrame(tique);
 }
 $('#rodar').onclick = () => void rodar();
 
 /** Linha do sketch de cada linha do Python que está na placa. */
 let linhasPy: (Traduzido & { ok: true })['linhas'] | undefined;
-let ultimo = 0, quadro = 0, janela = { real: 0, sim: 0 };
+let ultimo = 0, quadro = 0, proximo = 0, janela = { real: 0, sim: 0 };
 let avisado = '';
 function tique(t: number) {
   const s = sim;
@@ -490,7 +499,7 @@ function tique(t: number) {
     $('#ritmo').textContent = `${s.circ.t.toFixed(0)} s${k < 95 ? `, a ${k < 1 ? k.toFixed(1).replace('.', ',') : k.toFixed(0)} % do tempo real` : ''}`;
     janela = { real: t, sim: s.circ.t };
   }
-  requestAnimationFrame(tique);
+  proximo = requestAnimationFrame(tique);
 }
 esquema.aoAcionar = (q) => sim?.atualizar(q);
 
@@ -612,7 +621,8 @@ function ficha() {
         i.onchange = () => {
           const v = lerValor(i.value), ruim = v === null || (c.min !== undefined && v < c.min) || (c.max !== undefined && v > c.max);
           i.setAttribute('aria-invalid', String(ruim));
-          if (ruim) return avisar(`Não entendi "${i.value}". Escreva algo como 4k7, 220 ou 100n.`);
+          if (v === null) return avisar(`Não entendi "${i.value}". Escreva algo como 4k7, 220 ou 100n.`);
+          if (ruim) return avisar(`${c.rotulo}: use um valor ${[c.min !== undefined ? `a partir de ${mostrarValor(c.min, c.unid, 6)}` : '', c.max !== undefined ? `até ${mostrarValor(c.max, c.unid, 6)}` : ''].filter(Boolean).join(' e ')}.`);
           avisar(''); aplicar(v); i.value = mostrarValor(v, c.unid, 6); mudou();
         };
       }
@@ -657,6 +667,7 @@ async function inicio() {
   await gravar();
   if (pendente) return; // não conseguiu salvar: fica no projeto, com o aviso
   await mostrarProjetos(acoes);
+  if (sim) parar(); // uma compilação que estava no fim pode ter ligado enquanto se gravava
   for (const e of ['header', '#estado', 'main']) $(e).hidden = true;
   $('#inicio').hidden = false;
   abrirParte();

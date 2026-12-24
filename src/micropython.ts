@@ -35,8 +35,14 @@ export abstract class MicroPython {
   protected iniciar(codigo: string, abas: Aba[] = [], antes = '') {
     this.esperar('>>> ');
     this.mandar(CTRL_A); this.esperar('exit\r\n>');
-    for (const a of abas) { this.mandar(`f=open(${JSON.stringify(a.nome)},'w');f.write(${JSON.stringify(a.codigo)});f.close()${CTRL_D}`); this.esperar('\x04\x04>'); }
-    if (antes) { this.mandar(antes + CTRL_D); this.esperar('\x04\x04>'); }
+    // Em pedaços: um arquivo inteiro numa linha faz a memória do Python crescer, e falta para o rádio depois.
+    const manda = (t: string) => { this.mandar(t + CTRL_D); this.esperar('\x04\x04>'); };
+    if (antes) manda(antes);
+    for (const a of abas) {
+      manda(`f=open(${JSON.stringify(a.nome)},'w')`);
+      for (const t of a.codigo.match(/[^]{1,1000}/gu) ?? []) manda(`f.write(${JSON.stringify(t)})`);
+      manda('f.close()');
+    }
     this.mandar(codigo.replaceAll(CTRL_D, '') + CTRL_D); this.esperar('OK');
     this.fase = 'programa';
   }
@@ -61,7 +67,7 @@ export abstract class MicroPython {
     if (x !== 4) { if (this.fase === 'erro') this.lido += String.fromCharCode(x); if (x !== 13) this.aoEnviar(x); return; }
     if (this.fase === 'programa') { this.fase = 'erro'; this.lido = ''; return; }
     this.fase = 'saindo';
-    const pilha = [...this.lido.matchAll(/File "([^"]+)", line (\d+)/g)], fim = pilha.at(-1), onde = fim?.[1] === 'arduino.py' ? pilha.findLast((k) => k[1] !== 'arduino.py') ?? fim : fim, texto = this.lido.trim().split(/\r?\n/).at(-1);
+    const pilha = [...this.lido.matchAll(/File "([^"]+)", line (\d+)/g)], fim = pilha.at(-1), lib = /^arduino\d*\.py$/, onde = fim && lib.test(fim[1]) ? pilha.findLast((k) => !lib.test(k[1])) ?? fim : fim, texto = this.lido.trim().split(/\r?\n/).at(-1);
     if (onde && texto) this.erro = { linha: Number(onde[2]), texto, ...(onde[1] !== '<stdin>' && { aba: onde[1] }) };
     this.mandar(CTRL_B); // o programa acabou: deixa a linha de comando do Python aberta
   }

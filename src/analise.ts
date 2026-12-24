@@ -59,9 +59,9 @@ function dlogDet(G: Float64Array[], C: Float64Array[], n: number, s: Cx): Cx | n
 
 type Ramo = Elemento & { peca: string; nome: string };
 const TIPOS_COM_ENTRADA = { Q: 'B–E', M: 'G–S', A: 'entrada' } as const;
-export interface Solucao { v: Cx[]; i: Cx[] }
+interface Solucao { v: Cx[]; i: Cx[] }
 export interface Linha { nome: string; v: Cx; i?: Cx }
-export interface Equacao { titulo: string; texto: string; numeros?: string }
+interface Equacao { titulo: string; texto: string; numeros?: string }
 export interface Sistema { equacoes: Equacao[]; incognitas: string[]; valores: Cx[]; unidades: string[]; A?: Cx[][]; z?: Cx[] }
 
 export class Analise {

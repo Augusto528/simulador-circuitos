@@ -1,4 +1,5 @@
 // Área de estudos: disciplinas do PPC, lições, exemplo que abre no simulador e exercícios.
+import { lerLocal } from './ajustes.ts';
 import { corrigir, escrever } from './corrigir.ts';
 import { EMENTAS } from './ementas.ts';
 import { CORES_CANAL } from './grafico.ts';
@@ -26,7 +27,7 @@ function h<K extends keyof HTMLElementTagNameMap>(tag: K, classe = '', ...filhos
 const botao = (texto: string, f: () => void, classe = '') => { const b = h('button', classe, texto); b.type = 'button'; b.onclick = f; return b; };
 const rico = (tag: 'p' | 'div', texto: string, classe = '') => { const e = h(tag, classe); e.innerHTML = escrever(texto); return e; };
 
-const feitos = new Set<string>(JSON.parse(localStorage.getItem('exercicios') ?? '[]'));
+const lidos = lerLocal('exercicios'), feitos = new Set<string>(Array.isArray(lidos) ? lidos : []);
 const chaves = (cod: string, l: Licao) => l.exercicios.map((_, i) => `${cod}/${l.id}/${i}`);
 const chavesNivel = (cod: string, nv: Nivel) => TREINOS[cod][nv].map((_, i) => `${cod}/nivel-${nv}/${i}`);
 const daDisciplina = (cod: string) => [...LICOES[cod].flatMap((l) => chaves(cod, l)), ...NIVEIS.flatMap(([nv]) => chavesNivel(cod, nv))];

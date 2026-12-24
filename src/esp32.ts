@@ -52,7 +52,7 @@ export interface Rede {
 }
 
 /** Um chip novo, ainda desligado. Cada simulação usa um. */
-export interface ChipEsp32 { tipo: string; w: Modulo; avisos: Avisos; rom: Uint8Array; firmware: Uint8Array }
+interface ChipEsp32 { tipo: string; w: Modulo; avisos: Avisos; rom: Uint8Array; firmware: Uint8Array }
 export interface ProgramaEsp32 { esp32: ChipEsp32; codigo: string; abas?: Aba[] }
 
 export async function criarChip(tipo: string, modulo: WebAssembly.Module, rom: Uint8Array, firmware: Uint8Array): Promise<ChipEsp32> {

@@ -173,7 +173,7 @@ function palavras(codigo: string, abas: Aba[], erros: Falha[]): { toks: Tok[]; c
         } else if (m[1] === 'define') {
           const p = /^(\w+)(\(([^)]*)\))?/.exec(resto) ?? falha(o, 'Este #define não tem nome.'), corpo = cortar(resto.slice(p[0].length), aba, o.linha).filter((k) => k.v).map((k) => ({ ...k, antes: undefined }));
           const so = corpo.length > 2 && corpo[0].v === '(' && corpo.at(-1)!.v === ')' ? corpo.slice(1, -1) : corpo, um = so.length === 1 || (so.length === 2 && so[0].v === '-' && so[1].t === 'num');
-          if (!p[2] && um && (['num', 'str', 'chr'].includes(so.at(-1)!.t) || /^(true|false)$/.test(so[0].v)) && !constantes.has(p[1])) constantes.set(p[1], { valor: so, onde: { t: 'id', v: p[1], linha: o.linha, aba, antes: saida.length ? undefined : undefined } });
+          if (!p[2] && um && (['num', 'str', 'chr'].includes(so.at(-1)!.t) || /^(true|false)$/.test(so[0].v)) && !constantes.has(p[1])) constantes.set(p[1], { valor: so, onde: { t: 'id', v: p[1], linha: o.linha, aba } });
           else macros.set(p[1], { params: p[2] ? p[3].split(',').map((s) => s.trim()).filter(Boolean) : undefined, corpo });
         } else if (m[1] === 'undef') macros.delete(resto.trim());
         else if (m[1] !== 'pragma' && m[1] !== 'line') falha(o, `Não sei traduzir #${m[1]}.`);
@@ -1096,7 +1096,7 @@ class Escritor {
     return x.args.map((a) => this.ex(a));
   }
   /** Os valores de frequência, tempo e ângulo de uma função de números inteiros perdem as casas, como no C. */
-  private inteiros(a: P[], l: Onde) { return a.map((p) => (p.t.k === 'float' ? this.conv(p, I32, l) : p.t.k === 'int' && p.t.char && p.v === undefined ? p : p)); }
+  private inteiros(a: P[], l: Onde) { return a.map((p) => (p.t.k === 'float' ? this.conv(p, I32, l) : p)); }
   private cham(x: E & { e: 'cham' }): P {
     if (x.f.e === 'membro') { const meu = this.metodoDe(x.f); return meu ? this.chamar(x, meu.u, meu.py) : this.metodo(x, x.f); }
     if (x.f.e !== 'id') return falha(x.l, 'Não sei chamar isto como função.');
@@ -1225,9 +1225,12 @@ function temBreak(s: S): boolean { return s.s === 'pare' || (s.s === 'bloco' && 
 const acaba = (s: S): boolean => s.s === 'volta' || s.s === 'siga' || (s.s === 'bloco' && s.corpo.some((k) => k.s === 'pare' || acaba(k)));
 
 /** Só as partes de arduino.py que o programa usa, para a placa ligar mais depressa. */
-function arduinoPara(codigo: string): string {
+function arduinoPara(codigo: string): Aba[] {
   const partes = ARDUINO_PY.split(/\n(?=# ?PWM do ESP32|class Servo|DHT11, DHT22|class Wire|def tone|class SPISettings|# Wi-Fi do|# MQTT)/), usa = (re: RegExp) => re.test(codigo);
-  return partes.filter((p) => !(p.startsWith('# PWM do') && !usa(/\bledc/)) && !(p.startsWith('class Servo') && !usa(/\bServo\(/)) && !(p.startsWith('DHT11') && !usa(/\bDHT/)) && !(p.startsWith('class Wire') && !usa(/\b(Wire|LiquidCrystal)/)) && !(p.startsWith('class SPIS') && !usa(/\bSPI/)) && !(p.startsWith('# Wi-Fi') && !usa(/\b(?:WiFi|WebServer|HTTPClient)/)) && !(p.startsWith('# MQTT') && !usa(/\bPubSub/))).join('\n');
+  const [base, ...resto] = partes.filter((p) => !(p.startsWith('# PWM do') && !usa(/\bledc/)) && !(p.startsWith('class Servo') && !usa(/\bServo\(/)) && !(p.startsWith('DHT11') && !usa(/\bDHT/)) && !(p.startsWith('class Wire') && !usa(/\b(Wire|LiquidCrystal)/)) && !(p.startsWith('class SPIS') && !usa(/\bSPI/)) && !(p.startsWith('# Wi-Fi') && !usa(/\b(?:WiFi|WebServer|HTTPClient)/)) && !(p.startsWith('# MQTT') && !usa(/\bPubSub/)));
+  // Wi-Fi e MQTT vão em arquivos à parte: o Python compila um de cada vez, e um só arquivo grande gasta a memória que o rádio precisa.
+  const longe = resto.filter((p) => /^# (?:Wi-Fi|MQTT)/.test(p)), nomes = longe.map((_, k) => `arduino${k + 1}.py`);
+  return [{ nome: 'arduino.py', codigo: [base, ...resto.filter((p) => !longe.includes(p)), ...nomes.map((n) => `execfile('${n}', globals())\n`)].join('\n') }, ...longe.map((codigo, k) => ({ nome: nomes[k], codigo }))];
 }
 
 export function traduzir(codigo: string, abas: Aba[] = []): Traduzido {
@@ -1239,6 +1242,8 @@ export function traduzir(codigo: string, abas: Aba[] = []): Traduzido {
     const vistos = new Set<string>(), r = erros.map((e) => ({ linha: e.onde.linha, texto: e.message, ...(e.onde.aba && { aba: e.onde.aba }) }));
     return { ok: false, erros: r.filter((e) => { const k = `${e.aba}:${e.linha}:${e.texto}`; return !vistos.has(k) && !!vistos.add(k); }).sort((a, b) => (a.aba ?? '').localeCompare(b.aba ?? '') || a.linha - b.linha).slice(0, 30) };
   }
-  const py = `${w.linhas.join('\n')}\n`;
-  return { ok: true, codigo: py, linhas: w.de, abas: [{ nome: 'arduino.py', codigo: arduinoPara(py) }, ...abas.filter((a) => a.nome.endsWith('.py'))] };
+  let py = `${w.linhas.join('\n')}\n`;
+  // O rádio reserva a memória dele antes de o Python crescer; na mesma linha, para não mudar a numeração.
+  if (/\b(?:WiFi|WebServer|HTTPClient)/.test(py)) py = py.replace('from arduino import *', 'import network; network.WLAN(network.STA_IF); from arduino import *');
+  return { ok: true, codigo: py, linhas: w.de, abas: [...arduinoPara(py), ...abas.filter((a) => a.nome.endsWith('.py'))] };
 }

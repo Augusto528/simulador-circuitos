@@ -5,12 +5,12 @@ import { lerProjeto, novaPeca, novoProjeto, type Projeto } from './projeto.ts';
 import { converterWokwi } from './wokwi.ts';
 
 export interface Arquivo { nome: string; dados: Uint8Array }
-export interface Importado { projeto: Projeto; avisos: string[] }
+interface Importado { projeto: Projeto; avisos: string[] }
 
 const LIMITE = 20e6;
 
 /** Lê um .zip pelo índice que fica no fim do arquivo. Só os métodos sem compressão e deflate, que são os que existem na prática. */
-export async function abrirZip(z: Uint8Array): Promise<Arquivo[]> {
+async function abrirZip(z: Uint8Array): Promise<Arquivo[]> {
   const ruim = () => new Error('Não consegui abrir o .zip: o arquivo está incompleto ou usa um formato diferente.');
   const v = new DataView(z.buffer, z.byteOffset, z.length);
   let fim = z.length - 22;

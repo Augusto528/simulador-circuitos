@@ -61,6 +61,7 @@ function fatores(n: N, x: string, trig = true): Produto {
   }
   if (n.k === 'f') {
     const a = n.args[0], f = (nome: string, e: number): Fator => ({ b: chama(nome, a), e: num(e) });
+    if (n.nome === 'raiz' && a.k === '^' && (inteiro(a.b) ?? 1) % 2 === 0) return fatores(elevado(chama('abs', a.a), num(val(a.b) / 2)), x, trig); // √(x²) é |x|
     if (n.nome === 'raiz') return fatores(elevado(a, sobre(num(1), num(2))), x, trig);
     if (n.nome === 'exp') return fatores(elevado(letra('e'), a), x, trig);
     if (n.nome === 'log') return { c: sobre(num(1), chama('ln', num(10))), fs: [f('ln', 1)] };
@@ -80,6 +81,12 @@ function junta(c: N, fs: Fator[]): Produto {
   for (const f of fs) {
     if (f.b.k === '^' && fixo(f.b.a) && inteiro(f.e) !== null) { const k = `^${chave(f.b.a)}`, u = r.get(k), e = mais(u ? (u.b as { b: N }).b : num(0), arruma(vezes(f.e, f.b.b))); r.set(k, { b: { k: '^', a: f.b.a, b: junto(e) }, e: num(1) }); continue; }
     const k = chave(f.b), u = r.get(k); r.set(k, u ? { b: f.b, e: arruma(mais(u.e, f.e)) } : f);
+  }
+  // 2^x e^x é e^((1 + ln 2) x).
+  const pot = [...r].filter(([, f]) => f.b.k === '^' && fixo(f.b.a) && ehNum(f.e, 1));
+  if (pot.length > 1) {
+    for (const [k] of pot) r.delete(k);
+    r.set('^e', { b: { k: '^', a: letra('e'), b: junto(pot.map(([, f]) => { const p = f.b as { a: N; b: N }; return p.a.k === 'v' && p.a.nome === 'e' ? p.b : vezes(chama('ln', p.a), p.b); }).reduce(mais)) }, e: num(1) });
   }
   return { c: arruma(c), fs: [...r.values()].filter((f) => !ehNum(f.e, 0) && !(f.b.k === '^' && ehNum(f.b.b, 0))) };
 }
@@ -122,8 +129,8 @@ class Busca {
   private produto(n: N, fs: Fator[], x: string, fundo: number): N | null {
     if (fs.length === 1 && fs[0].b.k === 'soma' && ehNum(fs[0].e, 1)) return this.de(fs[0].b, x, fundo);
     if (fs.length === 1) { const r = this.simples(fs[0], x); if (r) return r; }
-    const pol = this.racional(fs, x); if (pol) return pol;
-    return this.trigonometrica(fs, x, fundo) ?? this.quadratica(fs, x) ?? this.ondas(fs, x, fundo) ?? this.troca(n, fs, x, fundo) ?? this.partes(fs, x, fundo) ?? this.abre(fs, x, fundo);
+    const pol = this.racional(fs, x) ?? this.modulo(fs, x, fundo); if (pol) return pol;
+    return this.trigonometrica(fs, x, fundo) ?? this.quadratica(fs, x) ?? this.ondas(fs, x, fundo) ?? this.troca(n, fs, x, fundo) ?? this.partes(fs, x, fundo) ?? this.abre(fs, x, fundo) ?? this.reduz(fs, x, fundo);
   }
 
   /** Potências de a x + b e funções de a x + b. */
@@ -193,11 +200,27 @@ class Busca {
     return !n && m === -1 ? sobre(ln(chama('tan', sobre(u, num(2)))), l[0]) : null;
   }
 
+  /** |a x + b| vezes o resto: tira o módulo e põe o sinal na frente, com a constante que não deixa degrau em −b/a. */
+  private modulo(fs: Fator[], x: string, fundo: number): N | null {
+    const i = fs.findIndex((f) => f.b.k === 'f' && f.b.nome === 'abs' && (inteiro(f.e) ?? 0) % 2 !== 0 && linear(f.b.args[0], x)); if (i < 0) return null;
+    const u = (fs[i].b as { args: N[] }).args[0], [a, b] = linear(u, x)!, F = this.de(monta({ c: num(1), fs: fs.map((f, k) => (k === i ? { b: u, e: f.e } : f)) }), x, fundo + 1); if (!F) return null;
+    const c = arruma(trocar(F, { [x]: arruma(sobre(oposto(b), a)) }));
+    return vezes(chama('sinal', u), fixo(c) && !Number.isFinite(val(c)) ? F : menos(F, c));
+  }
+
   /** (p x + q) vezes uma potência −1, −1/2 ou 1/2 de um trinômio, que pode ter letras. */
   private quadratica(fs: Fator[], x: string): N | null {
     const i = fs.findIndex((f) => { const e = fixo(f.e) ? val(f.e) : 0; return (e === -1 || Math.abs(e) === 0.5) && polinomio(f.b, x)?.length === 3; }); if (i < 0) return null;
     const { b: q, e } = fs[i], [C, B, A] = polinomio(q, x)!, resto = polinomio(monta({ c: num(1), fs: fs.filter((_, k) => k !== i) }), x);
-    if (!resto || resto.length > 2) return null;
+    if (!resto) return null;
+    if (resto.length > 2) {
+      // P/√q com P de grau alto: P/√q = (Q √q)′ + k/√q, com Q achado do termo maior para o menor.
+      if (Math.abs(val(e)) !== 0.5 || resto.length > 12) return null;
+      const P = val(e) > 0 ? vezesPol(resto, [C, B, A]) : [...resto], Q: N[] = [], soma = (i: number, c: N) => { P[i] = arruma(menos(P[i] ?? num(0), arruma(c))); };
+      for (let g = P.length - 1; g > 1; g--) { const c = arruma(sobre(P[g], vezes(num(g), A))); Q[g - 1] = c; soma(g - 1, vezes(vezes(c, B), num(g - 0.5))); soma(g - 2, vezes(vezes(c, C), num(g - 1))); }
+      const sobra = this.quadratica([{ b: q, e: num(-0.5) }, { b: montaPol(P.slice(0, 2), letra(x)), e: num(1) }], x), Q1 = montaPol(Array.from({ length: Q.length }, (_, k) => Q[k] ?? num(0)), letra(x));
+      const F = sobra && mais(vezes(Q1, raiz(q)), sobra); return F && confere(F, monta({ c: num(1), fs }), x, this.e) ? F : null;
+    }
     const dois = num(2), v = letra(x), m = arruma(sobre(resto[1] ?? num(0), vezes(dois, A))), n = arruma(menos(resto[0], vezes(m, B))), u = mais(v, arruma(sobre(B, vezes(dois, A)))), K = arruma(menos(C, sobre(quadrado(B), vezes(num(4), A)))), k = raiz(A), kn = raiz(oposto(A)), um = num(1);
     const deRaiz = [sobre(ln(mais(vezes(k, u), raiz(q))), k), sobre(chama('arcsen', sobre(vezes(kn, u), raiz(K))), kn)], z = raiz(arruma(sobre(K, A))), zn = raiz(oposto(arruma(sobre(K, A))));
     const bases = val(e) === -1 ? [sobre(chama('arctan', sobre(u, z)), vezes(A, z)), sobre(ln(sobre(menos(u, zn), mais(u, zn))), vezes(A, vezes(dois, zn)))] : val(e) < 0 ? deRaiz : deRaiz.map((r) => mais(sobre(vezes(u, raiz(q)), dois), vezes(sobre(K, dois), r)));
@@ -244,6 +267,14 @@ class Busca {
     return null;
   }
 
+  /** Junto de outra coisa: sen² e cos² viram cos do dobro, e senh e cosh viram exponenciais. */
+  private reduz(fs: Fator[], x: string, fundo: number): N | null {
+    const i = fs.findIndex(({ b, e }) => b.k === 'f' && ((b.nome === 'sen' || b.nome === 'cos') ? (inteiro(e) ?? 0) > 1 : (b.nome === 'senh' || b.nome === 'cosh') && (inteiro(e) ?? 0) > 0) && linear(b.args[0], x)); if (i < 0 || fs.length < 2) return null;
+    const { nome, args: [u] } = fs[i].b as { nome: string; args: N[] }, k = inteiro(fs[i].e)!, hip = nome.endsWith('h'), sinal = nome.startsWith('sen') ? -1 : 1;
+    const com = (n: number, novo: Fator[]) => this.de(monta({ c: num(1), fs: junta(num(1), [...fs.filter((_, j) => j !== i), ...(k > n ? [{ b: fs[i].b, e: num(k - n) }] : []), ...novo]).fs }), x, fundo + 1), exp = (n: N): Fator => ({ b: elevado(letra('e'), n), e: num(1) });
+    const A = hip ? com(1, [exp(u)]) : com(2, []), B = A && (hip ? com(1, [exp(oposto(u))]) : com(2, [{ b: chama('cos', junto(vezes(num(2), u))), e: num(1) }]));
+    return A && B && sobre(sinal > 0 ? mais(A, B) : menos(A, B), num(2));
+  }
   private partes(fs: Fator[], x: string, fundo: number): N | null {
     const ehPol = (f: Fator) => { const e = inteiro(f.e); return e !== null && e > 0 && !!polinomio(f.b, x); }, um = num(1);
     const vira = (u: Fator[], dv: Fator[]): N | null => { if (!u.length) return null; const U = monta({ c: um, fs: u }), V = dv.length ? this.de(monta({ c: um, fs: dv }), x, fundo + 1) : letra(x), d = V && derivada(U, x), R = d && this.de(vezes(V, d), x, fundo + 1); return V && R && menos(vezes(U, V), R); };

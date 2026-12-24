@@ -32,7 +32,7 @@ export function vezes(a: N, b: N): N {
   if (b.k === 'n') return vezes(b, a);
   if (b.k === '*' && b.a.k === 'n') return vezes(vezes(b.a, a), b.b);
   if (a.k === '*' && a.a.k === 'n') return { k: '*', a: a.a, b: vezes(a.b, b) };
-  if (b.k === '/' && eh(b.a, 1)) return sobre(a, b.b);
+  if (b.k === '/' && (eh(b.a, 1) || (a.k === 'n' && b.a.k === 'n'))) return sobre(vezes(a, b.a), b.b);
   return { k: '*', a, b };
 }
 export function sobre(a: N, b: N): N {
@@ -76,12 +76,12 @@ const APELIDO: Record<string, string> = {
 const CONSTANTES: Record<string, number> = { pi: Math.PI, 'π': Math.PI, e: Math.E };
 /** Letras que o gráfico entende sem ninguém definir. */
 const LIVRES = ['x', 'y', 'z', 't', 'u', 'v', 'θ', 'r'];
-export const ehFuncao = (n: string) => Object.hasOwn(FUNCOES, n) || Object.hasOwn(APELIDO, n) || n === 'soma' || n === 'vetor' || n === 'cbrt';
+const ehFuncao = (n: string) => Object.hasOwn(FUNCOES, n) || Object.hasOwn(APELIDO, n) || n === 'soma' || n === 'vetor' || n === 'cbrt';
 
-export interface Definida { params: string[]; corpo: N }
+interface Definida { params: string[]; corpo: N }
 /** O que já foi definido nas outras linhas. */
-export interface Contexto { funcao: (nome: string) => Definida | undefined; valor: (nome: string) => N | undefined; nomes: string[] }
-export const VAZIO: Contexto = { funcao: () => undefined, valor: () => undefined, nomes: [] };
+interface Contexto { funcao: (nome: string) => Definida | undefined; valor: (nome: string) => N | undefined; nomes: string[] }
+const VAZIO: Contexto = { funcao: () => undefined, valor: () => undefined, nomes: [] };
 
 // ---- do texto para a árvore
 /** Vírgula entre algarismos é decimal (0,5); para separar valores, ponto e vírgula ou vírgula com espaço. */
@@ -282,21 +282,24 @@ export const funcaoDe = (n: N, x: string, e: Letras) => { const f = compilar(n),
 const FORCA: Record<string, number> = { '<': 0, '>': 0, '<=': 0, '>=': 0, '+': 1, '-': 1, '*': 2, '/': 2, '^': 4 };
 const SOBE = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 export function escrever(n: N): string {
-  const forca = (k: N): number => (k.k === 'n' ? (k.v < 0 ? 1 : 9) : k.k in FORCA ? (k.k === '*' && k.a.k === 'n' && k.a.v < 0 ? 1 : FORCA[k.k]) : 9);
+  /** Começa com sinal de menos: só leva parênteses se vier depois de outra coisa. */
+  const negativo = (k: N): boolean => (k.k === 'n' ? k.v < 0 : (k.k === '*' || k.k === '/') && negativo(k.a));
+  const forca = (k: N): number => (negativo(k) ? 1 : k.k in FORCA ? FORCA[k.k] : 9);
   const s = (k: N, min: number) => (forca(k) < min ? `(${escrever(k)})` : escrever(k));
   switch (n.k) {
     case 'n': return mostrar(n.v, 10);
     case 'v': return n.nome;
     case 'f': return n.nome === 'abs' ? `|${escrever(n.args[0])}|` : n.nome === 'fat' ? `${s(n.args[0], 9)}!` : n.nome === 'raiz' ? `√${/^[\d,]+$|^\p{L}$/u.test(escrever(n.args[0])) ? escrever(n.args[0]) : `(${escrever(n.args[0])})`}` : `${n.nome}(${n.args.map(escrever).join('; ')})`;
     case 'soma': return `soma(${n.i}; ${escrever(n.de)}; ${escrever(n.ate)}; ${escrever(n.corpo)})`;
-    case '^': return inteiro(n.b) && (n.b as { v: number }).v >= 0 ? `${s(n.a, 5)}${[...String((n.b as { v: number }).v)].map((c) => SOBE[+c]).join('')}` : `${s(n.a, 5)}^${s(n.b, 9)}`;
+    case '^': if (n.a.k === 'f' && n.a.nome === 'raiz') return `(${escrever(n.a)})^${s(n.b, 9)}`; // √x⁴ se leria √(x⁴)
+      return inteiro(n.b) && (n.b as { v: number }).v >= 0 ? `${s(n.a, 5)}${[...String((n.b as { v: number }).v)].map((c) => SOBE[+c]).join('')}` : `${s(n.a, 5)}^${s(n.b, 9)}`;
     case '*': {
       if (eh(n.a, -1)) return `−${s(n.b, 2)}`;
       const a = n.a.k === 'n' ? escrever(n.a) : s(n.a, 2), b = s(n.b, 2);
       // 2x, mas 2 · 3^x e x · sen(x) com ponto, para ninguém ler errado.
       return n.a.k === 'n' && /^[\p{L}(√|]/u.test(b) ? `${a}${b}` : `${a} · ${b}`;
     }
-    case '/': return `${s(n.a, 2)}/${s(n.b, 3)}`;
+    case '/': return `${negativo(n.a) ? escrever(n.a) : s(n.a, 2)}/${s(n.b, 3)}`;
     default: return `${s(n.a, FORCA[n.k])} ${n.k.replace('-', '−').replace('<=', '≤').replace('>=', '≥')} ${s(n.b, FORCA[n.k] + 1)}`;
   }
 }
@@ -320,7 +323,7 @@ export const comExato = (x: number) => { const e = exato(x); return e ? `${e} �
 
 // ---- contas sobre uma função
 type G = (x: number) => number;
-export interface Extremo { x: number; y: number; tipo: 'máximo' | 'mínimo' }
+interface Extremo { x: number; y: number; tipo: 'máximo' | 'mínimo' }
 /** Fecha o cerco sobre a troca de sinal. */
 function bissecar(f: G, a: number, b: number): number {
   let fa = f(a);

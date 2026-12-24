@@ -3,5 +3,4 @@
     <string name="app_name">Simulador</string>
     <string name="title_activity_main">Simulador</string>
     <string name="package_name">br.augusto.simulador</string>
-    <string name="custom_url_scheme">br.augusto.simulador</string>
 </resources>

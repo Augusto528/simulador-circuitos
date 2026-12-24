@@ -211,7 +211,7 @@ class Redes {
 /** Pinos ligados entre si por dentro de uma protoboard: cada coluna de cinco furos e cada trilho. */
 const furo = (pino: string) => /^(\d+[tb])\.[a-j]$/.exec(pino)?.[1] ?? /^([tb][pn])\.\d+$/.exec(pino)?.[1];
 
-export interface Convertido { pecas: Peca[]; fios: Fio[]; /** Tipo da placa, se houver uma que o app tem. */ placa?: string; avisos: string[] }
+interface Convertido { pecas: Peca[]; fios: Fio[]; /** Tipo da placa, se houver uma que o app tem. */ placa?: string; avisos: string[] }
 
 export function converterWokwi(d: any): Convertido {
   if (!Array.isArray(d?.parts) || !Array.isArray(d.connections ?? [])) throw new Error('O diagram.json não tem a lista de peças do Wokwi.');

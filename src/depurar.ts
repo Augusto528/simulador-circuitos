@@ -1,6 +1,6 @@
 // Lê do .elf o que a depuração precisa: endereço de cada linha e variáveis globais. O avr-gcc escreve isso no formato stabs.
 export interface LinhaCod { aba: string; linha: number }
-export interface Variavel { nome: string; end: number; tipo: string }
+interface Variavel { nome: string; end: number; tipo: string }
 /** Bytes que `mostrar` lê da RAM do Uno. */
 type Ler = (end: number, n: number) => DataView;
 

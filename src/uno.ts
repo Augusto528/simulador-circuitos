@@ -6,7 +6,7 @@ import { BarraI2C, type EscravoI2C } from './i2cPinos.ts';
 import type { MicroPython } from './micropython.ts';
 import type { Depuracao, LinhaCod } from './depurar.ts';
 
-export function lerHex(hex: string, tamanho = 32768): Uint16Array {
+function lerHex(hex: string, tamanho = 32768): Uint16Array {
   const flash = new Uint8Array(tamanho).fill(0xff);
   flash.set(bytesDoHex(hex).subarray(0, tamanho));
   return new Uint16Array(flash.buffer);

@@ -1,4 +1,5 @@
 // Tela única das calculadoras: campos, tabelas editáveis, resultados e gráficos.
+import { lerLocal } from './ajustes.ts';
 import { padroes, type Ferramenta, type Grafico, type Saida, type Valores } from './ferramentas.ts';
 import { ErroFerramenta } from './ferramentasEnergia.ts';
 import { CORES, linha, preparar } from './grafico.ts';
@@ -13,9 +14,9 @@ const texto = (c: Campo, v: number | string) => (typeof v === 'string' ? v : c.u
 const ler = (c: Campo, t: string) => { const v = lerValor(c.unid ? t.replace(new RegExp(`\\s*${c.unid}$`, 'i'), '') : t); return v === null || (c.min !== undefined && v < c.min) || (c.max !== undefined && v > c.max) ? null : v; };
 
 export function telaFerramenta(L: HTMLElement, f: Ferramenta, inicial: Valores = {}) {
-  const chave = `ferramenta:${f.id}`, lido = Object.keys(inicial).length ? null : JSON.parse(localStorage.getItem(chave) ?? 'null');
+  const chave = `ferramenta:${f.id}`, lido = Object.keys(inicial).length ? null : lerLocal(chave);
   let v: Valores = { ...padroes(f.campos), ...lido?.v, ...inicial };
-  let t: Record<string, Valores[]> = { ...Object.fromEntries((f.tabelas ?? []).map((k) => [k.id, (lido?.t?.[k.id] ?? k.padrao).map((l: Valores) => ({ ...padroes(k.colunas), ...l }))])) };
+  let t: Record<string, Valores[]> = { ...Object.fromEntries((f.tabelas ?? []).map((k) => [k.id, (Array.isArray(lido?.t?.[k.id]) ? lido.t[k.id] : k.padrao).map((l: Valores) => ({ ...padroes(k.colunas), ...l }))])) };
   const guardar = () => { if (!Object.keys(inicial).length) localStorage.setItem(chave, JSON.stringify({ v, t })); };
   const entrada = (c: Campo, dono: Valores, mudou: () => void) => {
     if (c.opcoes) { const s = h('select'); s.append(...c.opcoes.map(([k, r]) => new Option(r, k, false, k === String(dono[c.id])))); s.onchange = () => { dono[c.id] = s.value; mudou(); }; return s; }

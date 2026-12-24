@@ -4,7 +4,7 @@ import type { Aba } from './compilador.ts';
 import type { Porta, Progresso } from './gravador.ts';
 
 /** O que muda de um chip para outro: o valor que o identifica no endereço 0x40001000, onde o firmware mora na flash e o MD5 do arquivo que vem no app. */
-export const GRAVAVEIS_ESP: Record<string, { nome: string; magica: number[]; em: number; md5: string; /** Registradores do cão de guarda, na ordem: configuração, trava, o do SWD e a trava dele. */ cao?: number[] }> = {
+const GRAVAVEIS_ESP: Record<string, { nome: string; magica: number[]; em: number; md5: string; /** Registradores do cão de guarda, na ordem: configuração, trava, o do SWD e a trava dele. */ cao?: number[] }> = {
   esp32: { nome: 'ESP32', magica: [0x00f01d83], em: 0x1000, md5: '9bc5ba8866e70b194d92af536c143070' },
   esp32s3: { nome: 'ESP32-S3', magica: [0x9], em: 0, md5: 'b29a5195ee1ffbed6cd0b6413c6e95bf', cao: [0x60008098, 0x600080b0, 0x600080b4, 0x600080b8] },
   esp32c3: { nome: 'ESP32-C3', magica: [0x6921506f, 0x1b31506f, 0x4881606f, 0x4361606f], em: 0, md5: 'a252d59b8752c739fd2eb33f34b1d571', cao: [0x60008090, 0x600080a8, 0x600080ac, 0x600080b0] },

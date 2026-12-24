@@ -18,7 +18,7 @@ export const ACS712 = {
   },
 };
 
-export const CD4017 = {
+const CD4017 = {
   formato: 'simulador-componente', versao: 1, nome: 'Contador Johnson CD4017', sigla: 'U', descricao: 'A cada subida de CLK a saída em 1 anda uma posição, de Q0 a Q9. RST em 1 volta a Q0; EN em 1 congela.',
   largura: 120, cor: 'preto',
   pinos: [

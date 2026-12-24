@@ -102,7 +102,7 @@ export function somas(vars: string[], zeros: Termo[]): string {
 }
 
 /** Ordem de Gray das linhas e colunas do mapa. */
-export const GRAY = [0, 1, 3, 2];
+const GRAY = [0, 1, 3, 2];
 /** Mapa de 2 a 4 variáveis: as primeiras nas linhas, as outras nas colunas. */
 export function mapa(n: number) {
   const nl = n >> 1, nc = n - nl, lin = GRAY.slice(0, 2 ** nl), col = GRAY.slice(0, 2 ** nc);

@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **4.0** (24/12/2026): revisão completa do app. Circuitos com indutor, capacitor e fonte rodam até 1,7 vez mais rápido; curto-circuito tem aviso claro. O tradutor para ESP32 aceita struct, classe, referência e ponteiro para variável. A Matemática acha mais integrais e o encontro de superfícies com u e v. Salvar, rodar e parar seguidos não se atrapalham mais, sketch com Wi-Fi gasta menos memória no ESP32, e o APK sai em modo final, com a mesma assinatura.
 - **3.5** (24/12/2026): Estudos completos: 28 lições e 128 exercícios nas nove obrigatórias que só tinham ementa (Laboratório de Química, Engenharia Ambiental, Metodologia, os três Projetos Extensionistas, Higiene e Segurança, Gestão Empresarial, Aspectos Legais). As 53 disciplinas têm lições e os quatro níveis.
 - **3.4** (24/12/2026): https e MQTT simulados no ESP32, S3 e C3, em Python e nos sketches (PubSubClient, WiFiClientSecure e HTTPClient com https), com a janela MQTT para ver as mensagens e publicar. O https simulado não cifra nem confere certificado.
 - **3.3** (24/12/2026): Matemática com integral por fórmula, limites dos dois lados e no infinito, curva de encontro de duas superfícies no 3D e Meus gráficos, para guardar quantos quiser.

@@ -98,7 +98,9 @@ export class RedeSimulada implements Rede {
 
 /** Troca o ssl da placa por um que não cifra: o outro lado é este arquivo, sem certificado para conferir. As linhas do programa seguem como se fosse a conexão segura. */
 // shortcut: uma conexão sem ssl nas portas 443 e 8883 também é aceita em Python; numa placa de verdade ela falha. Trocar se um dia houver TLS deste lado.
-export const SSL_PY = `def _f():
+export const SSL_PY = `import network
+network.WLAN(network.STA_IF)
+def _f():
     import sys
     class C:
         verify_mode = 0
@@ -124,7 +126,7 @@ export const usaWifi = (codigo: string, abas: Aba[] = []) => [codigo, ...abas.ma
 
 /** Redes no ar: a do simulador e as que o programa procura, com a senha que ele usa. Uma por linha, como o emulador lê. */
 export function redesDoPrograma(codigo: string, abas: Aba[] = [], agora = Date.now()): { texto: string; avisos: string[] } {
-  const tudo = [codigo, ...abas.filter((a) => a.nome !== 'arduino.py').map((a) => a.codigo)].join('\n'), avisos: string[] = [];
+  const tudo = [codigo, ...abas.filter((a) => !/^arduino\d*\.py$/.test(a.nome)).map((a) => a.codigo)].join('\n'), avisos: string[] = [];
   const valor = (x = ''): string | undefined => {
     const t = x.trim().replace(/^\w+\s*=\s*/, ''), s = /^b?(["'])(.*?)\1$/.exec(t);
     if (s) return s[2];

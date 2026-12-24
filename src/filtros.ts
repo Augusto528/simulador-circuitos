@@ -9,7 +9,7 @@ export interface Pedido { faixa: Faixa; n: number; /** Ondulação em dB; 0 = Bu
 export class ErroFiltro extends Error {}
 
 /** Polos do passa-baixas de corte 1 rad/s: −3 dB no Butterworth, fim da ondulação no Chebyshev. */
-export function prototipo(n: number, ond: number): Cx[] {
+function prototipo(n: number, ond: number): Cx[] {
   const a = ond ? Math.asinh(1 / Math.sqrt(10 ** (ond / 10) - 1)) / n : 0;
   return Array.from({ length: n }, (_, k) => {
     const t = (Math.PI * (2 * k + 1)) / (2 * n), re = -Math.sin(t), im = Math.cos(t), s = 2 * k + 1 === n;
@@ -49,7 +49,7 @@ export function iir(p: Pedido): Fatores {
   return { ...f, ganho: sobre(emS(a, s), emS(f, zt)).re };
 }
 
-export interface Secao { b: [number, number, number]; a: [number, number] }
+interface Secao { b: [number, number, number]; a: [number, number] }
 /** Seções de 2ª ordem: em ordem alta, os coeficientes inteiros perdem precisão em float. */
 export function secoes(f: Fatores): Secao[] {
   const pares = (rs: Cx[]) => { const c = rs.filter((r) => r.im > 0).map((r) => [-2 * r.re, r.re * r.re + r.im * r.im]), re = rs.filter((r) => !r.im).map((r) => r.re).sort((x, y) => x - y), s: number[][] = []; for (let i = 0; i < re.length; i += 2) s.push(i + 1 < re.length ? [-(re[i] + re[i + 1]), re[i] * re[i + 1]] : [-re[i], 0]); return [...c, ...s]; };

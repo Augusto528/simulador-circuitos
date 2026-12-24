@@ -22,7 +22,7 @@ addEventListener('submit',(e)=>{if(e.defaultPrevented)return;e.preventDefault();
 const embutir = (r: Resposta) => `data:${r.tipo.split(';')[0]};base64,${btoa(r.bruto)}`;
 
 /** O HTML da placa pronto para a janela isolada; `busca` traz os arquivos que ele pede. */
-export async function prepararPagina(r: Resposta, caminho: string, busca: (caminho: string) => Promise<Resposta>): Promise<{ html: string; volta?: { s: number; url: string } }> {
+async function prepararPagina(r: Resposta, caminho: string, busca: (caminho: string) => Promise<Resposta>): Promise<{ html: string; volta?: { s: number; url: string } }> {
   const d = new DOMParser().parseFromString(/html/.test(r.tipo) ? r.corpo : '', 'text/html'), aqui = new URL(caminho, BASE);
   if (!/html/.test(r.tipo)) { if (/^image\//.test(r.tipo)) d.body.append(Object.assign(d.createElement('img'), { src: embutir(r) })); else d.body.append(Object.assign(d.createElement('pre'), { textContent: r.corpo })); }
   for (const [seletor, attr] of [['link[rel~=stylesheet]', 'href'], ['script[src]', 'src'], ['img[src]', 'src']]) for (const e of d.querySelectorAll(seletor)) {

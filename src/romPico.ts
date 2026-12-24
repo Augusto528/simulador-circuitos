@@ -72,7 +72,7 @@ const FUNCOES: Record<string, Rotina> = {
   RP: (r, m) => { const de = trecho(m, r[1] >>> 0, r[2]); if (de) for (let k = 0; k < r[2]; k++) m.flash[r[0] + k] &= de[k]; return 5e4 * Math.ceil(r[2] / 256); },
 };
 
-export class ErroPico extends Error {}
+class ErroPico extends Error {}
 
 /** Grava a ROM no chip e devolve a conta dos ciclos das rotinas desde a última pergunta. */
 export function instalarRom(m: RP2040): () => number {

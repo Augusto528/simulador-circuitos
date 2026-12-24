@@ -35,7 +35,7 @@ function unifilar(bs: Barra[], rs: Ramal[], texto: string[], meio: { t: string; 
   });
   return `<svg viewBox="0 0 ${W} ${H}" class="unifilar">${linhas.join('')}${p.map(([x, y], i) => `<path d="M${x - 26} ${y}h52" class="barra"/><text class="nome" x="${x}" y="${y + (y < H / 2 ? -26 : 24)}">${i + 1}${bs[i].tipo === 'ref' ? ' (ref)' : bs[i].tipo === 'PV' ? ' (ger)' : ''}</text><text x="${x}" y="${y + (y < H / 2 ? -9 : 41)}">${texto[i]}</text>`).join('')}</svg>`;
 }
-export function lerRede(t: Record<string, Valores[]>, base: number): [Barra[], Ramal[]] {
+function lerRede(t: Record<string, Valores[]>, base: number): [Barra[], Ramal[]] {
   return [t.barras.map((b) => ({ tipo: b.tipo as Barra['tipo'], v: n(b.v), pg: n(b.pg) / base, qg: 0, pd: n(b.pd) / base, qd: n(b.qd) / base, b: n(b.qc) / base, xg: n(b.xg), xg0: n(b.xg0) })),
     t.linhas.map((r) => ({ de: n(r.de) - 1, para: n(r.para) - 1, r: n(r.r), x: n(r.x), b: n(r.b), tap: n(r.tap), x0: n(r.x0), zero: r.zero as Ramal['zero'] }))];
 }
@@ -88,7 +88,7 @@ const rede: Ferramenta = {
 // ---- linha de transmissão
 /** Seno e cosseno hiperbólicos de um complexo. */
 const senh = (z: Cx) => cx(Math.sinh(z.re) * Math.cos(z.im), Math.cosh(z.re) * Math.sin(z.im)), cosh = (z: Cx) => cx(Math.cosh(z.re) * Math.cos(z.im), Math.sinh(z.re) * Math.sin(z.im));
-export const raizCx = (z: Cx) => polar(Math.sqrt(modulo(z)), Math.atan2(z.im, z.re) / 2);
+const raizCx = (z: Cx) => polar(Math.sqrt(modulo(z)), Math.atan2(z.im, z.re) / 2);
 export function quadripolo(modelo: string, r: number, l: number, c: number, km: number, f: number): [Cx, Cx, Cx, Cx] {
   const w = 2 * PI * f, z = cx(r, w * l), y = cx(0, w * c), Z = vezes(z, cx(km)), Y = vezes(y, cx(km)), um = cx(1);
   if (modelo === 'curta') return [um, Z, cx(0), um];

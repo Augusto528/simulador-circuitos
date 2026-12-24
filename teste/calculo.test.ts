@@ -83,3 +83,10 @@ test('matemática: exemplos prontos sem erro e linhas guardadas conferidas', () 
   assert.equal(lerGuardado(null), null); assert.equal(lerGuardado('{"a":1}'), null);
   assert.deepEqual(lerGuardado('[{"t":"a = 1","cor":"red;x","min":3,"max":1}]'), [{ t: 'a = 1', cor: '#ffd23f', oculta: false, min: -5, max: 5 }]);
 });
+
+test('matemática: menos na frente de fração', () => {
+  const v = (t: string) => funcaoDe(lerUm(t), 'x', {})(8);
+  assert.ok(Math.abs(v('x^(-(-1/3))') - 2) < 1e-12); assert.ok(Math.abs(v('(-x)^(-(-1/3))') + 2) < 1e-12);
+  assert.deepEqual(['-1/x^2', '2 - (-1)/x', 'x (-1/x^2)', '(-1/x)^2'].map((t) => escrever(lerUm(t))), ['−1/x²', '2 − (−1/x)', 'x · (−1/x²)', '(−1/x)²']);
+  for (const t of ['-1/x^2', '2 - (-1)/x', '(-1/x)^2', '3 (-2x/5)', '(-x)^2', '-(x^2)/3']) assert.ok(Math.abs(v(t) - v(escrever(lerUm(t)))) < 1e-12, t);
+});

@@ -11,7 +11,7 @@ import { botao, escreverCx, estavel, pares, plano, puro, rico, tempo } from './t
 import { lerValor, mostrarValor } from './valor.ts';
 
 const VISTAS = { resposta: 'Resposta no tempo', lugar: 'Lugar das raízes', nyquist: 'Nyquist', bode: 'Bode e margens', routh: 'Routh e erros', digital: 'Controle digital', estados: 'Espaço de estados' };
-export interface EstadoControle extends Pid { g: string; h: string; tipo: 'P' | 'PI' | 'PID' | 'C'; c: string; ver: keyof typeof VISTAS; curva: 'T' | 'U' | 'D'; k: number; perto: boolean; /** Aproximação do lugar das raízes. */ zoom: number; Ts: number; polos: string; obs: string }
+interface EstadoControle extends Pid { g: string; h: string; tipo: 'P' | 'PI' | 'PID' | 'C'; c: string; ver: keyof typeof VISTAS; curva: 'T' | 'U' | 'D'; k: number; perto: boolean; /** Aproximação do lugar das raízes. */ zoom: number; Ts: number; polos: string; obs: string }
 export const CONTROLE_PADRAO: EstadoControle = { g: '10/((s+1)(s+2)(s+5))', h: '1', tipo: 'P', c: '5(s+2)/(s+20)', kp: 2, ki: 1, kd: 0.5, tf: 0.05, ver: 'resposta', curva: 'T', k: 1, perto: true, zoom: 1, Ts: 0.05, polos: '-2±2j; -10', obs: '-10; -11; -12' };
 
 const fracao = (f: Racional, v = 's') => (f.den.length > 1 ? `[${escreverPol(f.num, v)}//${escreverPol(f.den, v)}]` : escreverPol(f.num.map((c) => c / f.den[0]), v));

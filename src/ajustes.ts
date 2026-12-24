@@ -18,6 +18,9 @@ export const OPCOES = {
 } satisfies Record<string, string[]>;
 export type Ajustes = Record<keyof typeof OPCOES, string>;
 
+/** O que o app guardou com esta chave; estragado conta como vazio, para a tela abrir do mesmo jeito. */
+export function lerLocal(chave: string): any { try { return JSON.parse(localStorage.getItem(chave) ?? 'null'); } catch { return null; } }
+
 /** Aceita só o que conhece: um valor estranho ou de outra versão volta ao padrão. */
 export function lerAjustes(texto: string | null, temaAntigo: string | null = null): Ajustes {
   let d: Record<string, unknown> = {};

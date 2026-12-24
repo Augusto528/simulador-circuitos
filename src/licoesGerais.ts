@@ -1,4 +1,4 @@
-// Lições das disciplinas de laboratório de química, ambiente, pesquisa, segurança, gestão, leis e extensão. Leis e normas conferidas em 24/12/2026.
+// Lições das disciplinas de laboratório de química, ambiente, pesquisa, segurança, gestão, leis e extensão. Leis e normas conferidas só em parte em 24/12/2026: antes de usar um número fora do exercício, veja o texto da lei.
 import type { Licao } from './licoes.ts';
 import { circuito, ex, prog, sketch } from './licoesExatas.ts';
 import { doExemplo } from './licoesCiencias.ts';
@@ -478,7 +478,7 @@ for (int m = 0; m <= 6; m++) {
         ex('Um projeto é cobrado por R$ 20 000, com ISS de 5 % já dentro do preço. Quanto sobra depois do imposto, em reais?', '', 19000, '20 000 − 0,05 · 20 000 = 19 000.')] },
     { id: 'trabalho', titulo: 'Trabalho, igualdade e direitos', teoria: [
       'Há emprego quando existem pessoa física, pessoalidade, frequência, salário e subordinação. Se tudo isso está lá, chamar de "PJ" não muda o fato.',
-      'A jornada mudou agora: a Emenda Constitucional 141, promulgada em outubro de 2026, pôs o limite em 42 horas por semana, com dois dias de descanso, desde 15 de dezembro de 2026. Ela cai para 40 horas catorze meses depois da promulgação. Há regras próprias para alguns casos e para acordos coletivos.',
+      'A jornada mudou agora: a Emenda Constitucional 141, promulgada em outubro de 2026, pôs o limite em 42 horas por semana, com dois dias de descanso, desde meados de dezembro de 2026. Ela cai para 40 horas catorze meses depois da promulgação. Há regras próprias para alguns casos e para acordos coletivos.',
       'Hora extra vale pelo menos 50 % a mais. O empregador deposita 8 % do salário no FGTS. Há férias com um terço a mais e 13º.',
       '= hora extra = [salário//divisor] · 1,5',
       'O piso do engenheiro vem da Lei 4.950-A, em salários mínimos, mas o STF congelou a base em 2022: o piso já não sobe junto com o mínimo.',

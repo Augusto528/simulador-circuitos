@@ -2,12 +2,12 @@
 import { AX, BX, CS, CX, Cpu8086, DS, DX, ES, SP, SS } from './cpu8086.ts';
 import type { Programa } from './montador.ts';
 
-export interface AjustesKit { base: number; passo: number; mhz: number; vetor: number }
+interface AjustesKit { base: number; passo: number; mhz: number; vetor: number }
 const SOLTO = { v: 0, r: 1e9 };
 const hex = (n: number, d = 2) => n.toString(16).toUpperCase().padStart(d, '0');
 
 /** 8255 no modo 0, com liga e desliga de bit na porta C. */
-export class Ppi8255 {
+class Ppi8255 {
   controle = 0x9b; // depois do reset, tudo é entrada
   saida = [0, 0, 0];
   pinos = [0, 0, 0];

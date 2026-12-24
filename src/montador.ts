@@ -2,7 +2,7 @@
 import type { ErroLinha } from './compilador.ts';
 import { BP, BX, CS, DI, DS, ES, SI, SS } from './cpu8086.ts';
 
-export interface Simbolo { nome: string; seg: number; off: number; tam: number }
+interface Simbolo { nome: string; seg: number; off: number; tam: number }
 export interface Programa {
   blocos: { end: number; bytes: Uint8Array }[]; cs: number; ip: number; ss: number; sp: number; ds: number;
   /** Endereço linear do começo de cada instrução e a linha dela no texto. */

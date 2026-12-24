@@ -4,7 +4,7 @@ import { escala125 } from './grafico.ts';
 import type { Item } from './plano.ts';
 
 type V = [number, number, number];
-export interface Marca3 { x: number; y: number; z: number; texto: string }
+interface Marca3 { x: number; y: number; z: number; texto: string }
 /** Triângulos soltos: posição, normal e linhas da malha, nove números por vértice, com a caixa visível em −1 a 1. */
 type Malha = number[];
 const PADRAO = { L: 5, z: 0, Lz: 5, az: -1, el: 0.42 };
@@ -115,6 +115,38 @@ export function cruzamento(m: ArrayLike<number>, F: Campo | null, G: Campo): [V,
   }
   return r;
 }
+/** Trechos em que duas malhas se cruzam, triângulo a triângulo: serve para superfícies sem equação, com u e v. A precisão é a da malha. */
+export function cruzamentoDeMalhas(m: ArrayLike<number>, n: ArrayLike<number>): [V, V][] {
+  const N = 32, casa = (x: number) => Math.max(0, Math.min(N - 1, Math.floor(((x + 1) * N) / 2))), grade = new Map<number, number[]>(), r: [V, V][] = [];
+  const tri = (a: ArrayLike<number>, i: number) => [0, 9, 18].map((k): V => [a[i + k], a[i + k + 1], a[i + k + 2]]);
+  const casas = (t: V[], f: (c: number) => void) => {
+    const [lo, hi] = [Math.min, Math.max].map((g) => [0, 1, 2].map((k) => g(t[0][k], t[1][k], t[2][k])));
+    if (lo.some((x) => x > 1) || hi.some((x) => x < -1)) return;
+    for (let i = casa(lo[0]); i <= casa(hi[0]); i++) for (let j = casa(lo[1]); j <= casa(hi[1]); j++) for (let k = casa(lo[2]); k <= casa(hi[2]); k++) f((i * N + j) * N + k);
+  };
+  const esc = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** Onde os lados do triângulo t furam o plano do triângulo q. */
+  const fura = (t: V[], q: V[], nq: V): V[] => {
+    const d = t.map((p) => esc(nq, tira(p, q[0]))), pts: V[] = [];
+    for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) if (d[a] < 0 !== d[b] < 0) { const k = d[a] / (d[a] - d[b]); pts.push(t[a].map((x, i) => x + k * (t[b][i] - x)) as V); }
+    return pts;
+  };
+  const Q = Array.from({ length: Math.floor(n.length / 27) }, (_, i) => { const t = tri(n, i * 27); return { t, n: cruz(tira(t[1], t[0]), tira(t[2], t[0])) }; });
+  Q.forEach(({ t }, i) => casas(t, (c) => { const l = grade.get(c); if (l) l.push(i); else grade.set(c, [i]); }));
+  for (let i = 0; i + 26 < m.length; i += 27) {
+    const t = tri(m, i), nt = cruz(tira(t[1], t[0]), tira(t[2], t[0])), perto = new Set<number>();
+    casas(t, (c) => { for (const x of grade.get(c) ?? []) perto.add(x); });
+    for (const x of perto) {
+      const q = Q[x], a = fura(t, q.t, q.n); if (a.length < 2) continue;
+      const b = fura(q.t, t, nt); if (b.length < 2) continue;
+      // Os dois trechos estão na mesma reta; o encontro é a parte comum.
+      const rumo = cruz(nt, q.n), por = (l: V[]) => l.sort((p, o) => esc(rumo, p) - esc(rumo, o)), [a0, a1] = por(a), [b0, b1] = por(b);
+      const ini = esc(rumo, a0) > esc(rumo, b0) ? a0 : b0, fim = esc(rumo, a1) < esc(rumo, b1) ? a1 : b1;
+      if (esc(rumo, ini) < esc(rumo, fim) && Math.max(...ini.map((v, k) => Math.abs(v + fim[k]) / 2)) <= 1) r.push([ini, fim]);
+    }
+  }
+  return r;
+}
 const esfera = (c: V, r: number) => tubo(Array.from({ length: 13 }, (_, i): V => [c[0], c[1], c[2] - r * Math.cos((Math.PI * i) / 12)]), (i) => r * Math.sin((Math.PI * i) / 12), 16);
 
 /** Equação de superfície no espaço; sem o z, y = x² é um cilindro. */
@@ -211,13 +243,13 @@ export class Espaco {
     return (x, y, z) => { k.x = x * L; k.y = y * L; k.z = c + z * Lz; return f(k); };
   }
   /** Curvas em que a superfície i corta as outras visíveis, com o comprimento dentro da caixa. Devolve null quando as duas têm u e v. */
-  encontros(i: number): { k: number; tamanho: number | null }[] {
-    const { L, Lz, z: c } = this.vista, mundo = (p: V): V => [p[0] * L, p[1] * L, c + p[2] * Lz], eu = this.itens[i].o, ehSup = (o: Objeto) => o.tipo === 'malha' || o.tipo === 'superficie' || !!igualdade(o), r: { k: number; tamanho: number | null }[] = [];
+  encontros(i: number): { k: number; tamanho: number }[] {
+    const { L, Lz, z: c } = this.vista, mundo = (p: V): V => [p[0] * L, p[1] * L, c + p[2] * Lz], eu = this.itens[i].o, ehSup = (o: Objeto) => o.tipo === 'malha' || o.tipo === 'superficie' || !!igualdade(o), r: { k: number; tamanho: number }[] = [];
     this.curvas = []; this.vezCurvas++;
     if (ehSup(eu)) this.itens.forEach(({ o, oculta }, k) => {
       if (k === i || oculta || !ehSup(o)) return;
-      const F = this.campo(eu), G = this.campo(o); if (!F && !G) { r.push({ k, tamanho: null }); return; }
-      const s = (G ? cruzamento(this.malha(eu), F, G) : cruzamento(this.malha(o), G, F!)).map(([a, b]): [V, V] => [mundo(a), mundo(b)]);
+      const F = this.campo(eu), G = this.campo(o);
+      const s = (G ? cruzamento(this.malha(eu), F, G) : F ? cruzamento(this.malha(o), G, F) : cruzamentoDeMalhas(this.malha(eu), this.malha(o))).map(([a, b]): [V, V] => [mundo(a), mundo(b)]);
       for (const t of s) this.curvas.push(t);
       r.push({ k, tamanho: s.reduce((t, [a, b]) => t + Math.hypot(...tira(a, b)), 0) });
     });

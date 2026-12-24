@@ -205,7 +205,7 @@ function quadro(tres: boolean, abrir: Trocar) {
       return r;
     };
     /** Curvas de encontro com as outras superfícies, desenhadas em branco. */
-    const cortes = () => espaco.encontros(escolhida).flatMap(({ k, tamanho: t }) => linhaDe(`Encontro com ${linhas[k].linha.t.trim()}`, t === null ? 'Entre duas superfícies com u e v o app não calcula.' : t ? `curva em branco, com ${mostrar(t, 4)} de comprimento na parte visível` : 'não se cortam na parte visível'));
+    const cortes = () => espaco.encontros(escolhida).flatMap(({ k, tamanho: t }) => linhaDe(`Encontro com ${linhas[k].linha.t.trim()}`, t ? `curva em branco, com ${mostrar(t, 4)} de comprimento na parte visível` : 'não se cortam na parte visível'));
     if (tres && ['malha', 'implicita', 'funcao', 'deitada'].includes(o.tipo)) {
       recalcular = () => { titulo.textContent = linhas[escolhida].linha.t.trim(); const r = cortes(); resumo.replaceChildren(...(r.length ? r : linhaDe('Encontros', 'Escreva outra superfície para ver onde as duas se cortam.'))); };
     } else if (o.tipo === 'funcao') {

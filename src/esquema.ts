@@ -39,7 +39,7 @@ export class Esquema {
     const g = (id: string) => svg.querySelector<SVGGElement>(id)!;
     this.mundo = g('#mundo'); this.gFios = g('#fios'); this.gPecas = g('#pecas'); this.previa = g('#previa');
     // O desenho cuida de todos os gestos; sem isto o Chrome engole o primeiro toque num botão depois de arrastar.
-    svg.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+    svg.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     svg.addEventListener('pointerdown', (e) => this.desce(e));
     svg.addEventListener('pointermove', (e) => this.move(e));
     svg.addEventListener('pointerup', (e) => this.sobe(e, true));

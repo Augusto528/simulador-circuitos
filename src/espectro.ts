@@ -21,7 +21,7 @@ export function espectro(reg: Registro, c: number, a: number, b: number): { df: 
   return { df: 1 / (b - a), amp: Float64Array.from({ length: N / 2 }, (_, i) => (Math.hypot(re[i], im[i]) * (i ? 2 : 1)) / N) };
 }
 
-export interface Harmonicas { f: number; dc: number; /** Amplitudes de pico; a posição 0 é a fundamental. */ amp: number[]; dht: number }
+interface Harmonicas { f: number; dc: number; /** Amplitudes de pico; a posição 0 é a fundamental. */ amp: number[]; dht: number }
 export function harmonicas(reg: Registro, c: number, t0: number, t1: number): Harmonicas | null {
   const b = Math.min(t1, reg.fim), a = Math.max(t0, reg.comeco), f = reg.medir(c, a, b)?.freq;
   if (!f) return null;

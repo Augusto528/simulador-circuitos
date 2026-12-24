@@ -733,7 +733,7 @@ const NIVEL: Record<string, Record<Nivel, [Conta, Conta]>> = {
     iniciante: [() => somaAte(30, () => (5 * 100 - 5 * 15) / 1000), () => somaAte(12, () => 40 * 0.9)],
     mediano: [() => { let q = 0, m = 0; while (q < 5000) { q += 250; m++; } return m; }, () => busca((p) => 3.2 * p - 3500, 1, 1e4)],
     dificil: [() => somaAte(8, (k) => 5000 / 1.1 ** (k + 1)) - 20000, () => 100 * busca((i) => 6000 / (1 + i) + 6000 / (1 + i) ** 2 - 10000, 0.001, 1)],
-    desafio: [() => { const q = 0.8; return 1e4 * integra((x) => 0.5 + 0.5 * q * q, 0, q); }, () => { const gas = busca((x) => x - 350 / 0.5 - 450 / 0.9, 0, 1e4); return 100 * (1 - 1000 / gas); }],
+    desafio: [() => { const q = 0.8; return 1e4 * integra(() => 0.5 + 0.5 * q * q, 0, q); }, () => { const gas = busca((x) => x - 350 / 0.5 - 450 / 0.9, 0, 1e4); return 100 * (1 - 1000 / gas); }],
   },
   [EM1]: {
     iniciante: [() => { const w = (x: number) => 2e-6 * 5000 * x; return (w(0.3) - w(0.1)) / 0.2; }, () => integra(() => 0.5 * 0.02, 0, 0.1)],

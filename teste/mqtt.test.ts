@@ -121,7 +121,9 @@ void setup() {
 void loop() { client.loop(); delay(5); }
 `);
   assert.ok(t.ok, JSON.stringify(t));
-  const { s, o, u } = await liga(t.codigo, t.abas as never[]);
+  // Um pouco de código a mais: já faltou memória para o rádio com a biblioteca do jeito que estava.
+  const cheio = t.abas.map((q, i) => (i ? q : { ...q, codigo: q.codigo + Array.from({ length: 60 }, (_, k) => `def zz${k}(a, b):\n    c = a + b * ${k}\n    return c // 3 + len(str(c)) * 7\n`).join('') }));
+  const { s, o, u } = await liga(t.codigo, cheio as never[]);
   ate(s, () => /pronto/.test(o.t) || !!u.erro, 20);
   assert.deepEqual([u.erro, o.t], [undefined, '0\n-2\n0\n1\n1\n0\n1\n200\n200\n-1\n1\n200\npronto\n']);
   const { mqtt } = u.rede!; assert.deepEqual(mqtt.historico, [{ topico: 'casa/estado', texto: 'ligou 3', daPlaca: true, retida: true }]);

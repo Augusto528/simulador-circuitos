@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { controles, criticos, derivar, extremos, funcaoDaLinha, integralDupla, integrar, interpretar, lerUm, mostrar } from '../src/calculo.ts';
-import { cruzamento, implicita, superficie, tubo } from '../src/espaco.ts';
+import { cruzamento, cruzamentoDeMalhas, implicita, superficie, tubo } from '../src/espaco.ts';
 import { LICOES } from '../src/licoes.ts';
 import { GRAFICO_DA_LICAO } from '../src/licoesGrafico.ts';
 import { GRAFICOS3 } from '../src/telaMatematica.ts';
@@ -70,4 +70,14 @@ test('espaço: curva de encontro de duas superfícies', () => {
   assert.equal(cruzamento(implicita(E, 44, meio), E, (x) => x - 0.9).length, 0);
   assert.equal(cruzamento(implicita(E, 44, meio), E, (x) => 1 / (x - 0.101)).length, 0); // polo não é encontro
   const toro = superficie((u, v) => [(0.6 + 0.2 * Math.cos(v)) * Math.cos(u), (0.6 + 0.2 * Math.cos(v)) * Math.sin(u), 0.2 * Math.sin(v)], [0, 2 * Math.PI], [0, 2 * Math.PI], 96, 72, meio); perto(soma(cruzamento(toro, null, (_x, _y, z) => z - 0.1)), 2 * Math.PI * 1.2, 3e-3);
+});
+
+test('espaço: encontro de duas superfícies com u e v', () => {
+  const bola = (c: number, r: number) => superficie((u, v) => [c + r * Math.sin(v) * Math.cos(u), r * Math.sin(v) * Math.sin(u), r * Math.cos(v)], [0, 2 * Math.PI], [0, Math.PI], 96, 72, () => [0.5, 0.5, 0.5]);
+  const comprimento = (c: [number[], number[]][]) => c.reduce((s, [a, b]) => s + Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), 0);
+  // Esferas de raio 0,6 com centros a 0,6 de distância: círculo de raio 0,6·√3/2 no plano x = 0.
+  const c = cruzamentoDeMalhas(bola(-0.3, 0.6), bola(0.3, 0.6)), certo = 2 * Math.PI * 0.6 * Math.sqrt(3) / 2;
+  assert.ok(Math.abs(comprimento(c) / certo - 1) < 3e-3, `${comprimento(c)} × ${certo}`);
+  for (const [p] of c) assert.ok(Math.abs(p[0]) < 2e-3 && Math.abs(Math.hypot(p[1], p[2]) - 0.5196) < 3e-3);
+  assert.equal(cruzamentoDeMalhas(bola(-0.5, 0.3), bola(0.5, 0.3)).length, 0);
 });

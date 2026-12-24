@@ -1,7 +1,7 @@
 // Resposta em frequência: escolhe a faixa, amostra e acha pico e cortes de -3 dB.
 import { modulo, sobre, type Cx } from './analise.ts';
 
-export interface PontoBode { f: number; db: number; fase: number }
+interface PontoBode { f: number; db: number; fase: number }
 export interface Bode { de: number; ate: number; pontos: PontoBode[]; pico: PontoBode; cortes: number[] }
 
 export const dB = (h: Cx) => 20 * Math.log10(Math.max(modulo(h), 1e-15));
