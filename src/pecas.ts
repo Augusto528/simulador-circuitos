@@ -1,6 +1,7 @@
 // Catálogo de peças: pinos, campos editáveis, desenho e o que cada uma vira na conta.
 import { ABERTO, FECHADO, type Elemento } from './mna.ts';
 import { CircuitoLogico, elementosLogicos, LOGICOS, Relogio, type Logico } from './logica.ts';
+import type { Dados } from './maquina.ts';
 import { ErroPolinomio, lerRacional } from './polinomio.ts';
 import { Dht, Encoder, LcdI2C, LcdParalelo, Oled, Servo, Ultrassom, type Hd44780, type Ligacao, type Modulo } from './modulos.ts';
 
@@ -167,6 +168,36 @@ const REDE: Campo = { id: 'f', rotulo: 'Frequência da rede', padrao: 60, unid: 
 const pulso = (v: Peca['v'], ini: number) => (v.modo === 'angulo' ? (t: number) => { const x = t * num(v.f) - (ini + num(v.alfa)) / 360; return x - Math.floor(x) < Math.max(180 - num(v.alfa), 90) / 360; } : undefined);
 // Uns 1,2 V com 10 A.
 const JUNCAO = { is: 10 * Math.exp(-1.2 / 0.05), nvt: 0.05 };
+
+// ---- máquinas trifásicas
+const MAQUINAS = 'Máquinas elétricas';
+const PINOS_MAQ: Pino[] = [{ n: 'U', x: -60, y: -40 }, { n: 'V', x: -60, y: 0 }, { n: 'W', x: -60, y: 40 }, { n: 'rpm', x: 60, y: -20 }, { n: 'T', x: 60, y: 20 }];
+const EIXO: Campo[] = [
+  { id: 'polos', rotulo: 'Número de polos', padrao: '4', opcoes: ['2', '4', '6', '8', '10', '12'].map((k) => [k, k]) },
+  { id: 'carga', rotulo: 'Torque da carga (N·m); negativo empurra o eixo', padrao: 0 },
+  { id: 'j', rotulo: 'Inércia do conjunto (kg·m²)', padrao: 0.089, min: 1e-6 }, { id: 'b', rotulo: 'Atrito viscoso (N·m·s/rad)', padrao: 0, min: 0 },
+];
+const FMAQ: Campo = { id: 'f', rotulo: 'Frequência nominal', padrao: 60, unid: 'Hz', min: 1 };
+const maqDesenho = (letra: string) => (_: Peca['v'], l?: Leitura) => {
+  const w = l ? l.tensao('rpm') : 0;
+  return `<path d="M-60-40H-24M-60 0H-34M-60 40H-24M32-12L42-20H60M32 12L42 20H60"/><circle class="fundo" r="34"/><text class="letra" y="1">${letra}</text><text class="letra peq" y="17">3~</text><text class="letra peq" x="-48" y="-45">U</text><text class="letra peq" x="-48" y="-5">V</text><text class="letra peq" x="-48" y="35">W</text><text class="letra peq" x="50" y="-26">rpm</text><text class="letra peq" x="50" y="14">T</text>` +
+    (Math.abs(w) > 0.002 ? `<path class="som" d="${w > 0 ? 'M-22-36Q0-56 22-36m0-9v9h-9' : 'M22-36Q0-56-22-36m0-9v9h9'}"/>` : '');
+};
+const rpmDe = (l?: Leitura) => (l ? `${Math.round(l.tensao('rpm') * 1000)} rpm  ${l.tensao('T').toFixed(1).replace('.', ',')} N·m` : '');
+/** Enrolamentos em estrela, com o neutro solto, ou em triângulo. O nó do neutro existe sempre, para trocar a ligação rodando. */
+function girante(no: (n: string) => number, delta: boolean, maq: Dados): Elemento[] {
+  const [u, v, w, n] = ['U', 'V', 'W', '#n'].map(no), enrol: [number, number][] = delta ? [[u, v], [v, w], [w, u]] : [[u, n], [v, n], [w, n]];
+  return [{ t: 'X', a: enrol[0][0], b: enrol[0][1], enrol, maq }, { t: 'P', a: no('rpm'), b: 0, v: 0, r: 100 }, { t: 'P', a: no('T'), b: 0, v: 0, r: 100 }, { t: 'R', a: n, b: 0, r: 1e9 }];
+}
+export const dadosInducao = (v: Peca['v']): Dados => {
+  const w = 2 * Math.PI * num(v.f), ws = (2 * w) / num(v.polos);
+  return { rs: num(v.r1), lls: num(v.x1) / w, lm: num(v.xm) / w, rr: num(v.r2), llr: num(v.x2) / w, fluxo: 0, polos: num(v.polos), j: num(v.j), b: num(v.b), carga: num(v.carga), nom: v.tipo === 'ventilador' ? ws : 0, w0: 0, th0: 0 };
+};
+const dadosSincrona = (v: Peca['v']): Dados => {
+  // Gaiola amortecedora com 90 % do fluxo: no regime ela não conduz e sobra só Xs.
+  const w = 2 * Math.PI * num(v.f), l = num(v.xs) / w, junto = v.inicio !== 'parada';
+  return { rs: num(v.r1), lls: 0.1 * l, lm: 0.9 * l, rr: 0.05 * num(v.xs), llr: 0.1 * l, fluxo: (num(v.e) * Math.sqrt(2 / 3)) / w, polos: num(v.polos), j: num(v.j), b: num(v.b), carga: num(v.carga), nom: 0, w0: junto ? (2 * w) / num(v.polos) : 0, th0: Math.PI };
+};
 
 // ---- blocos de controle: o sinal é a tensão em relação ao terra
 const CONTROLE = 'Diagrama de blocos';
@@ -506,6 +537,29 @@ export const TIPOS: Record<string, Tipo> = {
         { t: 'C', a: no('#e'), b: no('−'), c: num(v.j) / k2, lento: true }, { t: 'R', a: no('#e'), b: no('−'), r: k2 / num(v.b), lento: true }];
     },
     rotulo: (v, l) => (l ? `${Math.round((rotacao(v, l) * 30) / Math.PI)} rpm` : ''),
+  },
+  inducao: {
+    nome: 'Motor de indução trifásico', grupo: MAQUINAS, sigla: 'MI', partes: ['fase', 'rpm', 'torque', 'interno'], pinos: PINOS_MAQ, caixa: [-34, -36, 68, 72],
+    campos: [
+      { id: 'lig', rotulo: 'Ligação', padrao: 'Y', opcoes: [['Y', 'Estrela'], ['D', 'Triângulo']] }, EIXO[1],
+      { id: 'tipo', rotulo: 'Carga', padrao: 'constante', opcoes: [['constante', 'Torque constante'], ['ventilador', 'Ventilador ou bomba (torque na velocidade síncrona)']] },
+      { id: 'r1', rotulo: 'R1 do estator, por enrolamento', padrao: 0.435, unid: 'Ω', min: 1e-3 }, { id: 'x1', rotulo: 'X1 de dispersão', padrao: 0.754, unid: 'Ω', min: 1e-3 }, { id: 'xm', rotulo: 'Xm de magnetização', padrao: 26.13, unid: 'Ω', min: 1e-2 },
+      { id: 'r2', rotulo: "R2' do rotor", padrao: 0.816, unid: 'Ω', min: 1e-3 }, { id: 'x2', rotulo: "X2' de dispersão", padrao: 0.754, unid: 'Ω', min: 1e-3 }, FMAQ, EIXO[0], EIXO[2], EIXO[3],
+    ],
+    desenho: maqDesenho('M'), rotulo: (v, l) => rpmDe(l) || (v.lig === 'D' ? 'Δ' : 'Y'),
+    // shortcut: sem saturação, sem perdas no ferro e sem efeito pelicular no rotor; incluir se for estudar motor de gaiola dupla.
+    elementos: (v, no) => girante(no, v.lig === 'D', dadosInducao(v)),
+  },
+  sincrona: {
+    nome: 'Máquina síncrona', grupo: MAQUINAS, sigla: 'MS', partes: ['fase', 'rpm', 'torque', 'interno'], pinos: PINOS_MAQ, caixa: [-34, -36, 68, 72],
+    campos: [
+      { id: 'e', rotulo: 'Tensão interna E, de linha (excitação)', padrao: 220, unid: 'V', min: 0 }, EIXO[1],
+      { id: 'xs', rotulo: 'Reatância síncrona Xs, por fase', padrao: 5, unid: 'Ω', min: 1e-2 }, { id: 'r1', rotulo: 'Resistência, por fase', padrao: 0.05, unid: 'Ω', min: 1e-3 },
+      { id: 'inicio', rotulo: 'Começa', padrao: 'junto', opcoes: [['junto', 'Na velocidade síncrona'], ['parada', 'Parada']] }, FMAQ, EIXO[0], EIXO[2], EIXO[3],
+    ],
+    desenho: maqDesenho('MS'), rotulo: (_, l) => rpmDe(l),
+    // shortcut: rotor de polos lisos; os polos salientes precisam de Xd e Xq separados.
+    elementos: (v, no) => girante(no, false, dadosSincrona(v)),
   },
   ldr: {
     nome: 'Sensor de luz (LDR)', grupo: 'Sensores e som', sigla: 'LDR', pinos: dois, caixa: [-32, -34, 64, 54],

@@ -1,5 +1,6 @@
 // Motor analógico: análise nodal modificada (MNA) no tempo, passo trapezoidal, Newton nos semicondutores.
 // O nó 0 é o terra. Cada elemento conduz de `a` para `b`.
+import { fases, girar, norton, parada, type Dados, type Girando } from './maquina.ts';
 import { avancar, ehAtivo, limitar, linear, saida, trecho, type Ativo, type Estado } from './ativos.ts';
 
 export type Elemento = (
@@ -17,6 +18,8 @@ export type Elemento = (
       porta?: { em: number; liga: number; solta: number; pulso?: (t: number) => boolean } }
   /** Pino de placa: tensão `v` atrás de `r`, de a para b, sem gastar nó nem linha na matriz. */
   | { t: 'P'; a: number; b: number; v: number; r: number }
+  /** Máquina trifásica: três enrolamentos. Os dois elementos seguintes são pinos que ela atualiza: rotação (V por 1000 rpm) e torque (V por N·m). */
+  | { t: 'X'; a: number; b: number; enrol: [number, number][]; maq: Dados }
   | Ativo
 ) & {
   /** De dentro de motor ou relé: não pede passo menor. */
@@ -24,7 +27,7 @@ export type Elemento = (
 };
 
 /** Elemento com estado: tensão e corrente atuais, e a carga (∫i dt) desde a última leitura. */
-export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s: Estado; y: number };
+export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s: Estado; y: number; gira?: Girando };
 
 export class ErroCircuito extends Error {}
 
@@ -49,7 +52,7 @@ export class Circuito {
   /** `nos` conta o terra. */
   constructor(nos: number, els: Elemento[]) {
     let k = nos - 1;
-    this.els = els.map((e) => Object.assign({}, e, { v0: 0, i0: 0, q: 0, y: 0, s: { vc: 0, vo: 0, reg: 0 }, k: e.t === 'V' ? k++ : -1 }));
+    this.els = els.map((e) => Object.assign({}, e, { v0: 0, i0: 0, q: 0, y: 0, s: { vc: 0, vo: 0, reg: 0 }, k: e.t === 'V' ? k++ : -1, ...(e.t === 'X' && { gira: parada(e.maq) }) }));
     this.n = k;
     this.nos = nos;
     this.x = new Float64Array(k);
@@ -104,6 +107,15 @@ export class Circuito {
     });
   }
 
+  /** Põe rotação e torque nos dois pinos de medida de cada máquina. */
+  private eixos() {
+    this.els.forEach((e, j) => {
+      if (e.t !== 'X') return;
+      const n = this.els[j + 1], T = this.els[j + 2], g = e.gira!;
+      if (n.t === 'P' && T.t === 'P') { n.v = (g.w * 30) / Math.PI / 1000; T.v = g.torque; }
+    });
+  }
+
   /** Abre e fecha os contatos de relé conforme a corrente da bobina. */
   private contatos() {
     this.els.forEach((e, j) => {
@@ -127,6 +139,8 @@ export class Circuito {
       this.ultimoTrecho[i] = n;
     });
     const m = this.suave ? 2 : 1;
+    const maqs = this.els.map((e) => (e.t === 'X' ? norton(e.maq, e.gira!, h, m) : null));
+    this.eixos();
     const vd = this.els.map((e) => (e.t === 'D' ? e.v0 : 0));
     const est = this.els.map((e): Estado => (e.t === 'A' ? { ...e.s, reg: e.max < Infinity ? 2 : 0 } : e.s));
     const tr = this.els.map((e) => (ehAtivo(e) ? trecho(e, e.y, h) : null));
@@ -148,6 +162,17 @@ export class Circuito {
           this.i(a, b, e.i0 + (m === 2 ? g * e.v0 : 0));
         } else if (e.t === 'I') this.i(a, b, e.i);
         else if (e.t === 'P') { this.g(a, b, 1 / e.r); this.i(a, b, -e.v / e.r); }
+        else if (e.t === 'X') {
+          const { y, j: inj, y0, j0 } = maqs[j]!, i = fases(inj, j0);
+          // i = T⁻¹·Y·T·v: a parte real reparte por fase e a imaginária cruza as outras duas.
+          e.enrol.forEach(([a, b], p) => {
+            this.i(a, b, i[p]);
+            e.enrol.forEach(([c, d], q) => {
+              const cruz = [0, -1, 1][(q - p + 3) % 3] / Math.sqrt(3);
+              this.gm(a, b, c, d, p === q ? (2 * y.re + y0) / 3 : (y0 - y.re) / 3 + y.im * cruz);
+            });
+          });
+        }
         else if (apagado(e)) this.g(a, b, GMIN);
         else if (e.t === 'D') {
           const ex = Math.exp(vd[j] / e.nvt);
@@ -197,6 +222,10 @@ export class Circuito {
       else if (e.t === 'P') i = (v - e.v) / e.r;
       else if (e.t === 'C') i = ((m * e.c) / h) * (v - e.v0) - (m === 2 ? e.i0 : 0);
       else if (e.t === 'L') i = e.i0 + (h / (m * e.l)) * (v + (m === 2 ? e.v0 : 0));
+      else if (e.t === 'X') {
+        e.gira = girar(e.maq, e.gira!, maqs[j]!, e.enrol.map(([c, d]) => this.tensao(c) - this.tensao(d)), h);
+        i = fases(e.gira.is, e.gira.i0)[0];
+      }
       else if (apagado(e)) i = GMIN * v;
       else if (e.t === 'D') i = e.is * (Math.exp(vd[j] / e.nvt) - 1);
       else if (ehAtivo(e)) {

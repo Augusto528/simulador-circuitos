@@ -81,7 +81,7 @@ export function tempo(cv: HTMLCanvasElement, v: (t: number) => number, T: number
   cv.onpointerdown = cv.onpointermove = (e) => { if (e.buttons) desenhar(e.clientX - cv.getBoundingClientRect().left); };
   aoVer(cv, () => desenhar());
 }
-const bonito = (x: number) => { const p = 10 ** Math.floor(Math.log10(x)); return ([1, 2, 5].find((k) => k * p >= x) ?? 10) * p; };
+export const bonito = (x: number) => { const p = 10 ** Math.floor(Math.log10(x)); return ([1, 2, 5].find((k) => k * p >= x) ?? 10) * p; };
 
 /** Número sem unidade: 0,5 em vez de 500 m. */
 export const puro = (x: number) => (x && (Math.abs(x) < 1e-3 || Math.abs(x) >= 1e5) ? mostrarValor(x, '', 4) : numero(x));

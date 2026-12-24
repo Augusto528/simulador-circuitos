@@ -3,6 +3,8 @@ import { corrigir, escrever } from './corrigir.ts';
 import { EMENTAS } from './ementas.ts';
 import * as guardar from './guardar.ts';
 import { cena, type AcoesInicio } from './inicio.ts';
+import { FERRAMENTAS } from './ferramentas.ts';
+import { telaFerramenta } from './telaFerramenta.ts';
 import { LICOES, type Exercicio, type Licao } from './licoes.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
@@ -53,31 +55,41 @@ function disciplinas() {
   const com = EMENTAS.filter((e) => LICOES[e.codigo]), sem = EMENTAS.filter((e) => !LICOES[e.codigo]);
   const grade = h('div', 'grade', ...com.map((e) => botao('', () => disciplina(e.codigo), 'cartao disciplina')));
   [...grade.children].forEach((b, i) => { const e = com[i], ls = LICOES[e.codigo]; b.append(h('b', '', e.nome), h('small', '', `${e.periodo}º período, ${ls.length} lições`), h('small', '', conta(e.codigo, ls))); });
-  trocar(null, h('h2', '', 'Disciplinas com lições'), grade, h('h2', '', 'Ainda sem lições'),
+  const calculos = h('div', 'grade', ...FERRAMENTAS.map((f) => { const b = botao('', () => ferramenta(f.id), 'cartao disciplina'); b.append(h('b', '', f.nome), h('small', '', f.sobre)); return b; }));
+  trocar(null, h('h2', '', 'Disciplinas com lições'), grade, h('h2', '', 'Calculadoras'), calculos, h('h2', '', 'Ainda sem lições'),
     h('p', 'suave', 'Ementas das outras disciplinas obrigatórias de Elétrica no PPC de 2022. As lições chegam nas próximas versões.'),
     ...sem.map((e) => h('details', 'ler', h('summary', '', `${e.nome} (${e.periodo}º período)`), h('p', 'suave', e.ementa))));
 }
 
+function ferramenta(id: string) {
+  const f = FERRAMENTAS.find((k) => k.id === id)!, caixa = h('div', 'ferramenta');
+  trocar(disciplinas, botao('‹ Estudos', disciplinas, 'volta'), h('h2', '', f.nome), h('p', 'suave', f.sobre), caixa);
+  telaFerramenta(caixa, f);
+}
+
 function disciplina(cod: string) {
   const e = EMENTAS.find((k) => k.codigo === cod)!, ls = LICOES[cod];
-  const grade = h('div', 'grade', ...ls.map((l, i) => { const b = botao('', () => licao(cod, i), 'cartao'); b.append(cena(l.pratica.projeto()), h('span', 'legenda', h('b', '', `${i + 1}. ${l.titulo}`), h('small', '', conta(cod, [l])))); return b; }));
+  const grade = h('div', 'grade', ...ls.map((l, i) => { const b = botao('', () => licao(cod, i), 'cartao'); b.append(...('projeto' in l.pratica ? [cena(l.pratica.projeto())] : []), h('span', 'legenda', h('b', '', `${i + 1}. ${l.titulo}`), h('small', '', conta(cod, [l])))); return b; }));
   trocar(disciplinas, botao('‹ Disciplinas', disciplinas, 'volta'), h('h2', '', e.nome), h('details', 'ler', h('summary', '', 'Ementa no PPC'), h('p', 'suave', e.ementa)), h('h3', '', 'Lições'), grade);
 }
 
 function licao(cod: string, i: number) {
   const ls = LICOES[cod], l = ls[i], nome = EMENTAS.find((k) => k.codigo === cod)!.nome, deVolta = () => disciplina(cod);
-  let caixa = pratica(l);
+  const calc = 'ferramenta' in l.pratica ? l.pratica : null;
+  let caixa = calc ? h('div', 'ferramenta') : pratica(l);
   const passar = h('div', 'passar ler');
   if (i) passar.append(botao(`‹ ${ls[i - 1].titulo}`, () => licao(cod, i - 1)));
   if (i < ls.length - 1) passar.append(botao(`${ls[i + 1].titulo} ›`, () => licao(cod, i + 1)));
   trocar(deVolta, botao(`‹ ${nome}`, deVolta, 'volta'), h('h2', '', l.titulo),
     h('div', 'ler', ...l.teoria.map((t) => (t.startsWith('= ') ? rico('div', t.slice(2), 'conta') : rico('p', t))), h('h3', '', 'Na prática'), caixa, h('h3', '', 'Exercícios'), ...l.exercicios.map((e, k) => exercicio(e, chaves(cod, l)[k], k + 1))), passar);
+  if (calc) { telaFerramenta(caixa, FERRAMENTAS.find((f) => f.id === calc.ferramenta)!, calc.v); caixa.before(h('p', '', calc.texto)); return; }
   refazer = () => { const nova = pratica(l); caixa.replaceWith(nova); caixa = nova; };
 }
 
 function pratica(l: Licao) {
-  const p = l.pratica.projeto(), nome = `Lição: ${l.titulo}`, lado = h('div', '', h('p', '', l.pratica.texto));
-  const criar = () => { rolagem = $('#inicio').scrollTop; void acoes.tentar(() => acoes.criar({ ...l.pratica.projeto(), nome })); };
+  if (!('projeto' in l.pratica)) throw new Error('prática sem circuito');
+  const pr = l.pratica, p = pr.projeto(), nome = `Lição: ${l.titulo}`, lado = h('div', '', h('p', '', pr.texto));
+  const criar = () => { rolagem = $('#inicio').scrollTop; void acoes.tentar(() => acoes.criar({ ...pr.projeto(), nome })); };
   const abrir = botao('Abrir no simulador', criar, 'principal'), acao = h('div', 'linha', abrir);
   lado.append(acao);
   // Quem já mexeu nesta prática continua de onde parou, em vez de juntar cópias.

@@ -8,16 +8,10 @@ import type { Projeto } from './projeto.ts';
 import { numerarNos } from './simulacao.ts';
 import { raizesDe, type Fatores } from './polinomio.ts';
 import { mostrarValor } from './valor.ts';
+import { cx, grau, menos, modulo, polar, sobre, soma, vezes, type Cx } from './complexo.ts';
 
-export interface Cx { re: number; im: number }
-export const cx = (re: number, im = 0): Cx => ({ re, im });
-export const soma = (a: Cx, b: Cx) => cx(a.re + b.re, a.im + b.im);
-export const menos = (a: Cx, b: Cx) => cx(a.re - b.re, a.im - b.im);
-export const vezes = (a: Cx, b: Cx) => cx(a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re);
-export const sobre = (a: Cx, b: Cx) => { const d = b.re * b.re + b.im * b.im; return cx((a.re * b.re + a.im * b.im) / d, (a.im * b.re - a.re * b.im) / d); };
-export const modulo = (a: Cx) => Math.hypot(a.re, a.im);
-export const grau = (a: Cx) => (Math.atan2(a.im, a.re) * 180) / Math.PI;
-export const polar = (m: number, rad: number) => cx(m * Math.cos(rad), m * Math.sin(rad));
+export * from './complexo.ts';
+
 const escala = (a: Cx, k: number) => cx(a.re * k, a.im * k);
 
 const GMIN = 1e-12; // segura nós soltos
@@ -92,7 +86,7 @@ export class Analise {
       });
       els.forEach((e, i) => {
         const bobinaV = q.tipo === 'voltimetro' || (q.tipo === 'wattimetro' && i === 1);
-        if (bobinaV || (e.t === 'R' && e.r >= 1e9 && !e.bob) || (e.t === 'D' && e.porta)) return; // medidor ideal; chave aberta; tiristor sem disparo
+        if (bobinaV || (e.t === 'R' && e.r >= 1e9 && !e.bob) || (e.t === 'D' && e.porta) || e.t === 'X') return; // medidor ideal; chave aberta; tiristor sem disparo; máquina girante
         if (e.t !== 'P') this.ramos.push({ ...e, peca: q.id, nome: nomeCurto(q) + (t.partes ? ` ${t.partes[i]}` : '') });
       });
       // Do Uno entram só as alimentações; os pinos digitais ficam como entradas.

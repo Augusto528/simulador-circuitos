@@ -1,7 +1,7 @@
 // Cada número das lições é refeito por outro caminho: o motor no tempo, a análise por equações ou a CPU emulada.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Analise, cx, modulo } from '../src/analise.ts';
+import { Analise, cx, grau, modulo } from '../src/analise.ts';
 import { bode as varrer } from '../src/bode.ts';
 import { espectro, fft, harmonicas } from '../src/espectro.ts';
 import { analogico, circuitoLC, emFir, emS, fir, iir, type Pedido } from '../src/filtros.ts';
@@ -11,18 +11,22 @@ import { lerRacional as R, raizes, valer } from '../src/polinomio.ts';
 import { corrigir, escrever, lerResposta } from '../src/corrigir.ts';
 import { EMENTAS } from '../src/ementas.ts';
 import { EXEMPLOS } from '../src/exemplos.ts';
-import { LICOES } from '../src/licoes.ts';
+import { LICOES, type Licao } from '../src/licoes.ts';
 import { montar as montarAsm } from '../src/montador.ts';
-import { TIPOS } from '../src/pecas.ts';
+import { dadosInducao, TIPOS } from '../src/pecas.ts';
+import { regime } from '../src/maquina.ts';
+import { falta, fluxoCA, fluxoCC, ybarra, type Barra, type Ramal, type TipoFalta } from '../src/rede.ts';
+import { calcular, FERRAMENTAS } from '../src/ferramentas.ts';
 import { lerProjeto, type Projeto } from '../src/projeto.ts';
 import { Simulacao } from '../src/simulacao.ts';
 import { Uno } from '../src/uno.ts';
 import { firmware, hexDe, montar } from './util.ts';
 
 const licao = (cod: string, id: string) => LICOES[cod].find((l) => l.id === id)!;
+const projetoDe = (l: Licao) => { assert.ok('projeto' in l.pratica); return l.pratica.projeto(); };
 /** Prática da lição com valores trocados: { 'resistor1.r': 100 }. */
 function pratica(cod: string, id: string, v: Record<string, number | string> = {}): Projeto {
-  const p = licao(cod, id).pratica.projeto();
+  const p = projetoDe(licao(cod, id));
   for (const [k, x] of Object.entries(v)) { const [q, c] = k.split('.'); p.pecas.find((m) => m.id === q)!.v[c] = x; }
   return p;
 }
@@ -190,6 +194,64 @@ function miller() {
 const redeWien = (f: number) => { const p = montar([['gerador', { amp: 1, f: 1000 }], ['resistor', { r: 1e4 }], ['capacitor', { c: 1e-8 }], ['resistor', { r: 1e4 }], ['capacitor', { c: 1e-8 }], ['canal']], ['gerador1.+ resistor1.a', 'resistor1.b capacitor1.a', 'capacitor1.b resistor2.a', 'capacitor2.a resistor2.a', 'resistor2.b gerador1.−', 'capacitor2.b gerador1.−', 'canal1.+ resistor2.a', 'canal1.− gerador1.−', 'terra1.terra gerador1.−']), a = new Analise(p); return a.ganho(a.ramos.findIndex((e) => e.peca === 'gerador1'), ...a.porta(p.pecas.find((q) => q.id === 'canal1')!))(f); };
 const faseWien = (f: number) => redeWien(f).im, wien = (f: number) => modulo(redeWien(f));
 
+// Máquinas e sistemas de potência: a peça no tempo, a calculadora ou a rede em pu.
+const MAQ = 'ELE15950', GTD = 'ELE15955', SEP = 'ELE15962';
+const rad = (g: number) => (g * Math.PI) / 180, num = (id: string, rotulo: string, v: Record<string, number | string> = {}) => { const t = calcular(id, v).numeros!.find(([a]) => a.startsWith(rotulo))![1]; return Number(t.replace('−', '-').replace(',', '.').match(/-?[\d.]+/)![0]); };
+/** Média do último décimo de segundo de rpm e de torque numa prática de máquina. */
+const eixo = (id: string, maq: string, v: Record<string, number | string>, t: number) => { const p = pratica(MAQ, id, v), s = new Simulacao(p); s.rodar(t - 0.1); let n = 0, T = 0; for (let k = 1; k <= 120; k++) { s.rodar(t - 0.1 + k / 1200); n += (s.tensao(maq, 'rpm') * 1000) / 120; T += s.tensao(maq, 'T') / 120; } s.rodar(t + 0.2); return { n, T, i: s.leitura('amperimetro1') }; };
+/** Sequências pela média das fases giradas em 120°, somando senos amostrados. */
+const amostrado = (f: (k: number, t: number) => number, seq: number) => { let c = 0, d = 0; for (let k = 0; k < 3; k++) for (let i = 0; i < 360; i++) { const t = rad(i); c += f(k, t) * Math.cos(t + seq * k * rad(-120)); d += f(k, t) * Math.sin(t + seq * k * rad(-120)); } return Math.hypot(c, d) / 540; };
+const barra = (m: Partial<Barra>): Barra => ({ tipo: 'PQ', v: 1, pg: 0, qg: 0, pd: 0, qd: 0, b: 0, xg: 0, xg0: 0, ...m }), ramal = (de: number, para: number, x: number, m: Partial<Ramal> = {}): Ramal => ({ de, para, r: 0, x, b: 0, tap: 1, x0: 0, zero: 'aberta', ...m });
+const gera = (tipo: TipoFalta) => falta([barra({ tipo: 'ref', xg: 0.2, xg0: 0.05 }), barra({})], [ramal(0, 1, 0.1, { x0: 0.3, zero: 'serie' })], 1, tipo, cx(0), [cx(1), cx(1)]);
+const CONFERE_ENERGIA: Record<string, () => number | Promise<number>> = {
+  [`${MAQ}/cc-regime/0`]: () => { const g = (i: number) => { const p = pratica(CEE, 'maquina-cc', { 'fonte1.v': 220, 'chave1.on': 1, 'motor1.r': 0.45, 'resistor1.r': 1e-6, 'motor1.k': 200 / (50 * Math.PI), 'motor1.j': 1, 'motor1.b': i ? ((200 / (50 * Math.PI)) * i) / (50 * Math.PI) : 1e-9 }), s = corrida(p, 3); return s.circ.els.find((e) => e.t === 'C')!.v0 / (200 / (50 * Math.PI)) * (30 / Math.PI); }; assert.ok(Math.abs(g(40) - 1500) < 5); return g(0); },
+  [`${MAQ}/cc-regime/1`]: () => busca((r) => divisorV(220, r, 0.5) / 0.5 - 80, 0.1, 10),
+  [`${MAQ}/cc-regime/2`]: () => { const k = 10 / 20 ** 2; let T = 0; for (let i = 0; i < 30; i += 0.001) T += 2 * k * i * 0.001; return T; },
+  [`${MAQ}/inducao-partida/0`]: () => 100 * (1 - 1140 / eixo('inducao-partida', 'inducao1', { 'inducao1.polos': '6' }, 3).n),
+  [`${MAQ}/inducao-partida/1`]: () => { const s = busca((x) => regime(dadosDe({ polos: 6 }), 127, 60, x).ws * (1 - x) - (1140 * Math.PI) / 30, 1e-3, 0.5); return s * 60; },
+  [`${MAQ}/inducao-partida/2`]: () => 90 * (num('inducao', 'Corrente de partida', { lig: 'Y' }) / num('inducao', 'Corrente de partida', { lig: 'D' })),
+  [`${MAQ}/inducao-curva/0`]: () => { const r = regime(dadosDe({ r1: 1e-6 }), 127, 60, 0.04), pg = r.torque * r.ws; return ((pg - r.pMec) / pg) * 1e4; },
+  [`${MAQ}/inducao-curva/1`]: () => { const r = regime(dadosDe({}), 127, 60, 0.04); return (1e4 * r.torque) / (r.pMec / 0.96); },
+  [`${MAQ}/inducao-curva/2`]: () => 60 * (num('inducao', 'Torque máximo', { u: 198, carga: 1 }) / num('inducao', 'Torque máximo', { carga: 1 })),
+  [`${MAQ}/inducao-velocidade/0`]: () => { const im = (u: number, f: number) => regime(dadosDe({ r1: 1e-9 }), u / Math.sqrt(3), 60, 1e-9).i * (60 / f); return busca((u) => im(u, 45) - im(220, 60), 50, 300); },
+  [`${MAQ}/inducao-velocidade/1`]: () => { let p = 0; const n = 1400 / 1750; for (let k = 0; k < 1e4; k++) p += 3 * ((n * k) / 1e4) ** 2 * (n / 1e4); return p * 1e4; },
+  [`${MAQ}/sincrona-regime/0`]: () => 1e3 * num('sincrona', 'Potência máxima', { i: 0 }),
+  [`${MAQ}/sincrona-regime/1`]: () => { const e = eixo('sincrona-regime', 'sincrona1', { 'sincrona1.carga': 4840 / (60 * Math.PI), 'sincrona1.r1': 1e-3 }, 4); return (2 * Math.asin((e.i * 5) / 2 / (220 / Math.sqrt(3))) * 180) / Math.PI; }, // E = V: a corrente é 2V·sen(δ/2)/Xs
+  [`${MAQ}/sincrona-regime/2`]: () => num('sincrona', 'Tensão interna E'),
+  [`${MAQ}/salientes/0`]: () => { let m = 0; for (let d = 0; d < Math.PI; d += 1e-3) { const id = (127 * Math.cos(d)) / 5, iq = (127 * Math.sin(d)) / 3; m = Math.max(m, 3 * 127 * (iq * Math.cos(d) - id * Math.sin(d))); } return m; }, // P = 3·V·I·cos φ com E = 0
+  [`${MAQ}/especiais/0`]: () => { let g = 0; for (let k = 0; k < 1000; k++) g += 1.8; return (g / 360) * 60; },
+  [`${MAQ}/especiais/1`]: () => busca((c) => 1 / (120 * Math.PI * c) - 120 * Math.PI * 0.05, 1e-6, 1e-3),
+  [`${GTD}/panorama/0`]: () => busca((i) => 3 * (138e3 / Math.sqrt(3)) * i - 1e8, 1, 1e4),
+  [`${GTD}/panorama/1`]: () => { let e = 0; for (let k = 0; k < 100; k++) e += 1000 * 9.81 * 50; return 0.9 * e; }, // 100 m³ por segundo, um de cada vez
+  [`${GTD}/panorama/2`]: () => { const massa = (v: number) => 1.2 * v, p = (v: number) => (massa(v) * v * v) / 2; return p(9) / p(6); },
+  [`${GTD}/pu-rede/0`]: () => { const i = 1e8 / (Math.sqrt(3) * 230e3); return 230e3 / Math.sqrt(3) / i; },
+  [`${GTD}/pu-rede/1`]: () => { const ohm = (0.08 * 230 ** 2) / 50; return ohm / (230 ** 2 / 100); },
+  [`${GTD}/parametros/0`]: () => num('linha', 'Distância média'),
+  [`${GTD}/parametros/1`]: () => 1e-3 * num('linha', 'L', { feixe: '1' }),
+  [`${GTD}/parametros/2`]: () => 1e-9 * num('linha', 'C', { feixe: '1' }),
+  [`${GTD}/modelos/0`]: () => num('linha', 'Impedância de surto', { dado: 'direto' }),
+  [`${GTD}/modelos/1`]: () => 1e6 * num('linha', 'Potência natural', { dado: 'direto' }),
+  [`${GTD}/modelos/2`]: () => { const a = new Analise(montar([['gerador', { amp: 100, f: 60 }], ['indutor', { l: 75.4 / (120 * Math.PI) }], ['capacitor', { c: 829e-6 / 2 / (120 * Math.PI) }], ['canal']], ['gerador1.+ indutor1.a', 'indutor1.b capacitor1.a', 'capacitor1.b gerador1.−', 'canal1.+ capacitor1.a', 'canal1.− gerador1.−', 'terra1.terra gerador1.−'])); return 100 / modulo(a.linhas(60).find((l) => l.nome === 'C1')!.v); },
+  [`${GTD}/distribuicao/0`]: () => { const i = [80, -60]; return Math.sqrt(3) * (0.5 * i[0] - 0.4 * i[1]); }, // parte real de Z·I
+  [`${GTD}/distribuicao/1`]: () => Array.from({ length: 1000 }, (_, k) => (k < 200 ? 3 : k < 250 ? 8 : 0)).reduce((a: number, h) => a + h, 0) / 1000,
+  [`${SEP}/ybarra/0`]: () => modulo(ybarra([barra({}), barra({}), barra({})], [ramal(0, 1, 0.1), ramal(0, 2, 0.2)])[0][0]),
+  [`${SEP}/ybarra/1`]: () => modulo(gera('3F').z1),
+  [`${SEP}/fluxo-ca/0`]: () => -grau(fluxoCA([barra({ tipo: 'ref' }), barra({ tipo: 'PV', pd: 1 })], [ramal(0, 1, 0.2)]).v[1]),
+  [`${SEP}/fluxo-ca/1`]: () => { const t = ['ref', 'PV', 'PV', 'PV', ...Array(6).fill('PQ')]; return t.reduce((a, k) => a + (k === 'ref' ? 0 : k === 'PV' ? 1 : 2), 0); },
+  [`${SEP}/fluxo-ca/2`]: () => modulo(fluxoCA([barra({ tipo: 'ref' }), barra({ pd: 1, qd: 0.4 })], [ramal(0, 1, 0.2)]).v[1]),
+  [`${SEP}/fluxo-cc/0`]: () => ler(pratica(SEP, 'fluxo-cc'), 0.2, 'amperimetro1'),
+  [`${SEP}/fluxo-cc/1`]: () => (fluxoCC([barra({ tipo: 'ref' }), barra({ pd: 1 }), barra({})], [ramal(0, 1, 0.1), ramal(0, 2, 0.1), ramal(2, 1, 0.1)]).th[1] * 180) / Math.PI,
+  [`${SEP}/simetricas/0`]: () => amostrado((k, t) => [10, -10, 0][k] * Math.cos(t), 1),
+  [`${SEP}/simetricas/1`]: () => { let m = 0; for (let t = 0; t < 7; t += 1e-3) m = Math.max(m, 3 * 5 * Math.sin(t)); return m; },
+  [`${SEP}/faltas-sim/0`]: () => modulo(gera('3F').i[0]),
+  [`${SEP}/faltas-sim/1`]: () => { const r = montar([['trifasica', { u: 138e3 }], ...[1, 2, 3].map((): [string, Record<string, number>] => ['indutor', { l: (0.3 * 190.44) / (120 * Math.PI) }]), ['amperimetro', { modo: 'rms' }]], ['trifasica1.A amperimetro1.+', 'amperimetro1.− indutor1.a', 'trifasica1.B indutor2.a', 'trifasica1.C indutor3.a', 'indutor1.b indutor2.b', 'indutor2.b indutor3.b']); return modulo(new Analise(r).linhas(60).find((l) => l.nome === 'A1')!.i!) / Math.SQRT2; },
+  [`${SEP}/faltas-sim/2`]: () => modulo(gera('3F').v[0][0]),
+  [`${SEP}/faltas-assim/0`]: () => modulo(gera('FT').i[0]),
+  [`${SEP}/faltas-assim/1`]: () => modulo(gera('FF').i[1]),
+  [`${SEP}/faltas-assim/2`]: () => busca((x) => 3 / (0.95 + 3 * x) - 2, 0, 1),
+};
+const dadosDe = (v: Record<string, number | string>) => dadosInducao({ ...Object.fromEntries(TIPOS.inducao.campos.map((c) => [c.id, c.padrao])), ...v });
+
 const CONFERE: Record<string, () => number | Promise<number>> = {
   [`${SIS}/fourier/0`]: () => harm('fourier', {}).amp[2],
   [`${SIS}/fourier/1`]: () => harm('fourier', { 'gerador1.onda': 'triangular' }).amp[0],
@@ -274,16 +336,16 @@ const CONFERE: Record<string, () => number | Promise<number>> = {
   [`${EMB}/botao/1`]: () => { let n = 1, t = 0; while (t < 5) { t++; n++; } return n; },
   [`${EMB}/adc/0`]: async () => { const s = new Simulacao(pratica(EMB, 'adc', { 'pot1.pos': 60 }), await hexDe('void setup(){Serial.begin(115200);Serial.print(analogRead(A0));} void loop(){}')); let t = ''; (s.uno as Uno).aoEnviar = (b) => { t += String.fromCharCode(b); }; s.rodar(0.05); return Number(t); },
   [`${EMB}/adc/1`]: () => (100 / 1024) * 1.1, // 1,1 V em 1024 degraus, a 100 °C por volt
-  [`${EMB}/pwm/0`]: async () => ler(pratica(EMB, 'pwm'), 1.2, 'voltimetro1', await hexDe(licao(EMB, 'pwm').pratica.projeto().codigo)),
+  [`${EMB}/pwm/0`]: async () => ler(pratica(EMB, 'pwm'), 1.2, 'voltimetro1', await hexDe(projetoDe(licao(EMB, 'pwm')).codigo)),
   [`${EMB}/pwm/1`]: () => { const s = (c: number) => ler(montar([['gerador', { onda: 'quadrada', amp: 4.5, dc: 4.5, f: 490, ciclo: c }], ['voltimetro']], ['gerador1.+ voltimetro1.+', 'gerador1.− voltimetro1.−']), 0.3, 'voltimetro1'); return busca((c) => s(c) - 6, 10, 90); },
   [`${EMB}/serial/0`]: async () => { const u = new Uno(await hexDe('void setup(){Serial.begin(9600);Serial.print("ABCDEFGHIJKLMNOPQRSTU");} void loop(){}')), ts: number[] = []; u.aoEnviar = () => ts.push(u.tempo); u.executarAte(0.1); assert.equal(ts.length, 21); return ts[20] - ts[0]; },
   [`${EMB}/serial/1`]: () => { let n = 0; for (let bits = 0; bits + 10 <= 115200; bits += 10) n++; return n; },
-  [`${EMB}/interrupcao/0`]: async () => { const cod = licao(EMB, 'interrupcao').pratica.projeto().codigo; const vezes = async (c: string) => { const u = new Uno(await hexDe(c)); let n = 0, antes = u.saida('13').v; for (let t = 1e-3; t < 2.05; t += 1e-3) { u.executarAte(t); const v = u.saida('13').v; if (v !== antes) n++; antes = v; } return n; };
+  [`${EMB}/interrupcao/0`]: async () => { const cod = projetoDe(licao(EMB, 'interrupcao')).codigo; const vezes = async (c: string) => { const u = new Uno(await hexDe(c)); let n = 0, antes = u.saida('13').v; for (let t = 1e-3; t < 2.05; t += 1e-3) { u.executarAte(t); const v = u.saida('13').v; if (v !== antes) n++; antes = v; } return n; };
     assert.equal(await vezes(cod), 4, 'a prática troca a cada 0,5 s'); assert.equal(await vezes(cod.replace('(1 << CS12)', '(1 << CS11) | (1 << CS10)').replace('31249', '24999')), 20); return 24999; },
   [`${EMB}/interrupcao/1`]: async () => { const u = new Uno(await hexDe('volatile byte n; ISR(TIMER1_OVF_vect){ if (++n == 2) PORTB |= 32; else PORTB &= ~32; } void setup(){ DDRB |= 32; TCCR1A=0; TCCR1B=(1<<CS12)|(1<<CS10); TCNT1=0; TIMSK1=1<<TOIE1; } void loop(){}')); let t = 0; while (u.saida('13').v < 2.5 && t < 10) u.executarAte(t += 1e-3); return t / 2; },
   [`${EMB}/8086/0`]: async () => { const k = await al('org 100h\nmov ax,1234h\nmov ds,ax\nmov byte ptr [10h],5Ah\nmov ax,4c00h\nint 21h'); return [...k.cpu.mem].findIndex((b, i) => i > 0x10000 && b === 0x5a); },
   [`${EMB}/8086/1`]: async () => (await al('org 100h\nmov al,200\nadd al,100\nhlt')).cpu.r[0] & 255,
-  [`${EMB}/8255/0`]: () => { assert.match(licao(EMB, '8255').pratica.projeto().codigo, /82h\s*; porta A saída, porta B entrada/); return 0b10000010; },
+  [`${EMB}/8255/0`]: () => { assert.match(projetoDe(licao(EMB, '8255')).codigo, /82h\s*; porta A saída, porta B entrada/); return 0b10000010; },
   [`${EMB}/8255/1`]: () => 128 + 16 + 8 + 2 + 1,
   [`${ELT}/retificador/0`]: () => ler(montar([['gerador', { amp: 1200, f: 60 }], ['diodo'], ['resistor', { r: 1e5 }], ['voltimetro']], ['gerador1.+ diodo1.a', 'diodo1.b resistor1.a', 'resistor1.b gerador1.−', 'voltimetro1.+ resistor1.a', 'voltimetro1.− resistor1.b']), 0.3, 'voltimetro1') / 100,
   [`${ELT}/retificador/1`]: () => { const s = new Simulacao(pratica(ELT, 'retificador', { 'capacitor1.c': 1e-3 })); let a = 1e9, b = 0; for (let t = 0.3; t < 0.35; t += 1e-4) { s.rodar(t); a = Math.min(a, vCanal(s)); b = Math.max(b, vCanal(s)); } return b - a; },
@@ -298,6 +360,7 @@ const CONFERE: Record<string, () => number | Promise<number>> = {
   [`${ELT}/chave/1`]: () => { const rb = 4.3 / (2 * 5 / 70 / 100), s = corrida(montar([['fonte', { v: 5 }], ['resistor', { r: rb }], ['npn', { beta: 100 }], ['resistor', { r: 70 }]], ['fonte1.+ resistor1.a', 'resistor1.b npn1.B', 'fonte1.+ resistor2.a', 'resistor2.b npn1.C', 'npn1.E fonte1.−']), 1e-3); assert.ok(s.tensao('npn1', 'C') - s.tensao('npn1', 'E') < 0.3, 'saturado'); return (5 - (s.tensao('npn1', 'B') - s.tensao('npn1', 'E'))) / (2 * 5 / 70 / 100); },
   ...CONFERE_CONTROLE,
   ...CONFERE_POTENCIA,
+  ...CONFERE_ENERGIA,
 };
 
 // Aqui a conta do livro é aproximada de propósito: LED de 2 V, pino sem resistência, ondulação em linha reta.
@@ -349,6 +412,7 @@ test('lições: ementa existe, contas bem escritas e práticas rodam sem aviso',
     assert.ok(EMENTAS.some((e) => e.codigo === cod), cod); assert.equal(new Set(ls.map((l) => l.id)).size, ls.length);
     for (const l of ls) {
       for (const t of [...l.teoria, ...l.exercicios.flatMap((e) => [e.pergunta, e.resolucao])]) { const s = escrever(t); assert.doesNotMatch(s.replace(/<[^>]*>|INPUT_PULLUP|\[[nk\d]( ?− ?[k\d])?\]/g, ''), /\/\/|[{}[\]_^]/, `${l.id}: ${s}`); }
+      if (!('projeto' in l.pratica)) { const q = l.pratica, f = FERRAMENTAS.find((k) => k.id === q.ferramenta); assert.ok(f, q.ferramenta); for (const k of Object.keys(q.v ?? {})) assert.ok(f.campos.some((c) => c.id === k), `${q.ferramenta}.${k}`); calcular(q.ferramenta, q.v); continue; }
       const p = lerProjeto(JSON.stringify(l.pratica.projeto()));
       if (jaTestados.has(p.nome)) continue;
       const placa = p.pecas.some((q) => TIPOS[q.tipo].placa), s = corrida(p, 0.1, placa ? (await firmware(p.codigo, p.abas)).hex : undefined);

@@ -3,6 +3,7 @@
 import { EXEMPLOS, monta, type P } from './exemplos.ts';
 import { CONTROLE } from './licoesControle.ts';
 import { ELETRONICA2 } from './licoesEletronica2.ts';
+import { ENERGIA } from './licoesEnergia.ts';
 import { POTENCIA } from './licoesPotencia.ts';
 import { SINAIS } from './licoesSinais.ts';
 import type { Projeto } from './projeto.ts';
@@ -10,7 +11,9 @@ import type { Projeto } from './projeto.ts';
 export type Exercicio = { pergunta: string; resolucao: string } & (
   | { unidade: string; resposta: number; /** Erro relativo aceito; padrão 2 %. */ tol?: number }
   | { logica: string });
-export interface Licao { id: string; titulo: string; teoria: string[]; pratica: { texto: string; projeto: () => Projeto }; exercicios: Exercicio[] }
+/** A prática é um circuito que abre no simulador ou uma calculadora, já com os valores da lição. */
+export type Pratica = { texto: string; projeto: () => Projeto } | { texto: string; ferramenta: string; v?: Record<string, number | string> };
+export interface Licao { id: string; titulo: string; teoria: string[]; pratica: Pratica; exercicios: Exercicio[] }
 
 const exemplo = (nome: string) => () => EXEMPLOS.map((e) => e.projeto()).find((p) => p.nome === nome)!;
 const PI = Math.PI;
@@ -470,6 +473,7 @@ export const LICOES: Record<string, Licao[]> = {
   ...CONTROLE,
   ...POTENCIA,
   ...ELETRONICA2,
+  ...ENERGIA,
 };
 
 function exemploBlinkLicao(): Projeto { return EXEMPLOS[0].projeto(); }

@@ -70,6 +70,7 @@ export class TelaAnalise {
       if (this.modo !== 'bode') topo.append(this.lista('Frequência', fs.map((f) => [String(f), freq(f)]), String(this.f), (v) => { this.f = Number(v); }));
       this[this.modo](a, topo);
       const notas = [
+        p.pecas.some((q) => TIPOS[q.tipo].grupo === 'Máquinas elétricas' && q.tipo !== 'motor') ? 'As máquinas trifásicas ficam de fora: use as calculadoras de máquinas em Estudos.' : '',
         fs.length > 1 && this.modo !== 'bode' ? 'Cada frequência é resolvida sozinha (superposição).' : '',
         (a.temDiodo || a.ativos.length) && (this.modo === 'bode' || this.f) ? 'Diodo, LED, transistor e amp-op entram linearizados no ponto de operação: vale para sinais pequenos, que não saturam.' : '',
         this.modo !== 'bode' && this.f && p.pecas.some((q) => q.tipo === 'gerador' && q.v.onda !== 'seno') ? 'De onda não senoidal entra só a fundamental.' : '',
