@@ -1,4 +1,5 @@
 // Osciloscópio da tela inicial: o degrau num RLC em série, calculado pelo mesmo motor do simulador.
+import { ajustes } from './ajustes.ts';
 import { monta } from './exemplos.ts';
 import { linha, preparar, quadriculado } from './grafico.ts';
 import { Circuito } from './mna.ts';
@@ -53,7 +54,7 @@ export function ligarVitrine(a: AcoesInicio) {
   new ResizeObserver(desenhar).observe(cv);
   mudar();
   // Uma varredura só, ao abrir o app.
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (ajustes.animar === 'nao' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const t0 = performance.now(); ate = 0;
   const quadro = (t: number) => { if (ate === 1) return; ate = Math.min(1, Math.max(0, (t - t0) / 1400)); desenhar(); requestAnimationFrame(quadro); };
   requestAnimationFrame(quadro);

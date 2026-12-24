@@ -1,0 +1,41 @@
+/* Temas de editor. Cada um parte do claro ou do escuro de estilo.css; os comentários do código e as cores fracas foram reforçados até 4,5:1 (teste/ajustes.test.ts). */
+[data-paleta=dracula] {
+  --papel: #21222c; --grade: #44475a; --painel: #282a36; --painel2: #343746; --tinta: #f8f8f2; --suave: #b9bfd9; --borda: #6e7391; --caixa: #343746; --caixa2: #4a4d61;
+  --casca: #191a21; --casca2: #44475a; --claro2: #c7cbe2; --manta: #21222c; --linhaManta: #2f3140; --acento: #bd93f9; --acento-fundo: #44475a; --fio: #8be9fd; --erro-fundo: #4a2630; --leitura: #ffb86c; --certo: #50fa7b; --errado: #ff8f8f;
+  --c-chave: #ff79c6; --c-tipo: #8be9fd; --c-texto: #f1fa8c; --c-num: #bd93f9; --c-nota: #94a0cd; --c-nome: #50fa7b;
+}
+[data-paleta=monokai] {
+  --papel: #1f201b; --grade: #49483e; --painel: #272822; --painel2: #35362e; --tinta: #f8f8f2; --suave: #c2bfa9; --borda: #7c7964; --caixa: #35362e; --caixa2: #4e4d41;
+  --casca: #171812; --casca2: #49483e; --claro2: #d5d2bd; --manta: #272822; --linhaManta: #35362e; --acento: #66d9ef; --acento-fundo: #3f4a48; --fio: #66d9ef; --erro-fundo: #4b2230; --leitura: #fd971f; --certo: #a6e22e; --errado: #ff8aa8;
+  --c-chave: #ff6fa3; --c-tipo: #66d9ef; --c-texto: #e6db74; --c-num: #bd99ff; --c-nota: #a59f85; --c-nome: #a6e22e;
+}
+[data-paleta=onedark] {
+  --papel: #21252b; --grade: #414854; --painel: #282c34; --painel2: #333842; --tinta: #e0e3ea; --suave: #b3bac7; --borda: #6b7485; --caixa: #333842; --caixa2: #4a515e;
+  --casca: #181a1f; --casca2: #3e4451; --claro2: #c3cad6; --manta: #21252b; --linhaManta: #2e333c; --acento: #61afef; --acento-fundo: #34475c; --fio: #61afef; --erro-fundo: #4a2a30; --leitura: #e5c07b; --certo: #98c379; --errado: #f2959c;
+  --c-chave: #d38ae8; --c-tipo: #e5c07b; --c-texto: #98c379; --c-num: #dda06d; --c-nota: #98a1b1; --c-nome: #61afef;
+}
+[data-paleta=nord] {
+  --papel: #2b303b; --grade: #4c566a; --painel: #2e3440; --painel2: #3b4252; --tinta: #eceff4; --suave: #c3cbda; --borda: #7685a0; --caixa: #3b4252; --caixa2: #56627a;
+  --casca: #232831; --casca2: #434c5e; --claro2: #d0d7e4; --manta: #2e3440; --linhaManta: #3b4252; --acento: #88c0d0; --acento-fundo: #43566a; --fio: #88c0d0; --erro-fundo: #4d343d; --leitura: #ebcb8b; --certo: #a3be8c; --errado: #f0a3aa;
+  --c-chave: #9bbbdc; --c-tipo: #8fbcbb; --c-texto: #a3be8c; --c-num: #cfa3c7; --c-nota: #a5b1c7; --c-nome: #88c0d0;
+}
+[data-paleta=solarized-escuro] {
+  --papel: #00242e; --grade: #22505c; --painel: #002b36; --painel2: #073642; --tinta: #eee8d5; --suave: #a9b7b7; --borda: #5f7f88; --caixa: #0c4452; --caixa2: #2b6170;
+  --casca: #001e26; --casca2: #0f4a59; --claro2: #b9c8c8; --manta: #073642; --linhaManta: #0e4351; --acento: #45b8b0; --acento-fundo: #0f4a59; --fio: #4fa8e6; --erro-fundo: #46242a; --leitura: #dba516; --certo: #a3b81c; --errado: #ff8d86;
+  --c-chave: #a3b81c; --c-tipo: #d3a019; --c-texto: #45b8b0; --c-num: #f08bb8; --c-nota: #8fa3a6; --c-nome: #55aeea;
+}
+[data-paleta=solarized-claro] {
+  --papel: #fdf6e3; --grade: #d3cbb3; --painel: #fffbf0; --painel2: #eee8d5; --tinta: #073642; --suave: #4f646c; --borda: #93a1a1; --caixa: #eee8d5; --caixa2: #cfc7ae;
+  --casca: #073642; --casca2: #1a5463; --claro2: #c5d2d2; --manta: #0c4452; --linhaManta: #165261; --acento: #1d6fa5; --acento-fundo: #dbe7e4; --fio: #1d6fa5; --erro-fundo: #fbe3da; --leitura: #a3400f; --certo: #5b6b00; --errado: #c12a26;
+  --c-chave: #5b6b00; --c-tipo: #866600; --c-texto: #1b756e; --c-num: #b8296f; --c-nota: #5f7278; --c-nome: #1d6fa5;
+}
+[data-paleta=github] {
+  --papel: #f6f8fa; --grade: #ced5dd; --painel: #ffffff; --painel2: #eaeef2; --tinta: #1f2328; --suave: #545d68; --borda: #8c959f; --caixa: #eaeef2; --caixa2: #c4ccd5;
+  --casca: #24292f; --casca2: #444c56; --claro2: #c9d1d9; --manta: #32383f; --linhaManta: #3d444d; --acento: #0969da; --acento-fundo: #ddf4ff; --fio: #0969da; --erro-fundo: #ffebe9; --leitura: #953800; --certo: #1a7f37; --errado: #cf222e;
+  --c-chave: #cf222e; --c-tipo: #953800; --c-texto: #0a3069; --c-num: #0550ae; --c-nota: #59636e; --c-nome: #6639ba;
+}
+[data-paleta=contraste] {
+  --papel: #000000; --grade: #5a5a5a; --painel: #000000; --painel2: #1c1c1c; --tinta: #ffffff; --suave: #e0e0e0; --borda: #ffffff; --caixa: #1c1c1c; --caixa2: #6a6a6a;
+  --casca: #000000; --casca2: #333333; --claro2: #e8e8e8; --manta: #000000; --linhaManta: #1f1f1f; --acento: #ffe14d; --acento-fundo: #333300; --fio: #5fd0ff; --erro-fundo: #400000; --leitura: #ffe14d; --certo: #5cff8d; --errado: #ff9c94;
+  --c-chave: #ff9cf5; --c-tipo: #6ff0ff; --c-texto: #ffc08a; --c-num: #ffe14d; --c-nota: #c4c4c4; --c-nome: #8fd0ff;
+}

@@ -1,0 +1,8 @@
+/* Letras que a pessoa pode escolher, todas com licença SIL OFL 1.1. Só o alfabeto latino, para o app não inchar. */
+@font-face { font-family: 'Inter Variable'; font-weight: 100 900; font-display: swap; src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Lexend Variable'; font-weight: 100 900; font-display: swap; src: url('@fontsource-variable/lexend/files/lexend-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono Variable'; font-weight: 100 800; font-display: swap; src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Fira Code Variable'; font-weight: 300 700; font-display: swap; src: url('@fontsource-variable/fira-code/files/fira-code-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Source Code Pro Variable'; font-weight: 200 900; font-display: swap; src: url('@fontsource-variable/source-code-pro/files/source-code-pro-latin-wght-normal.woff2') format('woff2'); }
+@font-face { font-family: OpenDyslexic; font-weight: 400; font-display: swap; src: url('@fontsource/opendyslexic/files/opendyslexic-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: OpenDyslexic; font-weight: 700; font-display: swap; src: url('@fontsource/opendyslexic/files/opendyslexic-latin-700-normal.woff2') format('woff2'); }
