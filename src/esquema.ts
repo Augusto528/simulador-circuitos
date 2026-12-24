@@ -15,7 +15,7 @@ type Gesto =
   | { t: 'fundo'; x: number; y: number; moveu: boolean }
   | { t: 'peca'; id: string; dx: number; dy: number; x: number; y: number; moveu: boolean; estava: boolean }
   | { t: 'pino'; de: Ponta; alvo: Ponta }
-  | { t: 'traco'; alvo?: Ponta } // o dedo está desenhando um fio à mão livre
+  | { t: 'traco'; alvo?: Ponta } // o dedo está desenhando um fio
   | { t: 'botao'; id: string };
 
 export class Esquema {
@@ -154,6 +154,7 @@ export class Esquema {
     this.dedos.set(e.pointerId, q);
     this.svg.setPointerCapture(e.pointerId);
     if (this.dedos.size === 2) { // pinça: desiste do gesto de um dedo
+      this.largarTraco();
       this.soltarBotao();
       this.gesto = null; this.dica.hidden = true; this.desenhar();
       return;
@@ -190,11 +191,11 @@ export class Esquema {
     const g = this.gesto;
     if (!g) return;
     if (g.t === 'pino') {
-      const n = this.pinoPerto(q.x, q.y);
+      const n = this.pinoPerto(q.x, q.y), solto = !this.fio;
       if (n) g.alvo = n;
       // Arrastar do primeiro pino também puxa o fio.
       if (!this.sim && !this.fio && n && (n.peca !== g.de.peca || n.pino !== g.de.pino) && Math.hypot(...this.dist(g.de, q)) > 60) { this.fio = { de: g.de, dobras: [] }; }
-      if (ajustes.tracado === 'livre' && !this.sim && Math.hypot(...this.dist(g.de, q)) > ALCANCE) {
+      if ((ajustes.tracado === 'livre' || solto) && !this.sim && Math.hypot(...this.dist(g.de, q)) > ALCANCE) {
         this.fio ??= { de: g.de, dobras: [] }; this.gesto = { t: 'traco' }; this.tracar(q); return;
       }
       this.mostrarPino(g.alvo);
@@ -216,7 +217,11 @@ export class Esquema {
     const a = this.pos(p), m = this.paraMundo(q.x, q.y);
     return [(a.x - m.x) * this.vista.z, (a.y - m.y) * this.vista.z];
   }
-  /** Mais um ponto do fio à mão livre. */
+  /** O traço do dedo pela grade, até `fim`. O tremor permitido é medido na tela. */
+  private retos(fim: { x: number; y: number }) { const { de, dobras } = this.fio!, a = this.pos(de); const passo = Number(ajustes.passo); return pelaGrade([[a.x, a.y], ...dobras, [fim.x, fim.y]], Math.max(passo * 0.8, 14 / this.vista.z), passo); }
+  /** Traço interrompido no modo reto: some, em vez de deixar o rabisco. */
+  private largarTraco() { if (this.gesto?.t === 'traco' && ajustes.tracado === 'reto') this.fio = null; }
+  /** Mais um ponto do fio que o dedo desenha. */
   private tracar(q: { x: number; y: number }) {
     const m = this.paraMundo(q.x, q.y), g = this.gesto, n = this.pinoPerto(q.x, q.y), de = this.fio!.de;
     if (g?.t !== 'traco') return;
@@ -258,7 +263,11 @@ export class Esquema {
       this.selecionar({ peca: g.id });
       return;
     }
-    if (!valeu) { this.desenhar(); return; }
+    if (!valeu) { if (g.t === 'traco' && ajustes.tracado === 'reto') this.fio = null; this.desenhar(); return; }
+    if (g.t === 'traco' && this.fio && ajustes.tracado === 'reto') {
+      const m = this.paraMundo(q.x, q.y), fim = g.alvo ? this.pos(g.alvo) : { x: naGrade(m.x), y: naGrade(m.y) };
+      this.fio.dobras = this.retos(fim); if (!g.alvo) this.fio.dobras.push([fim.x, fim.y]);
+    }
     if (g.t === 'traco') { if (g.alvo) this.ligar(g.alvo); else { this.desenhar(); this.aoSelecionar(); } return; }
     if (g.t === 'pino') {
       if (this.sim) { this.desenhar(); this.aoTocarPino(); return; } // rodando: o pino só mostra a tensão
@@ -291,7 +300,7 @@ export class Esquema {
   private caminho(f: Trajeto) { return caminho(this.p.pecas, f); }
   private desenharPrevia(ate?: { x: number; y: number }) {
     if (!this.fio) { this.previa.innerHTML = ''; return; }
-    const d = this.fio.dobras, a = this.pos(this.fio.de), fim = ate ?? (d.length ? { x: d[d.length - 1][0], y: d[d.length - 1][1] } : a);
+    const d = ate && this.gesto?.t === 'traco' && ajustes.tracado === 'reto' ? this.retos(ate) : this.fio.dobras, a = this.pos(this.fio.de), fim = ate ?? (d.length ? { x: d[d.length - 1][0], y: d[d.length - 1][1] } : a);
     this.previa.innerHTML = `<path d="${this.caminho({ a, b: fim, dobras: d, livre: ajustes.tracado === 'livre' || undefined })}"/><circle cx="${a.x}" cy="${a.y}" r="7"/><circle cx="${fim.x}" cy="${fim.y}" r="4"/>`;
   }
 
@@ -368,6 +377,29 @@ export function simplificar(pts: [number, number][], folga: number): [number, nu
     if (k) { fica.add(k); fila.push([i, k], [k, j]); }
   }
   return pts.filter((_, n) => fica.has(n));
+}
+
+/** Traço do dedo pela grade: só trechos na horizontal e na vertical, com os cantos em pontos da grade.
+ *  O fio muda de direção quando o traço se afasta dele mais do que `folga`, e o tremor menor que isso some. */
+export function pelaGrade(pts: [number, number][], folga: number, passo: number): [number, number][] {
+  const g = (v: number) => Math.round(v / passo) * passo, b = pts[pts.length - 1], cantos: [number, number][] = [];
+  let [x, y] = pts[0], deitado: boolean | null = null;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], n = Math.ceil(Math.hypot(pts[i][0] - ax, pts[i][1] - ay) / (folga / 4));
+    for (let k = 1; k <= n; k++) {
+      const px = ax + ((pts[i][0] - ax) * k) / n, py = ay + ((pts[i][1] - ay) * k) / n;
+      if (deitado === null) { if (Math.max(Math.abs(px - x), Math.abs(py - y)) > folga) deitado = Math.abs(px - x) >= Math.abs(py - y); } else if (Math.abs(deitado ? py - y : px - x) > folga) {
+        if (deitado) x = g(px); else y = g(py);
+        cantos.push([x, y]); deitado = !deitado;
+      }
+    }
+  }
+  if (!cantos.length) return [];
+  cantos[cantos.length - 1][deitado ? 1 : 0] = b[deitado ? 1 : 0]; // o último trecho chega na linha do pino
+  // Canto no meio de um trecho reto, ou repetido, não é canto.
+  const r: [number, number][] = [];
+  for (const c of cantos) { const u = r[r.length - 1] ?? pts[0], t = r.length > 1 ? r[r.length - 2] : pts[0]; if (c[0] === u[0] && c[1] === u[1]) continue; if (r.length && ((t[0] === u[0] && u[0] === c[0]) || (t[1] === u[1] && u[1] === c[1]))) r.pop(); r.push(c); }
+  return r;
 }
 
 type Trajeto = Pick<Fio, 'dobras' | 'livre'> & { a: { x: number; y: number }; b: { x: number; y: number } };

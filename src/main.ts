@@ -28,6 +28,7 @@ import { abrirComponentes, biblioteca, miniatura } from './telaComponente.ts';
 import { abrirCurva, TEM_CURVA, TRANSISTOR } from './telaCurva.ts';
 import * as guardar from './guardar.ts';
 import { abrirParte, ligarEstudos, voltarLicao } from './telaEstudos.ts';
+import { ligarMatematica } from './telaMatematica.ts';
 import { ligarInicio, mostrarProjetos, type AcoesInicio } from './inicio.ts';
 import { Osciloscopio } from './osciloscopio.ts';
 import { MAX_CANAIS, MAX_SONDAS, TIPOS } from './pecas.ts';
@@ -666,6 +667,7 @@ const acoes: AcoesInicio = {
 };
 ligarInicio(acoes);
 ligarEstudos(acoes);
+ligarMatematica($('#matematica'));
 $('#irInicio').onclick = () => void tentar(inicio);
 $('#abrirArquivo').onclick = () => $('#arquivo').click();
 $<HTMLInputElement>('#arquivo').onchange = (e) => void tentar(async () => {

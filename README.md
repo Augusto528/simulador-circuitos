@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **3.1** (24/12/2026): área Matemática na tela inicial, com gráfico 2D: funções, equações, regiões, curvas polares e com parâmetro, pontos e vetores, controles deslizantes, derivada, raízes, máximos e mínimos, encontros, integral, área e tabela, com exemplos por matéria. No circuito, o traço feito com o dedo no modo reto vira um fio que segue o desenho pela grade.
 - **3.0** (24/12/2026): Wi-Fi simulado no ESP32, S3 e C3: a placa entra na rede, pede páginas a um servidor de testes e serve a página dela, que abre dentro do app, em Página da placa. Peças novas: matriz de LEDs MAX7219 e conversor MCP3008, por SPI no Arduino, no Pico e no ESP32, e sensor de toque do ESP32. O tradutor de sketches ganhou `WiFi.h`, `WebServer.h`, `HTTPClient.h`, `SPI.h`, funções sem nome e textos `R"(...)"`. Três exemplos novos.
 - **2.10** (24/12/2026): Estudos com 59 lições novas nas 19 disciplinas que só tinham ementa (cálculos, álgebra linear, estatística, métodos numéricos, programação, físicas, química, desenho, introdução à engenharia, economia), 7 lições extras em cinco disciplinas e 284 exercícios, todos com conferência; ementas das obrigatórias que faltavam.
 - **2.9** (24/12/2026): código do Arduino nas placas ESP32 e no Pico: o app traduz o sketch para MicroPython ao rodar ou gravar, mostra o Python e aponta a linha do que não tem tradução.
@@ -72,6 +73,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/curva.ts`, `src/telaCurva.ts` | curva I×V |
 | `src/analise.ts`, `src/bode.ts`, `src/telaAnalise.ts` | fasores, Bode, Thévenin, equações; tela deles |
 | `src/inicio.ts`, `src/vitrine.ts`, `src/exemplos.ts`, `src/tema.ts` | tela inicial e o osciloscópio dela, circuitos prontos, tema e disposição |
+| `src/calculo.ts`, `src/plano.ts`, `src/telaMatematica.ts` | área Matemática: leitor de fórmulas e contas, gráfico 2D, tela |
 | `src/componente.ts`, `src/expressao.ts`, `src/pedido.ts`, `src/testeComponente.ts`, `src/telaComponente.ts` | componentes em JSON: conferência, contas, pedido para o chat, circuito de teste, janela |
 | `src/licoesPotencia.ts`, `src/licoesEletronica2.ts` | lições de Conversão de Energia, Eletrônica de Potência I e Eletrônica Básica II |
 | `src/maquina.ts` | máquinas de indução e síncrona, no tempo e em regime |

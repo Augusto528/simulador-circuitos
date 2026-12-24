@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { pelaGrade } from '../src/esquema.ts';
 import { colorir, corDoWokwi } from '../src/fios.ts';
 import { escreverProjeto, lerProjeto } from '../src/projeto.ts';
 import { converterWokwi } from '../src/wokwi.ts';
@@ -23,4 +24,19 @@ test('cores do Wokwi: nome, hexadecimal e fio sem cor', () => {
   const cor = (pino: string) => c.fios.find((f) => [f.a, f.b].some((t) => `${t.peca}.${t.pino}` === pino))?.cor;
   assert.equal(cor('uno1.13'), 'roxo'); assert.equal(cor('led1.b'), 'preto');
   assert.ok(cor('led1.a') && cor('led1.a') !== 'roxo');
+});
+
+test('traço à mão no modo reto: segue o desenho pela grade', () => {
+  const treme = (pts: [number, number][]): [number, number][] => pts.flatMap(([x, y], i) => { const [u, v] = pts[i + 1] ?? [x, y]; return Array.from({ length: i < pts.length - 1 ? 20 : 1 }, (_, k): [number, number] => [x + ((u - x) * k) / 20 + (k ? 5 * Math.sin(k * 2) : 0), y + ((v - y) * k) / 20 + (k ? 5 * Math.cos(k * 3) : 0)]); });
+  const fio = (pts: [number, number][]) => pelaGrade(pts, 16, 20);
+  assert.deepEqual(fio(treme([[0, 0], [200, 0]])), []); // reto, sem o tremor
+  assert.deepEqual(fio(treme([[0, 0], [3, 100], [200, 104], [204, 7]])), [[0, 100], [204, 100]]); // volta por baixo
+  // Diagonal e círculo viram escada: tudo ortogonal, na grade e perto do traço.
+  for (const pts of [[[0, 0], [200, 200]], [[0, 0], [300, 90]], Array.from({ length: 41 }, (_, i) => [200 * Math.cos(i / 8) - 200, 200 * Math.sin(i / 8)])] as [number, number][][]) {
+    const c = fio(pts), b = pts[pts.length - 1], todos = [pts[0], ...c, b];
+    assert.ok(c.length >= 3);
+    todos.slice(1).forEach((p, i) => assert.ok(p[0] === todos[i][0] || p[1] === todos[i][1], JSON.stringify(todos)));
+    c.slice(0, -1).forEach((p) => assert.ok(p[0] % 20 === 0 && p[1] % 20 === 0));
+    for (const p of c) assert.ok(Math.min(...treme(pts).map((q) => Math.hypot(q[0] - p[0], q[1] - p[1]))) < 45);
+  }
 });

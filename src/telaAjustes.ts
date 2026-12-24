@@ -114,7 +114,7 @@ function montar() {
       escolha('Espaçamento', 'passo', { 10: 'Fino', 20: 'Normal', 40: 'Largo' }),
       escolha('Encaixar peças e dobras na grade', 'encaixe', SIM)),
     bloco('Fios',
-      escolha('Traçado dos fios novos', 'tracado', { reto: 'Reto, com cantos', livre: 'À mão livre' }),
+      escolha('Traçado dos fios novos', 'tracado', { reto: 'Reto, pela grade', livre: 'À mão livre' }),
       escolha('Cor dos fios novos', 'corFio', { auto: 'Automática', padrao: 'Sem cor própria', ...Object.fromEntries(Object.keys(CORES_FIO).map((c) => [c, c[0].toUpperCase() + c.slice(1)])) }),
       escolha('Mostrar a tensão nos fios ao rodar', 'tensao', SIM)),
     bloco('Tamanho das áreas da tela', Object.assign(document.createElement('p'), { textContent: 'Arraste as alças entre o circuito, o código, os sinais e a análise. Dois toques numa alça voltam aquela área ao padrão.' }), botao('Restaurar todas', restaurarTelas)),

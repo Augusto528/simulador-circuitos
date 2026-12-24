@@ -67,11 +67,11 @@ nav [aria-selected=true] { background: var(--casca2); border-color: var(--claro2
 #inicio { --largo: max(20px, (100% - 1180px) / 2); flex: 1; min-height: 0; overflow: auto; background: var(--papel); padding: 0 0 48px; }
 #inicio > *, #estudos > * { padding-inline: var(--largo); }
 #inicio :is(h1, h2, h3) { font-family: var(--titulo); line-height: 1.15; }
-#inicio .topo { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; background: var(--casca); color: #fff; padding-block: 10px; }
+#inicio .topo { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; background: var(--casca); color: #fff; padding-block: 10px; }
 #inicio h1 { font-size: calc(24px * var(--txt)); font-weight: 700; font-stretch: 112%; margin: 0; }
 .abreAjustes { display: flex; align-items: center; gap: 8px; flex: none; } #inicio .abreAjustes { background: transparent; color: #fff; border-color: var(--claro2); }
-#partes { display: grid; grid-template-columns: 1fr 1fr; margin-left: auto; }
-#partes button { min-width: 118px; background: transparent; color: var(--claro2); border: 0; border-bottom: 4px solid transparent; border-radius: 0; font-size: calc(18px * var(--txt)); } #partes [aria-pressed=true] { color: #fff; border-color: var(--amarelo); }
+#partes { display: grid; grid-template-columns: repeat(3, auto); margin-left: auto; }
+#partes button { padding: 0 9px; background: transparent; color: var(--claro2); border: 0; border-bottom: 4px solid transparent; border-radius: 0; font-size: calc(18px * var(--txt)); } #partes [aria-pressed=true] { color: #fff; border-color: var(--amarelo); }
 /* A manta tem a quadrícula de 1 cm das mantas de corte e de bancada. */
 .manta { background: var(--manta) linear-gradient(var(--linhaManta) 1px, transparent 1px) 0 0 / 32px 32px; background-image: linear-gradient(var(--linhaManta) 1px, transparent 1px), linear-gradient(90deg, var(--linhaManta) 1px, transparent 1px); color: #fff; padding-block: 28px 32px; }
 .abertura { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 32px; align-items: center; }
@@ -99,10 +99,40 @@ input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4
 #lista .legenda b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .acoes { display: flex; gap: 6px; margin-top: 8px; } .acoes > * { flex: 1 1 auto; font-size: calc(14px * var(--txt)); padding: 0 6px; }
 @media (max-width: 860px) { .abertura { grid-template-columns: 1fr; gap: 24px; } }
-@media (max-width: 560px) { #inicio .topo { padding-bottom: 0; gap: 0 8px; } #inicio h1 { font-size: calc(18px * var(--txt)); flex: 1 0 0; white-space: nowrap; } #inicio .abreAjustes { gap: 0; font-size: 0; } #partes { order: 3; width: 100%; } #comecar button { padding: 8px 10px; font-size: calc(16px * var(--txt)); gap: 8px; } #comecar button > svg { width: 40px; } #comecar button > .icone { margin: 0 4px; } #comecar small { font-size: calc(13px * var(--txt)); } }
+@media (max-width: 560px) { #inicio .topo { padding-bottom: 0; gap: 0 8px; } #inicio h1 { font-size: calc(18px * var(--txt)); flex: 1 0 0; white-space: nowrap; } #inicio .abreAjustes { gap: 0; font-size: 0; } #partes { order: 3; width: 100%; } #partes button { min-width: 0; padding: 0 6px; } #comecar button { padding: 8px 10px; font-size: calc(16px * var(--txt)); gap: 8px; } #comecar button > svg { width: 40px; } #comecar button > .icone { margin: 0 4px; } #comecar small { font-size: calc(13px * var(--txt)); } }
 
 /* ---- estudos */
-#inicio:not([data-parte=estudos]) #estudos, #inicio[data-parte=estudos] .bancada { display: none !important; }
+#inicio:not([data-parte=estudos]) #estudos, #inicio:not([data-parte=bancada]) .bancada, #inicio:not([data-parte=matematica]) #matematica { display: none !important; }
+
+/* ---- matemática: o gráfico e as linhas dividem a tela */
+#inicio[data-parte=matematica] { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+#inicio #matematica { flex: 1; min-height: 0; display: flex; flex-direction: row; padding: 0; }
+#matematica .grafico { position: relative; flex: 0 0 var(--grafico, 62%); min-width: 0; min-height: 0; background: var(--visor); }
+#matematica canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#matematica .zoom { position: absolute; top: 10px; right: 10px; display: grid; gap: 6px; } #matematica .zoom button { width: 48px; padding: 0; display: grid; place-items: center; background: #14283ae6; border-color: #4a6a88; color: #fff; font-size: 24px; }
+#matematica .coluna { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-left: 12px; } #matematica .divisor { inset: 0 auto 0 -6px; width: 24px; height: auto; }
+#matematica .painel { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 32px 8px; }
+#matematica .linhas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+#matematica li { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; background: var(--painel); border: 1.5px solid var(--borda); border-radius: 10px; } #matematica li.escolhida { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+#matematica li > input { border: 0; background: none; padding: 0 4px; font: calc(18px * var(--txt)) var(--mono); }
+#matematica :is(.bola, .tira) { border: 0; background: none; padding: 0; } #matematica .tira { font-size: 22px; font-weight: 400; color: var(--suave); }
+#matematica .bola::before { content: ''; display: block; width: 22px; height: 22px; margin: auto; border-radius: 50%; background: var(--cor); border: 2px solid var(--tinta); } #matematica .bola.apagada::before { background: none; border-color: var(--borda); } #matematica .bola:disabled::before { visibility: hidden; }
+#matematica .nota { grid-column: 1 / -1; padding: 0 14px 10px; font-size: calc(16px * var(--txt)); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } #matematica .nota:empty { display: none; } #matematica .nota.erro { color: var(--errado); }
+#matematica .cria { min-height: 40px; background: var(--acento-fundo); border-color: var(--acento); }
+#matematica .barra { grid-column: 1 / -1; display: grid; grid-template-columns: 58px minmax(0, 1fr) 58px 48px; gap: 6px; align-items: center; padding: 0 8px 8px; } #matematica .barra input:not([type=range]) { min-height: 40px; padding: 0 4px; text-align: center; font-size: calc(15px * var(--txt)); } #matematica .barra [type=range] { grid-column: auto; width: 100%; padding: 0; border: 0; background: none; accent-color: var(--acento); }
+#matematica .anda { padding: 0; min-height: 40px; display: grid; place-items: center; } #matematica .animando .anda { background: var(--amarelo); color: #1c1500; }
+#matematica .fim { display: flex; justify-content: flex-end; gap: 8px; margin: 10px 0; }
+#matematica h3 { margin: 18px 0 8px; font-size: calc(20px * var(--txt)); overflow-wrap: anywhere; } #matematica h3::before { content: ''; display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--cor); border: 2px solid var(--tinta); margin-right: 8px; }
+#matematica dl { margin: 0 0 12px; } #matematica dt { font-size: calc(15px * var(--txt)); color: var(--suave); margin-top: 8px; } #matematica dd { margin: 0; font-size: calc(17px * var(--txt)); overflow-wrap: anywhere; }
+#matematica details { border-top: 1px solid var(--grade); } #matematica summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; font-weight: 700; cursor: pointer; } #matematica summary::after { content: '+'; font-size: 22px; } #matematica [open] > summary::after { content: '−'; }
+#matematica label { display: flex; align-items: center; gap: 8px; flex: 1; } #matematica label input { width: 100%; font-family: var(--mono); } #matematica .campos { display: flex; gap: 12px; } #matematica details > p { margin: 10px 0 14px; }
+#matematica .rola { overflow-x: auto; margin: 10px 0; } #matematica table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } #matematica :is(td, th) { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grade); white-space: nowrap; }
+#matematica .exemplos button { width: 100%; text-align: left; margin-bottom: 8px; padding: 8px 14px; } #matematica .exemplos small { display: block; font-weight: 400; color: var(--suave); }
+#matematica .teclas { display: none; gap: 6px; overflow-x: auto; padding: 6px 8px; background: var(--painel2); border-top: 1px solid var(--borda); } #matematica.escrevendo .teclas { display: flex; } #matematica .teclas button { flex: none; min-width: 46px; padding: 0 10px; font-family: var(--mono); }
+@media (orientation: portrait) {
+  #inicio #matematica { flex-direction: column; } #matematica .grafico { flex-basis: var(--grafico, 48%); } #matematica .coluna { padding: 12px 0 0; } #matematica .divisor { inset: -6px 0 auto; width: auto; height: 24px; } #matematica .painel { padding-inline: 14px; }
+}
+@media (max-height: 520px) { #inicio:has(#matematica.escrevendo) .topo { display: none; } #matematica .zoom { grid-auto-flow: column; } }
 #inicio > #estudos { padding: 0; }
 #estudos .manta .abertura { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); } #estudos .placar { font-size: calc(19px * var(--txt)); margin: 0 0 16px; } .placar b { font: 700 calc(60px * var(--txt))/1 var(--titulo); font-stretch: 82%; margin-right: 6px; }
 .vistas { display: inline-flex; background: var(--casca); border-radius: 10px; padding: 4px; } .vistas button { background: none; border-color: transparent; color: var(--claro2); } .vistas [aria-pressed=true] { background: #fff; color: #0a3f47; }
