@@ -7,8 +7,10 @@ export type Nivel = (typeof NIVEIS)[number][0];
 export type Treino = Exercicio & { pratica?: Pratica; /** Outro caminho para a mesma resposta. */ outra?: string };
 export type PorNivel = Record<Nivel, Treino[]>;
 
-export const n = (pergunta: string, unidade: string, resposta: number, resolucao: string, pratica?: Pratica): Treino => ({ pergunta, unidade, resposta, resolucao, pratica });
-export const f = (pergunta: string, logica: string, resolucao: string, pratica?: Pratica): Treino => ({ pergunta, logica, resolucao, pratica });
+const extras = (mais: (Pratica | string)[]) => ({ pratica: mais.find((x) => typeof x !== 'string'), outra: mais.find((x) => typeof x === 'string') });
+/** Depois da resolução podem vir uma prática e um texto, que é o outro caminho para a mesma resposta. */
+export const n = (pergunta: string, unidade: string, resposta: number, resolucao: string, ...mais: (Pratica | string)[]): Treino => ({ pergunta, unidade, resposta, resolucao, ...extras(mais) });
+export const f = (pergunta: string, logica: string, resolucao: string, ...mais: (Pratica | string)[]): Treino => ({ pergunta, logica, resolucao, ...extras(mais) });
 /** O circuito de uma lição com outros valores: { 'resistor1.r': 100 }. */
 export const da = (cod: string, id: string, texto: string, v: Record<string, number | string> = {}, codigo?: string): Pratica => ({ texto, projeto: () => {
   const l = LICOES[cod].find((k) => k.id === id)!;
