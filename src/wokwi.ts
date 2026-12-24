@@ -1,6 +1,7 @@
 // Converte o diagram.json do Wokwi em peças e fios deste app. O formato e os nomes dos pinos vêm da documentação e dos elementos públicos do Wokwi.
+import { colorir, corDoWokwi } from './fios.ts';
 import { pinoNoMundo, TIPOS, type Peca } from './pecas.ts';
-import { novaPeca, type Fio, type Ponta } from './projeto.ts';
+import { novaPeca, novoProjeto, type Fio, type Ponta } from './projeto.ts';
 
 /** Uma peça do Wokwi pode virar várias daqui. `pinos` leva cada pino às pontas 'índice.pino'; nomes com _ são nós internos. */
 interface Troca { subs: { tipo: string; x?: number; y?: number; rot?: number; v?: Peca['v']; on?: boolean }[]; pinos: Record<string, string>; /** Tira as peças em que nenhum fio chega. */ poda?: true }
@@ -215,9 +216,9 @@ export function converterWokwi(d: any): Convertido {
   const partes = new Map<string, { tipo: string; pinos?: Record<string, string>; ids: string[] }>();
   let placa: string | undefined, sondas = 0;
 
-  const conexoes: [string, string][] = (d.connections ?? []).filter((c: any) => Array.isArray(c) && typeof c[0] === 'string' && typeof c[1] === 'string').map((c: any) => [c[0], c[1]]);
+  const conexoes: [string, string, unknown][] = (d.connections ?? []).filter((c: any) => Array.isArray(c) && typeof c[0] === 'string' && typeof c[1] === 'string').map((c: any) => [c[0], c[1], c[2]]);
   const usados = new Map<string, Set<string>>();
-  for (const e of conexoes.flat()) { const k = e.indexOf(':'), id = e.slice(0, k); (usados.get(id) ?? usados.set(id, new Set()).get(id)!).add(e.slice(k + 1)); }
+  for (const e of conexoes.flatMap(([a, b]) => [a, b])) { const k = e.indexOf(':'), id = e.slice(0, k); (usados.get(id) ?? usados.set(id, new Set()).get(id)!).add(e.slice(k + 1)); }
 
   for (const q of d.parts) {
     if (typeof q?.id !== 'string' || typeof q.type !== 'string') continue;
@@ -256,8 +257,9 @@ export function converterWokwi(d: any): Convertido {
     for (const [n, alvo] of Object.entries(t.pinos)) for (const e of alvo.split(' ')) { const k = e.indexOf('.'), id = guarda.ids[Number(e.slice(0, k))]; if (id) redes.liga(`${q.id}:${n}`, `@${id}:${e.slice(k + 1)}`); }
   }
 
-  for (const c of conexoes) {
-    const pontas = c.map((e) => {
+  const pintadas: [string, string][] = [];
+  for (const [de, para, tinta] of conexoes) {
+    const pontas = [de, para].map((e) => {
       const k = e.indexOf(':'), id = e.slice(0, k), pino = e.slice(k + 1), p = partes.get(id);
       if (!p) return undefined;
       if (p.tipo === 'junction') return `${id}:J`;
@@ -269,8 +271,13 @@ export function converterWokwi(d: any): Convertido {
       return undefined;
     });
     // Fio que passa por peça sem equivalente some, mas a outra ponta fica.
-    if (pontas[0] && pontas[1]) redes.liga(pontas[0], pontas[1]);
+    if (!pontas[0] || !pontas[1]) continue;
+    redes.liga(pontas[0], pontas[1]);
+    const c = corDoWokwi(tinta);
+    if (c) pintadas.push([pontas[0], c]);
   }
+  // Fios de cores diferentes na mesma ligação viram uma só: a do primeiro.
+  const corDaRede = new Map(pintadas.reverse().map(([p, c]) => [redes.raiz(p), c]));
 
   const porRede = new Map<string, Ponta[]>();
   for (const p of pecas) for (const q of TIPOS[p.tipo].pinos) { const r = redes.raiz(`@${p.id}:${q.n}`); (porRede.get(r) ?? porRede.set(r, []).get(r)!).push({ peca: p.id, pino: q.n }); }
@@ -289,7 +296,7 @@ export function converterWokwi(d: any): Convertido {
   // Cada rede vira a árvore de fios mais curta entre as suas pontas.
   const fios: Fio[] = [], redeDe: number[] = [], onde = new Map(pecas.map((p) => [p.id, p]));
   let r = 0;
-  for (const pontas of porRede.values()) {
+  for (const [rede, pontas] of porRede) {
     if (pontas.length < 2) continue;
     r++;
     const q = pontas.map((t) => { const p = onde.get(t.peca)!; return { t, ...pinoNoMundo(p, TIPOS[p.tipo].pinos.find((k) => k.n === t.pino)!) }; });
@@ -297,11 +304,12 @@ export function converterWokwi(d: any): Convertido {
     while (q.length) {
       let menor = Infinity, i = 0, j = 0;
       q.forEach((b, bi) => dentro.forEach((a, ai) => { const l = Math.abs(a.x - b.x) + Math.abs(a.y - b.y); if (l < menor) { menor = l; i = ai; j = bi; } }));
-      fios.push({ a: dentro[i].t, b: q[j].t, dobras: [] }); redeDe.push(r);
+      fios.push({ a: dentro[i].t, b: q[j].t, dobras: [], cor: corDaRede.get(rede) }); redeDe.push(r);
       dentro.push(q.splice(j, 1)[0]);
     }
   }
   tracar(pecas, fios, redeDe);
+  colorir({ ...novoProjeto(''), pecas, fios });
 
   const outra = d.parts.find((q: any) => typeof q?.type === 'string' && !Object.hasOwn(PLACAS, q.type) && semPar.has(q.type.replace(/^wokwi-/, '')) && OUTRA_PLACA.test(q.type));
   if (outra) { semPar.delete(outra.type.replace(/^wokwi-/, '')); avisos.unshift(`A placa ${outra.type.replace(/^(wokwi|board)-/, '')} não existe no app, então o circuito veio sem ela e sem os fios dela.`); }

@@ -1,5 +1,6 @@
 // Desenho do circuito em SVG, feito para o dedo.
 import { CORES_CANAL } from './grafico.ts';
+import { colorir } from './fios.ts';
 import { nomeCurto, TIPOS, pinoNoMundo, type Leitura, type Peca } from './pecas.ts';
 import { novaPeca, type Fio, type Ponta, type Projeto } from './projeto.ts';
 import type { Simulacao } from './simulacao.ts';
@@ -227,6 +228,7 @@ export class Esquema {
       this.fio = null;
       if (de.peca === g.alvo.peca && de.pino === g.alvo.pino) { this.desenhar(); this.aoSelecionar(); return; }
       this.p.fios.push({ a: de, b: g.alvo, dobras });
+      if (this.p.fios.every((f, i, t) => f.cor || i === t.length - 1) && this.p.pecas.some((q) => TIPOS[q.tipo].placa)) colorir(this.p);
       this.desenhar(); this.aoSelecionar(); this.aoMudar();
       return;
     }
@@ -262,7 +264,7 @@ export class Esquema {
     const sel = this.sel;
     this.gFios.innerHTML = this.p.fios.map((f, i) => {
       const d = this.caminho({ a: this.pos(f.a), b: this.pos(f.b), dobras: f.dobras });
-      return `<path class="fio${sel && 'fio' in sel && sel.fio === i ? ' sel' : ''}" d="${d}"/><path class="fioToque" d="${d}"/>`;
+      return `<path class="halo${sel && 'fio' in sel && sel.fio === i ? ' sel' : ''}" d="${d}"/><path class="fio"${pintar(f)} d="${d}"/><path class="fioToque" d="${d}"/>`;
     }).join('');
     this.gPecas.innerHTML = this.p.pecas.map((q, i) => {
       const t = TIPOS[q.tipo], [x, y, w, h] = t.caixa;
@@ -302,7 +304,8 @@ export class Esquema {
       r.classList.toggle('leitura', !!medido);
     });
     this.p.fios.forEach((f, i) => {
-      const cor = s ? corTensao(s.tensao(f.a.peca, f.a.pino)) : '', el = this.gFios.children[2 * i] as SVGElement;
+      // Fio com cor própria fica com ela, e a tensão aparece em volta.
+      const cor = s ? corTensao(s.tensao(f.a.peca, f.a.pino), f.cor ? 'transparent' : 'var(--neutro)') : '', el = this.gFios.children[3 * i + (f.cor ? 0 : 1)] as SVGElement;
       if (el.dataset.cor !== cor) { el.style.stroke = cor; el.dataset.cor = cor; }
     });
   }
@@ -311,10 +314,13 @@ export class Esquema {
 const UNIDADE: Record<string, string> = { voltimetro: 'V', amperimetro: 'A', wattimetro: 'W' };
 
 /** 0 V neutro, positivo vai ao vermelho, negativo ao azul; satura em 5 V. */
-function corTensao(v: number) {
+function corTensao(v: number, base: string) {
   const pct = Math.round(Math.min(1, Math.abs(v) / 5) * 100);
-  return `color-mix(in srgb, ${v >= 0 ? 'var(--quente)' : 'var(--frio)'} ${pct}%, var(--neutro))`;
+  return `color-mix(in srgb, ${v >= 0 ? 'var(--quente)' : 'var(--frio)'} ${pct}%, ${base})`;
 }
+
+/** Só entra cor da nossa lista: o arquivo já foi conferido em lerProjeto. */
+const pintar = (f: Fio) => (f.cor ? ` style="stroke:var(--f-${f.cor})"` : '');
 
 type Trajeto = Pick<Fio, 'dobras'> & { a: { x: number; y: number }; b: { x: number; y: number } };
 function caminho(pecas: Peca[], f: Trajeto) {
@@ -347,6 +353,6 @@ export function miniatura(p: Projeto): string {
   for (const f of p.fios) for (const [x, y] of f.dobras) { xs.push(x); ys.push(y); }
   const x = Math.min(...xs) - 14, y = Math.min(...ys) - 14;
   return `<svg viewBox="${x} ${y} ${Math.max(...xs) + 14 - x} ${Math.max(...ys) + 14 - y}" aria-hidden="true">${
-    p.fios.map((f) => `<path class="fio" d="${caminho(p.pecas, { a: posDe(p.pecas, f.a), b: posDe(p.pecas, f.b), dobras: f.dobras })}"/>`).join('')}${
+    p.fios.map((f) => `<path class="fio"${pintar(f)} d="${caminho(p.pecas, { a: posDe(p.pecas, f.a), b: posDe(p.pecas, f.b), dobras: f.dobras })}"/>`).join('')}${
     p.pecas.map((q) => `<g class="peca giro" style="--giro:${q.rot}" transform="translate(${q.x} ${q.y}) rotate(${q.rot * 90})">${TIPOS[q.tipo].desenho(q.v)}</g>`).join('')}</svg>`;
 }

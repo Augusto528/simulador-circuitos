@@ -3,7 +3,9 @@ import { lerComponente, usados } from './componente.ts';
 import { MAX_CANAIS, MAX_SONDAS, TIPOS, type Peca } from './pecas.ts';
 
 export interface Ponta { peca: string; pino: string }
-export interface Fio { a: Ponta; b: Ponta; dobras: [number, number][] }
+/** Cores que um fio pode ter, no tema claro; o escuro troca as escuras demais em estilo.css. */
+export const CORES_FIO: Record<string, string> = { preto: '#14191c', vermelho: '#d3221a', laranja: '#e07000', amarelo: '#d9a800', verde: '#1c8a3c', ciano: '#0a9bb0', azul: '#1a62d0', roxo: '#7d3bc4', rosa: '#dd3f96', marrom: '#8a5224', cinza: '#7c8a90' };
+export interface Fio { a: Ponta; b: Ponta; dobras: [number, number][]; /** Chave de CORES_FIO; sem ela, a cor padrão. */ cor?: string }
 /** Ajustes do osciloscópio: tempo por divisão, volts por divisão (0 = automático), canal e borda do gatilho. */
 export interface Osc { base: number; vdiv: number; doInicio: boolean; gatilho: number; borda: 1 | -1 }
 export const OSC_PADRAO: Osc = { base: 5e-3, vdiv: 0, doInicio: false, gatilho: 0, borda: 1 };
@@ -86,7 +88,7 @@ export function lerProjeto(texto: string): Projeto {
   };
   const fios: Fio[] = d.fios.map((f: any) => {
     if (!Array.isArray(f?.dobras) || !f.dobras.every((q: any) => Array.isArray(q) && fin(q[0]) && fin(q[1]))) erro('Há um fio com dados inválidos.');
-    return { a: ponta(f.a), b: ponta(f.b), dobras: f.dobras.map((q: any) => [q[0], q[1]]) };
+    return { a: ponta(f.a), b: ponta(f.b), dobras: f.dobras.map((q: any) => [q[0], q[1]]), ...(typeof f.cor === 'string' && Object.hasOwn(CORES_FIO, f.cor) && { cor: f.cor }) };
   });
   if (pecas.filter((p) => TIPOS[p.tipo].placa).length > 1) erro('Este app aceita uma placa por projeto.');
   if (pecas.filter((p) => p.tipo === 'canal').length > MAX_CANAIS) erro(`O osciloscópio tem ${MAX_CANAIS} canais.`);

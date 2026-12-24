@@ -9,6 +9,7 @@
   --papel: #eff4f3; --grade: #bccfcd; --painel: #ffffff; --painel2: #e0eae8; --tinta: #0d2429; --suave: #3f5b60; --borda: #7d9a9b;
   --casca: #0a3f47; --casca2: #146070; --claro: #ffffff; --claro2: #b7d6d6; --manta: #0f525b; --linhaManta: #1a626b;
   --amarelo: #ffc21a; --acento: #0b6275; --acento-fundo: #d3e8ea; --fio: #1a62b0; --verde: #12773a; --vermelho: #b9251f; --erro-fundo: #fdeae8; --leitura: #a33c00; --certo: #12773a; --errado: #b9251f;
+  --f-preto: #14191c; --f-vermelho: #d3221a; --f-laranja: #e07000; --f-amarelo: #d9a800; --f-verde: #1c8a3c; --f-ciano: #0a9bb0; --f-azul: #1a62d0; --f-roxo: #7d3bc4; --f-rosa: #dd3f96; --f-marrom: #8a5224; --f-cinza: #7c8a90;
   --circuitos: #ffc21a; --sinais: #3bb4dc; --energia: #f0648f; --digital: #7cc244; --visor: #0b1622; --caixa: #dbe5e2; --caixa2: #b3c5c1;
   --c-chave: #7a2ea0; --c-tipo: #0b6f73; --c-texto: #a32a1c; --c-num: #96500a; --c-nota: #52697f; --c-nome: #1659a8;
   --quente: #d3221a; --frio: #1c4fe0; --neutro: #4a5a68; color-scheme: light; font: 17px/1.4 'Atkinson Hyperlegible Next', system-ui, Roboto, sans-serif; color: var(--tinta);
@@ -16,6 +17,7 @@
 }
 :root[data-tema=escuro] {
   --papel: #0c2126; --grade: #28474d; --painel: #143036; --painel2: #1c3e45; --tinta: #ecf6f5; --suave: #a9c7c8; --borda: #55797d;
+  --f-preto: #05090a; --f-vermelho: #f2554c; --f-laranja: #ff9838; --f-amarelo: #ffd23f; --f-verde: #4cc26d; --f-ciano: #3fcfe0; --f-azul: #5f9dff; --f-roxo: #b98af5; --f-rosa: #ff7dbd; --f-marrom: #c08a5a; --f-cinza: #a9b6ba;
   --casca: #061619; --casca2: #1a5561; --manta: #0a2f36; --linhaManta: #113d45; --acento: #6fd0de; --acento-fundo: #1b4a53; --fio: #7cb8ff; --verde: #178a47; --vermelho: #cf3a33; --erro-fundo: #4a1f1f; --leitura: #ffc46b; --certo: #7fe0a5; --errado: #ff9c94;
   --caixa: #22434a; --caixa2: #3b6067;
   --c-chave: #d9a5ff; --c-tipo: #6fdde0; --c-texto: #ffaa96; --c-num: #ffc46b; --c-nota: #9db4c9; --c-nome: #8cc3ff;
@@ -191,8 +193,12 @@ g.peca { stroke: var(--tinta); stroke-width: 3; fill: none; stroke-linecap: roun
 .placa.pico { fill: #1c6b3a; stroke: #0b3a1d; }
 .usb { fill: #d3dade; stroke: #6d7b85; } .chip { fill: #182228; stroke: none; } .furo { fill: #0b1418; stroke: none; }
 .serigrafia { font: 700 9.5px 'Atkinson Hyperlegible Next', system-ui; fill: #fff; stroke: none; text-anchor: middle; } .serigrafia.grande { font-size: 30px; letter-spacing: 3px; }
-.fio { fill: none; stroke: var(--fio); stroke-width: 3.4; stroke-linejoin: round; stroke-linecap: round; }
-.fio.sel { stroke: var(--amarelo) !important; stroke-width: 6; }
+.fio { fill: none; stroke: var(--fio); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.halo { fill: none; stroke: transparent; stroke-width: 10; stroke-linejoin: round; stroke-linecap: round; opacity: .35; }
+.halo.sel { stroke: var(--amarelo) !important; stroke-width: 12; opacity: 1; }
+[data-tema=escuro] .fio[style*=preto] { filter: drop-shadow(0 0 1.2px var(--suave)); }
+.cores { display: flex; flex-wrap: wrap; gap: 6px; } .cores button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; border: 2px solid var(--borda); border-radius: 50%; }
+.cores button[aria-pressed=true] { outline: 3px solid var(--tinta); outline-offset: 2px; }
 .fioToque { fill: none; stroke: transparent; stroke-width: 22; }
 #previa path { fill: none; stroke: var(--acento); stroke-width: 3.4; stroke-dasharray: 8 6; } #previa circle { fill: var(--acento); }
 #marcas circle { fill: var(--acento); stroke: var(--papel); stroke-width: 2; } #marcas text { font: 700 13px 'Atkinson Hyperlegible Next', system-ui; text-anchor: middle; fill: var(--papel); }

@@ -1,5 +1,7 @@
 // Circuitos prontos da tela inicial.
 import { SSD1306_PY } from './ssd1306py.ts';
+import { colorir } from './fios.ts';
+import { TIPOS } from './pecas.ts';
 import { exemploBlink, novaPeca, novoProjeto, OSC_PADRAO, type Osc, type Projeto } from './projeto.ts';
 
 export type P = [tipo: string, x: number, y: number, rot?: number, v?: Record<string, number | string>];
@@ -9,6 +11,7 @@ export function monta(nome: string, pecas: P[], fios: string[], mais: { codigo?:
   for (const [tipo, x, y, rot = 0, v] of pecas) { const q = novaPeca(tipo, x, y, p.pecas); q.rot = rot; Object.assign(q.v, v); p.pecas.push(q); }
   const ponta = (s: string) => { const i = s.indexOf('.'); return { peca: s.slice(0, i), pino: s.slice(i + 1) }; };
   p.fios = fios.map((f) => { const [a, b, ...d] = f.split(' '); return { a: ponta(a), b: ponta(b), dobras: d.map((k) => k.split(',').map(Number) as [number, number]) }; });
+  if (p.pecas.some((q) => TIPOS[q.tipo].placa)) colorir(p);
   if (mais.codigo) p.codigo = mais.codigo;
   if (mais.abas) p.abas = mais.abas;
   if (mais.osc) p.osc = { ...OSC_PADRAO, ...mais.osc };
@@ -426,7 +429,7 @@ const ESP_TEMPERATURA = PICO_TEMPERATURA.replace('no GP22 e', 'no pino 27 e').re
   .replace('sda=Pin(4), scl=Pin(5)', 'sda=Pin(21), scl=Pin(22)').replace('"Pico", 48', '"ESP32", 44');
 
 export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'digital'; sobre: string; projeto: () => Projeto }[] = [
-  { grupo: 'arduino', sobre: 'Primeiro programa do Arduino', projeto: exemploBlink },
+  { grupo: 'arduino', sobre: 'Primeiro programa do Arduino', projeto: () => { const p = exemploBlink(); colorir(p); return p; } },
   { grupo: 'arduino', sobre: 'Entrada analógica e monitor serial', projeto: () => monta('Potenciômetro na serial', [['uno', 0, 0], ['pot', 0, 190]], ['uno1.5V pot1.a', 'uno1.GND3 pot1.b', 'uno1.A0 pot1.cursor'], { codigo: POT }) },
   { grupo: 'arduino', sobre: 'PWM com Arduino Nano', projeto: () => monta('Cores com LED RGB', [['nano', 0, 0], ['resistor', -200, 130, 1, { r: 220 }], ['resistor', -100, 130, 1, { r: 220 }], ['resistor', 0, 130, 1, { r: 220 }], ['rgb', 160, 230]],
     ['nano1.11 resistor1.a', 'nano1.10 resistor2.a', 'nano1.9 resistor3.a', 'resistor1.b rgb1.B', 'resistor2.b rgb1.G', 'resistor3.b rgb1.R', 'nano1.GND2 rgb1.K 80,90 200,90'], { codigo: RGB }) },

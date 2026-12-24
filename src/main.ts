@@ -26,7 +26,8 @@ import { ligarInicio, mostrarProjetos, type AcoesInicio } from './inicio.ts';
 import { Osciloscopio } from './osciloscopio.ts';
 import { MAX_CANAIS, MAX_SONDAS, TIPOS } from './pecas.ts';
 import { importar } from './importar.ts';
-import { novoProjeto, type Projeto } from './projeto.ts';
+import { colorir } from './fios.ts';
+import { CORES_FIO, novoProjeto, type Projeto } from './projeto.ts';
 import { doDos, montar, type Programa } from './montador.ts';
 import { Simulacao } from './simulacao.ts';
 import { CHIPS } from './chips.ts';
@@ -503,6 +504,14 @@ function ficha() {
   if (!esquema.sel) { f.hidden = true; return; }
   if (!q) {
     titulo.textContent = 'Fio';
+    const f0 = projeto.fios[(esquema.sel as { fio: number }).fio], cores = document.createElement('div');
+    cores.className = 'cores'; cores.setAttribute('role', 'group'); cores.setAttribute('aria-label', 'Cor do fio');
+    cores.append(...Object.keys(CORES_FIO).map((c) => {
+      const b = botao('', () => { f0.cor = c; esquema.desenhar(); mudou(); ficha(); });
+      b.style.background = `var(--f-${c})`; b.title = c; b.setAttribute('aria-label', c); b.setAttribute('aria-pressed', String(f0.cor === c));
+      return b;
+    }));
+    f.append(cores, botao('Colorir todos', () => { for (const k of projeto.fios) delete k.cor; colorir(projeto); esquema.desenhar(); mudou(); ficha(); }));
     f.append(botao('Apagar', () => { if (sim) parar(); esquema.apagarSel(); }));
     return;
   }

@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **2.4** (24/12/2026): Fios coloridos: toque num fio para escolher a cor ou colorir todos. Nos projetos com placa, o terra fica preto, a alimentação vermelha e cada ligação ganha uma cor. As cores do Wokwi vêm junto.
 - **2.3** (24/12/2026): Uma faixa embaixo do cabeçalho diz o que está acontecendo: parado, compilando, rodando ou com erro. Se o código muda com a simulação rodando, aparece o botão Rodar o novo. A faixa mostra os pinos que o programa aciona e avisa quando o pino está sem fio. O osciloscópio com base de tempo curta ficou até umas quatro vezes mais rápido em circuitos sem capacitor nem indutor. O termômetro do ATtiny85 mede a faixa inteira do LM35, até 150 °C.
 - **2.2** (24/12/2026): ESP32-S3 e ESP32-C3 com MicroPython no simulador, inclusive nos projetos do Wokwi. Gravar na placa também para ESP32, S3 e C3: instala o MicroPython pelo carregador de fábrica do chip e envia o programa, que passa a rodar ao ligar; no Raspberry Pi Pico que já tenha MicroPython, envia o programa. Testado contra a ROM original dos três chips no emulador; falta a prova com placa real.
 - **2.1** (24/12/2026): Gravar na placa: compila e envia o programa pela USB do aparelho para um Arduino Uno, Nano (com o bootloader novo ou o antigo) ou Mega de verdade, confere o que foi gravado e mostra a serial da placa. Testado contra os bootloaders originais do Arduino num emulador; falta a prova com placa real.
