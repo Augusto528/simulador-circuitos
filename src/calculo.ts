@@ -21,6 +21,7 @@ export function mais(a: N, b: N): N {
 export function menos(a: N, b: N): N {
   if (eh(b, 0)) return a; if (eh(a, 0)) return vezes(num(-1), b);
   if (a.k === 'n' && b.k === 'n') return num(a.v - b.v);
+  if (b.k === 'n' && b.v < 0) return mais(a, num(-b.v));
   if (b.k === '*' && b.a.k === 'n' && b.a.v < 0) return mais(a, vezes(num(-b.a.v), b.b));
   return { k: '-', a, b };
 }
@@ -93,7 +94,7 @@ export function lerUm(texto: string, c?: Contexto, locais?: string[]): N { const
 
 function analisar(original: string, c: Contexto, locais: string[], decimal: boolean): N[] {
   if (original.length > 500) falha('A conta passou de 500 letras.');
-  const s = original.replace(/[−–]/g, '-').replace(/[·×]/g, '*').replace(/÷/g, '/').replace(/²/g, '^2').replace(/³/g, '^3').replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/\*\*/g, '^').replace(/\bteta\b|\btheta\b/g, 'θ').replace(/√/g, ' raiz ');
+  const s = original.replace(/[−–]/g, '-').replace(/[·×]/g, '*').replace(/÷/g, '/').replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (t) => `^${[...t].map((c) => SOBE.indexOf(c)).join('')}`).replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/\*\*/g, '^').replace(/\bteta\b|\btheta\b/g, 'θ').replace(/√/g, ' raiz ');
   locais = [...locais, ...[...s.matchAll(/\b(?:soma|sum|somatorio)\s*\(\s*([A-Za-z])\s*[;,]/g)].map((m) => m[1])];
   const toks: { t: 'n' | 'i' | 'o'; v: string }[] = [];
   const conhecidas = [...locais, ...c.nomes, ...LIVRES, ...Object.keys(CONSTANTES), ...Object.keys(FUNCOES), ...Object.keys(APELIDO), 'soma', 'vetor', 'cbrt'];

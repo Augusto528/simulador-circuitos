@@ -2,6 +2,8 @@
 import { comExato, compilar, controles, criticos, derivada, derivar, encontros, ErroCalculo, escrever, extremos, funcaoDaLinha, funcaoDe, integralDupla, integrar, interpretar, lerUm, letra, mais, mostrar, raizes, sobre, vezes, type Letras, type N, type Objeto } from './calculo.ts';
 import { CORES, escala125 } from './grafico.ts';
 import { Espaco } from './espaco.ts';
+import { limite, type Limite } from './limite.ts';
+import { primitiva } from './primitiva.ts';
 import { Plano, type Marca } from './plano.ts';
 import { h } from './telaAnalise.ts';
 
@@ -67,7 +69,7 @@ export function ligarMatematica(area: HTMLElement) {
 function quadro(tres: boolean, abrir: Trocar) {
   const raiz = h('div', '', 'quadro'), CHAVE = tres ? 'matematica-3d' : 'matematica', prontos = tres ? GRAFICOS3 : GRAFICOS;
   let linhas: Vista[] = [], objetos: Objeto[] = [], e: Letras = {}, escolhida = -1, desfazer: Linha[] | null = null, espera = 0, foco: HTMLInputElement | null = null;
-  const est = { x: '1', y: '1', a: '0', b: '1', c: '0', d: '1', de: '-5', passo: '1' }, abertos = new Set<string>();
+  const est = { x: '1', y: '1', a: '0', b: '1', c: '0', d: '1', de: '-5', passo: '1', lim: '0' }, abertos = new Set<string>();
   let recalcular = () => {}, montado = '';
   const lista = h('ul', '', 'linhas'), estudo = h('div', '', 'estudo'), cv = h('canvas');
   cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', `Gráfico das linhas escritas. Arraste para ${tres ? 'girar' : 'mover'}, use dois dedos para aproximar.`);
@@ -168,11 +170,16 @@ function quadro(tres: boolean, abrir: Trocar) {
   // ---- estudo da linha escolhida
   function montarEstudo() {
     const o = objetos[escolhida] as Objeto | undefined, tipo = o?.tipo ?? '', quem = `${tipo}-${linhas[escolhida]?.linha.cor}`;
+    // As curvas de encontro pesam: com um controle andando, só são refeitas quando ele para.
+    if (quem === montado && tres) { espaco.semEncontros(); mexeu(); return; }
     if (quem !== montado) { montado = quem; construir(o); }
     recalcular();
   }
   const campoDe = (rotulo: string, k: keyof typeof est) => { const c = h('input'); c.value = est[k]; c.dataset.k = k; c.autocomplete = 'off'; c.setAttribute('autocapitalize', 'off'); c.oninput = () => { est[k] = c.value; recalcular(); }; return h('label', '', '', rotulo, c); };
   function dobra(nome: string, ...filhos: Node[]) { const d = h('details', '', '', h('summary', nome), ...filhos); d.open = abertos.has(nome); d.ontoggle = () => { if (d.open) abertos.add(nome); else abertos.delete(nome); recalcular(); }; return d; }
+  let ultima: [string, N | null] = ['', null];
+  /** A busca leva alguns milissegundos: só se refaz quando a função muda. */
+  const achaPrimitiva = (n: N) => { const k = JSON.stringify([n, e]); if (k !== ultima[0]) ultima = [k, primitiva(n, 'x', e)]; return ultima[1]; };
   /** O toque no gráfico muda os números: os campos acompanham. */
   const porCampos = () => { for (const c of estudo.querySelectorAll<HTMLInputElement>('input')) if (c !== document.activeElement) c.value = est[c.dataset.k as keyof typeof est]; };
   const linhaDe = (dt: string, dd: string | Node) => [h('dt', dt), h('dd', '', '', dd)];
@@ -180,9 +187,9 @@ function quadro(tres: boolean, abrir: Trocar) {
 
   function construir(o?: Objeto) {
     estudo.replaceChildren();
-    desenho.marcas = []; desenho.tangente = null; if (!tres) { plano.traco = null; plano.area = null; }
+    desenho.marcas = []; desenho.tangente = null; if (tres) espaco.semEncontros(); else { plano.traco = null; plano.area = null; }
     recalcular = () => {};
-    if (!o || !(tres ? ['superficie', 'curva', 'vetor'] : ['funcao', 'deitada', 'implicita', 'curva', 'vetor']).includes(o.tipo) || (!tres && tresEixos(o))) return;
+    if (!o || !(tres ? ['superficie', 'curva', 'vetor', 'malha', 'implicita', 'funcao', 'deitada'] : ['funcao', 'deitada', 'implicita', 'curva', 'vetor']).includes(o.tipo) || (!tres && tresEixos(o))) return;
     const titulo = h('h3'), resumo = h('dl'), i = () => escolhida;
     titulo.style.setProperty('--cor', linhas[escolhida].linha.cor);
     estudo.append(titulo, resumo);
@@ -197,9 +204,13 @@ function quadro(tres: boolean, abrir: Trocar) {
       });
       return r;
     };
-    if (o.tipo === 'funcao') {
-      const ponto = h('p'), integral = h('p'), tabela = h('div', '', 'rola');
-      estudo.append(dobra('Valor num ponto e reta tangente', campoDe('x', 'x'), ponto), dobra('Integral e área', h('div', '', 'campos', campoDe('De', 'a'), campoDe('Até', 'b')), integral), dobra('Tabela de valores', h('div', '', 'campos', campoDe('Começa em', 'de'), campoDe('Passo', 'passo')), tabela));
+    /** Curvas de encontro com as outras superfícies, desenhadas em branco. */
+    const cortes = () => espaco.encontros(escolhida).flatMap(({ k, tamanho: t }) => linhaDe(`Encontro com ${linhas[k].linha.t.trim()}`, t === null ? 'Entre duas superfícies com u e v o app não calcula.' : t ? `curva em branco, com ${mostrar(t, 4)} de comprimento na parte visível` : 'não se cortam na parte visível'));
+    if (tres && ['malha', 'implicita', 'funcao', 'deitada'].includes(o.tipo)) {
+      recalcular = () => { titulo.textContent = linhas[escolhida].linha.t.trim(); const r = cortes(); resumo.replaceChildren(...(r.length ? r : linhaDe('Encontros', 'Escreva outra superfície para ver onde as duas se cortam.'))); };
+    } else if (o.tipo === 'funcao') {
+      const ponto = h('p'), integral = h('p'), limites = h('p'), tabela = h('div', '', 'rola');
+      estudo.append(dobra('Valor num ponto e reta tangente', campoDe('x', 'x'), ponto), dobra('Limite', campoDe('x tende a', 'lim'), limites), dobra('Integral e área', h('div', '', 'campos', campoDe('De', 'a'), campoDe('Até', 'b')), integral), dobra('Tabela de valores', h('div', '', 'campos', campoDe('Começa em', 'de'), campoDe('Passo', 'passo')), tabela));
       recalcular = () => {
         const eu = objetos[escolhida]; if (eu?.tipo !== 'funcao') return;
         const f = funcaoDaLinha(eu, e), dn = derivada(eu.n, 'x'), d = dn && funcaoDaLinha(eu, e, dn), nome = eu.nome === 'y' ? 'y' : `${eu.nome}(x)`, linha = eu.nome === 'y' ? 'y′' : `${eu.nome}′(x)`, [x0, x1] = plano.tela;
@@ -211,7 +222,9 @@ function quadro(tres: boolean, abrir: Trocar) {
         const varios = (xs: string[], nada: string) => (xs.length ? xs.slice(0, 12).join(', ') + (xs.length > 12 ? ` e mais ${xs.length - 12}` : '') : nada), y0 = f(0);
         const deriv = h('span', dn ? `${linha} = ${escrever(dn)} ` : 'O app não sabe derivar esta função.');
         if (dn) deriv.append(botao('Desenhar', () => acrescentar(eu.nome === 'y' ? `y = ${escrever(dn)}${/\{.*$/.exec(linhas[i()].linha.t)?.[0] ?? ''}` : `y = ${eu.nome}'(x)`), 'cria'));
-        resumo.replaceChildren(...linhaDe('Derivada', deriv), ...linhaDe('Raízes na parte visível', varios(rs.map(comExato), 'nenhuma')), ...linhaDe('Máximos e mínimos locais na parte visível', d ? varios(ex.map((k) => `${k.tipo} ${par([k.x, k.y])}`), 'nenhum') : 'precisa da derivada'), ...linhaDe('Corta o eixo y em', Number.isFinite(y0) ? comExato(y0) : 'não corta'), ...encontrosDaqui(eu));
+        const F = achaPrimitiva(eu.n), inte = h('span', F ? `${escrever(F)} + C ` : 'O app não achou uma fórmula. Muitas funções, como e^(x²), não têm; o valor entre dois pontos sai em Integral e área.');
+        if (F) inte.append(botao('Desenhar', () => acrescentar(`y = ${escrever(F)}`), 'cria'));
+        resumo.replaceChildren(...linhaDe('Derivada', deriv), ...linhaDe('Integral', inte), ...linhaDe('Raízes na parte visível', varios(rs.map(comExato), 'nenhuma')), ...linhaDe('Máximos e mínimos locais na parte visível', d ? varios(ex.map((k) => `${k.tipo} ${par([k.x, k.y])}`), 'nenhum') : 'precisa da derivada'), ...linhaDe('Corta o eixo y em', Number.isFinite(y0) ? comExato(y0) : 'não corta'), ...encontrosDaqui(eu));
         // ponto e tangente
         plano.traco = plano.tangente = null;
         const x = valorDe(est.x);
@@ -222,6 +235,15 @@ function quadro(tres: boolean, abrir: Trocar) {
           plano.traco = { i: escolhida, x };
           ponto.textContent = !Number.isFinite(y) ? `A função não existe em x = ${mostrar(x)}.` : `${nome.replace('(x)', `(${mostrar(x)})`)} = ${comExato(y)}. ${Number.isFinite(m) ? `A derivada ali vale ${comExato(m)}, e a reta tangente é y = ${escrever(maisReta(m, y - m * x))}.` : 'A derivada não existe ali.'}`;
           if (Number.isFinite(y) && Number.isFinite(m) && abertos.has('Valor num ponto e reta tangente')) plano.tangente = (k) => y + m * (k - x);
+        }
+        if (abertos.has('Limite')) {
+          const t = est.lim.trim(), inf = /^([+\-−]?)\s*(?:inf\w*|∞)$/i.exec(t), a = inf ? (/[-−]/.test(inf[1]) ? -Infinity : Infinity) : valorDe(t);
+          if (typeof a === 'string') limites.textContent = a;
+          else {
+            const lado = (s: 1 | -1) => limite(eu.n, 'x', a, s, e, f), diz = (l: Limite) => (l === 'oscila' ? 'a função oscila e o limite não existe' : l === 'fora' ? 'a função não existe desse lado' : l === 'indeciso' ? 'o app não conseguiu decidir' : `vai a ${l.exato || !l.valor || !Number.isFinite(l.valor) ? comExato(l.valor) : `cerca de ${comExato(l.valor)}`}`);
+            const [p, q] = inf ? [lado(1), null] : [lado(-1), lado(1)], iguais = q && typeof p === 'object' && typeof q === 'object' && (p.valor === q.valor || Math.abs(p.valor - q.valor) < 1e-6 * (1 + Math.abs(p.valor)));
+            limites.textContent = !q ? `Quando x vai a ${mostrar(a)}, ${diz(p)}.` : iguais ? `Dos dois lados de ${mostrar(a)}, ${diz(p)}.${Number.isFinite((p as { valor: number }).valor) && Number.isFinite(f(a)) && Math.abs(f(a) - (p as { valor: number }).valor) > 1e-6 * (1 + Math.abs(f(a))) ? ` A função ali vale ${comExato(f(a))}: há um salto no ponto.` : ''}` : `Pela esquerda, ${diz(p)}. Pela direita, ${diz(q)}.${typeof p === 'object' && typeof q === 'object' ? ' Como os lados são diferentes, o limite não existe.' : ''}`;
+          }
         }
         // integral
         plano.area = null;
@@ -245,7 +267,7 @@ function quadro(tres: boolean, abrir: Trocar) {
         titulo.textContent = `${eu.nome === 'z' || eu.nome === 'y' ? 'z' : `${eu.nome}(x; y)`} = ${escrever(eu.n)}`;
         const cs = dx && dy ? criticos(eu.n, espaco.tela, e) : [];
         espaco.marcas = cs.map((c) => ({ ...c, texto: `${c.tipo} (${mostrar(c.x, 5)}; ${mostrar(c.y, 5)}; ${mostrar(c.z, 5)})` }));
-        resumo.replaceChildren(...linhaDe('Derivada parcial em x', dx ? escrever(dx) : 'O app não sabe derivar esta função.'), ...linhaDe('Derivada parcial em y', dy ? escrever(dy) : 'O app não sabe derivar esta função.'), ...linhaDe('Pontos críticos na parte visível', cs.length ? cs.slice(0, 12).map((c) => `${c.tipo} (${mostrar(c.x)}; ${mostrar(c.y)}; ${mostrar(c.z)})`).join(', ') + (cs.length > 12 ? ` e mais ${cs.length - 12}` : '') : 'nenhum'));
+        resumo.replaceChildren(...linhaDe('Derivada parcial em x', dx ? escrever(dx) : 'O app não sabe derivar esta função.'), ...linhaDe('Derivada parcial em y', dy ? escrever(dy) : 'O app não sabe derivar esta função.'), ...linhaDe('Pontos críticos na parte visível', cs.length ? cs.slice(0, 12).map((c) => `${c.tipo} (${mostrar(c.x)}; ${mostrar(c.y)}; ${mostrar(c.z)})`).join(', ') + (cs.length > 12 ? ` e mais ${cs.length - 12}` : '') : 'nenhum'), ...cortes());
         espaco.tangente = null;
         porCampos();
         const [x, y, a, b, c, d] = [est.x, est.y, est.a, est.b, est.c, est.d].map(valorDe), erro = [x, y].find((v) => typeof v === 'string');
@@ -306,13 +328,35 @@ function quadro(tres: boolean, abrir: Trocar) {
   // ---- montagem da tela
   const teclas = h('div', '', 'teclas', ...TECLAS.map((t) => { const b = botao(t.replace('(', t.length > 1 ? '' : '('), () => { if (!foco) return; foco.setRangeText(t, foco.selectionStart ?? foco.value.length, foco.selectionEnd ?? foco.value.length, 'end'); foco.dispatchEvent(new Event('input')); }); b.onpointerdown = (ev) => ev.preventDefault(); b.onmousedown = (ev) => ev.preventDefault(); return b; }));
   const volta = botao('Desfazer', () => { if (desfazer) { const l = desfazer; desfazer = null; carregar(l); volta.hidden = true; } }); volta.hidden = true;
+  const guardaAntes = () => { if (linhas.some((l) => l.linha.t.trim())) { desfazer = linhas.map((l) => ({ ...l.linha })); volta.hidden = false; } };
   const deVolta = botao('‹ Voltar à lição', () => {}, 'licao'); deVolta.hidden = true;
   const trocar = ({ linhas: novas, faixas = {}, caber }: Grafico, voltar?: () => void) => {
     deVolta.hidden = !voltar; deVolta.onclick = () => { deVolta.hidden = true; voltar!(); };
-    if (linhas.some((l) => l.linha.t.trim())) { desfazer = linhas.map((l) => ({ ...l.linha })); volta.hidden = false; }
+    guardaAntes(); nomeNovo.value = '';
     carregar(novas.map((t, i) => ({ t, cor: CORES[i % CORES.length], oculta: false, ...(([min, max]) => ({ min, max }))(faixas[t.split(' ')[0]] ?? [-5, 5]) }))); desenho.centralizar(); if (caber) requestAnimationFrame(() => requestAnimationFrame(() => desenho.ajustarAltura())); // só depois do primeiro desenho a altura é conhecida
     lista.parentElement!.scrollTop = 0;
   };
+  // ---- gráficos guardados, em ordem do mais novo
+  const GUARDADOS = `${CHAVE}-guardados`, nomeNovo = h('input'), meus = h('ul'), aviso = h('p');
+  const lerMeus = (): { nome: string; linhas: unknown }[] => { try { const l = JSON.parse(localStorage.getItem(GUARDADOS) ?? '[]'); return Array.isArray(l) ? l.filter((g) => typeof g?.nome === 'string') : []; } catch { return []; } };
+  const porMeus = (l: { nome: string; linhas: unknown }[]) => { try { localStorage.setItem(GUARDADOS, JSON.stringify(l)); aviso.textContent = ''; } catch { aviso.textContent = 'Não coube na memória do aparelho. Apague algum gráfico e tente de novo.'; } mostrarMeus(); };
+  function mostrarMeus() {
+    meus.replaceChildren(...lerMeus().map((g) => {
+      const apaga = botao('Apagar', () => { if (apaga.textContent === 'Apagar') { apaga.textContent = 'Apagar mesmo?'; apaga.classList.add('perigo'); return; } porMeus(lerMeus().filter((k) => k.nome !== g.nome)); });
+      return h('li', '', '', botao(g.nome, () => { const l = lerGuardado(JSON.stringify(g.linhas)); if (!l) { aviso.textContent = 'Este gráfico está com defeito e não abriu.'; return; } deVolta.hidden = true; guardaAntes(); carregar(l); nomeNovo.value = g.nome; desenho.centralizar(); lista.parentElement!.scrollTop = 0; }), apaga);
+    }));
+  }
+  nomeNovo.maxLength = 60; nomeNovo.placeholder = 'Nome do gráfico'; nomeNovo.setAttribute('aria-label', 'Nome do gráfico');
+  const guardar = botao('Guardar', () => {
+    const cheias = linhas.filter((l) => l.linha.t.trim()).map((l) => l.linha), nome = nomeNovo.value.trim() || cheias[0]?.t.trim().slice(0, 60);
+    if (!nome) { aviso.textContent = 'Escreva alguma linha antes de guardar.'; return; }
+    const outros = lerMeus();
+    // Guardar com um nome que já existe atualiza aquele gráfico, e pede um segundo toque.
+    if (outros.some((g) => g.nome === nome) && guardar.textContent === 'Guardar') { guardar.textContent = 'Trocar o antigo?'; return; }
+    guardar.textContent = 'Guardar'; nomeNovo.value = nome; porMeus([{ nome, linhas: cheias }, ...outros.filter((g) => g.nome !== nome)]);
+  });
+  nomeNovo.oninput = () => { guardar.textContent = 'Guardar'; };
+  const caixaMeus = h('details', '', 'meus', h('summary', 'Meus gráficos'), h('div', '', 'campos', nomeNovo, guardar), aviso, meus); mostrarMeus();
   const exemplos = h('details', '', 'exemplos', h('summary', 'Exemplos por matéria'), ...prontos.map((g) => { const b = botao('', () => { trocar(g); exemplos.open = false; }); b.append(h('span', '', '', g.nome, h('small', g.materia))); return b; }));
   const ajuda = h('details', '', '', h('summary', 'O que dá para escrever'), h('dl', '', '', ...[
     ...(tres ? [['Superfície', 'z = x^2 − y^2 ou f(x; y) = sen(x y)'], ['Equação no espaço', 'x^2 + y^2 + z^2 = 9. Sem o z, como x^2 + y^2 = 9, vira um cilindro'], ['Superfície com dois parâmetros', '(cos(u) sen(v); sen(u) sen(v); cos(v)) {0 < u < 2π; 0 < v < π}'], ['Curva', '(cos(t); sen(t); t/3) {0 < t < 9}'], ['Ponto e vetor', 'A = (1; 2; 3) e v = vetor(1; 0; 2)']] : [
@@ -320,7 +364,7 @@ function quadro(tres: boolean, abrir: Trocar) {
     ['Controle deslizante', 'a = 2'], ['Conta', 'raiz(2) + 5!'],
     ['Funções', 'sen, cos, tan, sec, cossec, cotg, arcsen, arccos, arctan, senh, cosh, tanh, ln, log (base 10), exp, raiz, raiz(3; x), abs, sinal, piso, teto, resto(a; b), max, min, se(x > 0; a; b), soma(k; 1; n; …)'], ['Ângulos', 'sempre em radianos'],
   ].flatMap(([a, b]) => linhaDe(a, b))));
-  const painel = h('div', '', 'painel', deVolta, h('div', '', 'telas', ...['Plano 2D', 'Espaço 3D'].map((t, i) => { const b = botao(t, () => abrir(!!i)); b.setAttribute('aria-pressed', String(!!i === tres)); return b; })), lista, h('div', '', 'fim', volta, botao('Limpar', () => trocar({ linhas: [] }))), estudo, exemplos, ajuda), divisor = h('div', '', 'divisor');
+  const painel = h('div', '', 'painel', deVolta, h('div', '', 'telas', ...['Plano 2D', 'Espaço 3D'].map((t, i) => { const b = botao(t, () => abrir(!!i)); b.setAttribute('aria-pressed', String(!!i === tres)); return b; })), lista, h('div', '', 'fim', volta, botao('Limpar', () => trocar({ linhas: [] }))), estudo, caixaMeus, exemplos, ajuda), divisor = h('div', '', 'divisor');
   const grafico = h('div', '', 'grafico', cv, ...(tres ? [capa] : []), h('div', '', 'zoom', botao('+', () => desenho.zoom(1.4), '', 'Aproximar'), botao('−', () => desenho.zoom(1 / 1.4), '', 'Afastar'), Object.assign(botao('', () => desenho.centralizar(), '', 'Voltar à origem'), { innerHTML: icone('M12 4v5M12 15v5M4 12h5M15 12h5M12 11v2M11 12h2') }), Object.assign(botao('', () => desenho.ajustarAltura(), '', 'Caber na altura'), { innerHTML: icone('M4 3h16M4 21h16M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3') })));
   raiz.append(grafico, h('div', '', 'coluna', divisor, painel, teclas));
 

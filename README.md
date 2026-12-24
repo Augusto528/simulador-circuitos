@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **3.3** (24/12/2026): Matemática com integral por fórmula, limites dos dois lados e no infinito, curva de encontro de duas superfícies no 3D e Meus gráficos, para guardar quantos quiser.
 - **3.2** (24/12/2026): gráfico 3D na área Matemática: superfícies z = f(x, y), equações no espaço, superfícies e curvas com parâmetro, pontos e vetores, girando com o dedo, com derivadas parciais, pontos críticos, plano tangente, integral dupla e produtos de vetores. Quinze lições de Cálculo, Álgebra Linear e Estatística abrem o gráfico do assunto.
 - **3.1** (24/12/2026): área Matemática na tela inicial, com gráfico 2D: funções, equações, regiões, curvas polares e com parâmetro, pontos e vetores, controles deslizantes, derivada, raízes, máximos e mínimos, encontros, integral, área e tabela, com exemplos por matéria. No circuito, o traço feito com o dedo no modo reto vira um fio que segue o desenho pela grade.
 - **3.0** (24/12/2026): Wi-Fi simulado no ESP32, S3 e C3: a placa entra na rede, pede páginas a um servidor de testes e serve a página dela, que abre dentro do app, em Página da placa. Peças novas: matriz de LEDs MAX7219 e conversor MCP3008, por SPI no Arduino, no Pico e no ESP32, e sensor de toque do ESP32. O tradutor de sketches ganhou `WiFi.h`, `WebServer.h`, `HTTPClient.h`, `SPI.h`, funções sem nome e textos `R"(...)"`. Três exemplos novos.
@@ -74,7 +75,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/curva.ts`, `src/telaCurva.ts` | curva I×V |
 | `src/analise.ts`, `src/bode.ts`, `src/telaAnalise.ts` | fasores, Bode, Thévenin, equações; tela deles |
 | `src/inicio.ts`, `src/vitrine.ts`, `src/exemplos.ts`, `src/tema.ts` | tela inicial e o osciloscópio dela, circuitos prontos, tema e disposição |
-| `src/calculo.ts`, `src/plano.ts`, `src/espaco.ts`, `src/telaMatematica.ts`, `src/licoesGrafico.ts` | área Matemática: leitor de fórmulas e contas, gráfico 2D, gráfico 3D, tela, gráficos das lições |
+| `src/calculo.ts`, `src/plano.ts`, `src/espaco.ts`, `src/primitiva.ts`, `src/limite.ts`, `src/telaMatematica.ts`, `src/licoesGrafico.ts` | área Matemática: leitor de fórmulas e contas, integral por fórmula, limites, gráfico 2D, gráfico 3D, tela, gráficos das lições |
 | `src/componente.ts`, `src/expressao.ts`, `src/pedido.ts`, `src/testeComponente.ts`, `src/telaComponente.ts` | componentes em JSON: conferência, contas, pedido para o chat, circuito de teste, janela |
 | `src/licoesPotencia.ts`, `src/licoesEletronica2.ts` | lições de Conversão de Energia, Eletrônica de Potência I e Eletrônica Básica II |
 | `src/maquina.ts` | máquinas de indução e síncrona, no tempo e em regime |

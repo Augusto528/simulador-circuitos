@@ -91,7 +91,34 @@ export function tubo(pts: V[], raio: (i: number) => number, lados = 8): Malha {
   for (let i = 1; i < aneis.length; i++) for (let j = 0; j < lados; j++) for (const { p, n } of [aneis[i - 1][j], aneis[i - 1][j + 1], aneis[i][j + 1], aneis[i - 1][j], aneis[i][j + 1], aneis[i][j]]) m.push(...p, ...n, 0.5, 0.5, 0.5);
   return m;
 }
+type Campo = (x: number, y: number, z: number) => number;
+/** Trechos em que a malha de uma superfície cruza G = 0. Com a equação F da malha, cada ponto é levado até as duas superfícies. */
+export function cruzamento(m: ArrayLike<number>, F: Campo | null, G: Campo): [V, V][] {
+  const r: [V, V][] = [], grad = (f: Campo, p: V): V => { const d = 1e-5; return [f(p[0] + d, p[1], p[2]) - f(p[0] - d, p[1], p[2]), f(p[0], p[1] + d, p[2]) - f(p[0], p[1] - d, p[2]), f(p[0], p[1], p[2] + d) - f(p[0], p[1], p[2] - d)].map((v) => v / (2 * d)) as V; };
+  const assenta = (p0: V): V => {
+    let p = p0; if (!F) return p;
+    for (let k = 0; k < 4; k++) {
+      const f = F(...p), g = G(...p), a = grad(F, p), b = grad(G, p), aa = a[0] ** 2 + a[1] ** 2 + a[2] ** 2, bb = b[0] ** 2 + b[1] ** 2 + b[2] ** 2, ab = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], det = aa * bb - ab * ab;
+      const s = (f * bb - g * ab) / det, t = (g * aa - f * ab) / det; p = [p[0] - s * a[0] - t * b[0], p[1] - s * a[1] - t * b[1], p[2] - s * a[2] - t * b[2]];
+    }
+    return Math.hypot(...tira(p, p0)) < 0.03 ? p : p0;
+  };
+  for (let i = 0; i + 26 < m.length; i += 27) {
+    const ps = [0, 9, 18].map((k): V => [m[i + k], m[i + k + 1], m[i + k + 2]]), v = ps.map((p) => G(...p)), pts: V[] = [];
+    if (v.some(Number.isNaN)) continue;
+    for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) if (v[a] < 0 !== v[b] < 0) {
+      const em = (t: number) => ps[a].map((x, k) => x + t * (ps[b][k] - x)) as V; let [t0, t1] = [0, 1];
+      for (let k = 0; k < 8; k++) { const t = (t0 + t1) / 2; if (G(...em(t)) < 0 === v[a] < 0) t0 = t; else t1 = t; }
+      const p = em((t0 + t1) / 2); if (Math.abs(G(...p)) <= Math.max(Math.abs(v[a]), Math.abs(v[b])) / 2) pts.push(assenta(p)); // num polo o valor cresce
+    }
+    if (pts.length === 2 && Math.max(...pts[0].map((x, k) => Math.abs(x + pts[1][k]) / 2)) <= 1) r.push([pts[0], pts[1]]);
+  }
+  return r;
+}
 const esfera = (c: V, r: number) => tubo(Array.from({ length: 13 }, (_, i): V => [c[0], c[1], c[2] - r * Math.cos((Math.PI * i) / 12)]), (i) => r * Math.sin((Math.PI * i) / 12), 16);
+
+/** Equação de superfície no espaço; sem o z, y = x² é um cilindro. */
+const igualdade = (o: Objeto): N | null => (o.tipo === 'funcao' ? menos(letra('y'), o.n) : o.tipo === 'deitada' ? menos(letra('x'), o.n) : o.tipo === 'implicita' && o.op === '=' ? o.n : null);
 
 const VERT = `#version 300 es
 in vec3 p; in vec3 n; in vec3 q; uniform vec4 giro; uniform vec2 esc; out vec3 vp; out vec3 vn; out vec3 vq;
@@ -114,6 +141,8 @@ export class Espaco {
   marcas: Marca3[] = [];
   /** Plano tangente a mostrar, em volta de um ponto. */
   tangente: { f: (x: number, y: number) => number; x: number; y: number } | null = null;
+  /** Curvas de encontro a desenhar, em coordenadas do gráfico. */
+  private curvas: [V, V][] = []; private vezCurvas = 0;
   private itens: Item[] = []; private e: Letras = {}; private aberta = -1; private w = 1; private h = 1;
   private malhas: { i: number; m: Float32Array; cor: string; buf: WebGLBuffer | null; chave: string }[] = []; private pedido = 0;
   private gl: WebGL2RenderingContext | null = null; private prog!: WebGLProgram; private dedos = new Map<number, [number, number]>();
@@ -175,12 +204,33 @@ export class Espaco {
   mostrar(itens: Item[], e: Letras) { this.itens = itens; this.e = e; this.redesenhar(); }
   redesenhar() { this.pedido ||= requestAnimationFrame(() => { this.pedido = 0; this.desenhar(); }); }
 
+  /** A superfície escrita como F = 0 na caixa de −1 a 1; null para as que têm u e v. */
+  private campo(o: Objeto): Campo | null {
+    const zero = o.tipo === 'superficie' ? menos(letra('z'), o.n) : igualdade(o); if (!zero) return null;
+    const { L, Lz, z: c } = this.vista, k = { ...this.e }, f = compilar(zero);
+    return (x, y, z) => { k.x = x * L; k.y = y * L; k.z = c + z * Lz; return f(k); };
+  }
+  /** Curvas em que a superfície i corta as outras visíveis, com o comprimento dentro da caixa. Devolve null quando as duas têm u e v. */
+  encontros(i: number): { k: number; tamanho: number | null }[] {
+    const { L, Lz, z: c } = this.vista, mundo = (p: V): V => [p[0] * L, p[1] * L, c + p[2] * Lz], eu = this.itens[i].o, ehSup = (o: Objeto) => o.tipo === 'malha' || o.tipo === 'superficie' || !!igualdade(o), r: { k: number; tamanho: number | null }[] = [];
+    this.curvas = []; this.vezCurvas++;
+    if (ehSup(eu)) this.itens.forEach(({ o, oculta }, k) => {
+      if (k === i || oculta || !ehSup(o)) return;
+      const F = this.campo(eu), G = this.campo(o); if (!F && !G) { r.push({ k, tamanho: null }); return; }
+      const s = (G ? cruzamento(this.malha(eu), F, G) : cruzamento(this.malha(o), G, F!)).map(([a, b]): [V, V] => [mundo(a), mundo(b)]);
+      for (const t of s) this.curvas.push(t);
+      r.push({ k, tamanho: s.reduce((t, [a, b]) => t + Math.hypot(...tira(a, b)), 0) });
+    });
+    this.redesenhar();
+    return r;
+  }
+  semEncontros() { this.curvas = []; this.vezCurvas++; }
+
   private malha(o: Objeto): Malha {
     const { e } = this, { L } = this.vista, passo = escala125(L / 5), k = { ...e }, val = (n: N) => compilar(n)(e);
     if (o.tipo === 'superficie') { const f = compilar(o.n); return superficie((x, y) => { k.x = x; k.y = y; return this.n(x, y, f(k)); }, [-L, L], [-L, L], 90, 90, (x, y) => [x / passo, y / passo, 0.5]); }
     if (o.tipo === 'malha') { const [a, b, c] = o.xs.map(compilar), u = o.u.map(val), v = o.v.map(val), nu = 96, nv = 72; return superficie((s, t) => { k.u = s; k.v = t; return this.n(a(k), b(k), c(k)); }, u, v, nu, nv, (s, t) => [((s - u[0]) / (u[1] - u[0])) * 24, ((t - v[0]) / (v[1] - v[0])) * 18, 0.5]); }
-    const zero = o.tipo === 'funcao' ? menos(letra('y'), o.n) : o.tipo === 'deitada' ? menos(letra('x'), o.n) : o.tipo === 'implicita' && o.op === '=' ? o.n : null;
-    if (zero) { const f = compilar(zero), { Lz, z: c } = this.vista, pz = escala125(Lz / 5); return implicita((x, y, z) => { k.x = x * L; k.y = y * L; k.z = c + z * Lz; return f(k); }, 44, (p) => [(p[0] * L) / passo, (p[1] * L) / passo, (c + p[2] * Lz) / pz]); }
+    if (igualdade(o)) { const { Lz, z: c } = this.vista, pz = escala125(Lz / 5); return implicita(this.campo(o)!, 44, (p) => [(p[0] * L) / passo, (p[1] * L) / passo, (c + p[2] * Lz) / pz]); }
     if (o.tipo === 'curva') {
       const fs = o.xs.map((n) => funcaoDe(n, o.letra, e)), [a, b] = o.t.map(val), r: Malha = []; let pts: V[] = [];
       const fecha = () => { if (pts.length > 1) for (const x of tubo(pts, () => 0.014)) r.push(x); pts = []; };
@@ -210,6 +260,7 @@ export class Espaco {
     };
     this.malhas = this.itens.flatMap(({ o, cor, oculta }, i) => (oculta || ['vazia', 'erro', 'controle', 'conta'].includes(o.tipo) ? [] : [pega(i, cor, [o, this.e], () => this.malha(o))]));
     if (this.tangente) { const { f, x, y } = this.tangente, l = L * 0.4; this.malhas.push(pega(-1, '#e6eef5', [x, y, f(0, 0), f(1, 0), f(0, 1)], () => superficie((a, b) => this.n(a, b, f(a, b)), [x - l, x + l], [y - l, y + l], 12, 12, () => [0.5, 0.5, 0.5]))); }
+    if (this.curvas.length) this.malhas.push(pega(-2, '#ffffff', this.vezCurvas, () => this.curvas.flatMap(([a, b]) => tubo([this.n(...a), this.n(...b)], () => 0.013, 6))));
     for (const m of antes.values()) gl.deleteBuffer(m.buf);
   }
 

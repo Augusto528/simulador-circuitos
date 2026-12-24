@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { controles, criticos, derivar, extremos, funcaoDaLinha, integralDupla, integrar, interpretar, lerUm, mostrar } from '../src/calculo.ts';
-import { implicita, superficie, tubo } from '../src/espaco.ts';
+import { cruzamento, implicita, superficie, tubo } from '../src/espaco.ts';
 import { LICOES } from '../src/licoes.ts';
 import { GRAFICO_DA_LICAO } from '../src/licoesGrafico.ts';
 import { GRAFICOS3 } from '../src/telaMatematica.ts';
@@ -59,4 +59,15 @@ test('gráficos das lições: lição existe, linhas sem erro e números citados
   perto(integrar((r) => (4 - r * r) * r * 2 * Math.PI, 0, 2), 8 * Math.PI, 1e-9);
   perto(f('MAT15937/primeira', 1).f(1), 3.16, 1e-3); perto(integrar(f('STA15932/normal', 2).f, -2, 2), 0.9545, 1e-4);
   for (const t of [0, 1, 2]) { const v = f('MAT15937/series', 2, { n: 12 }).f(t); perto(v, Math.sin(t), 1e-12); }
+});
+
+test('espaço: curva de encontro de duas superfícies', () => {
+  const soma = (s: V[][]) => s.reduce((t, [a, b]) => t + Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), 0), E = (x: number, y: number, z: number) => x * x + y * y + z * z - 0.64;
+  // Plano z = 0,3 corta a esfera de raio 0,8 num círculo de raio √0,55.
+  const c = cruzamento(implicita(E, 44, meio), E, (_x, _y, z) => z - 0.3); perto(soma(c), 2 * Math.PI * Math.sqrt(0.55), 2e-3); for (const [p] of c) { perto(E(...p), 0, 1e-8); perto(p[2], 0.3, 1e-8); }
+  // Dois planos: uma reta que atravessa a caixa.
+  perto(soma(cruzamento(implicita((x, y) => x - y, 44, meio), (x, y) => x - y, (_x, _y, z) => z)), 2 * Math.SQRT2, 1e-3);
+  assert.equal(cruzamento(implicita(E, 44, meio), E, (x) => x - 0.9).length, 0);
+  assert.equal(cruzamento(implicita(E, 44, meio), E, (x) => 1 / (x - 0.101)).length, 0); // polo não é encontro
+  const toro = superficie((u, v) => [(0.6 + 0.2 * Math.cos(v)) * Math.cos(u), (0.6 + 0.2 * Math.cos(v)) * Math.sin(u), 0.2 * Math.sin(v)], [0, 2 * Math.PI], [0, 2 * Math.PI], 96, 72, meio); perto(soma(cruzamento(toro, null, (_x, _y, z) => z - 0.1)), 2 * Math.PI * 1.2, 3e-3);
 });
