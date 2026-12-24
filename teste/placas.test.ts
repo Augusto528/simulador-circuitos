@@ -6,6 +6,7 @@ import { compilar } from '../src/compilador.ts';
 import { Depuracao } from '../src/depurar.ts';
 import type { LcdI2C } from '../src/modulos.ts';
 import { TIPOS } from '../src/pecas.ts';
+import { EXEMPLOS } from '../src/exemplos.ts';
 import { Simulacao } from '../src/simulacao.ts';
 import type { Uno } from '../src/uno.ts';
 import { firmware, hexDe, montar, perto } from './util.ts';
@@ -130,4 +131,26 @@ void loop() {}`, [['lcdi2c', { end: '39', tam: '16x2' }]], ['tiny1.VCC lcdi2c1.V
 test('tiny: o que não existe nele é explicado antes de compilar', async () => {
   const r = await compilar('#include <Servo.h>\n// Serial.x\nvoid setup() { Serial.begin(9600); }\nvoid loop() {}', [], 'tiny');
   assert.deepEqual(!r.ok && r.erros.map((e) => e.linha), [1, 3]);
+});
+
+test('saídas do programa: avisa quando o pino acionado está sem fio e o que tem fio ficou parado', async () => {
+  const pisca = (p: number) => `void setup(){pinMode(${p},OUTPUT);} void loop(){digitalWrite(${p},HIGH);delay(5);digitalWrite(${p},LOW);delay(5);}`;
+  const resumo = async (codigo: string, pino: string) => {
+    const { s } = await liga('uno', codigo, [['resistor']], [`uno1.${pino} resistor1.a`, 'resistor1.b uno1.GND']);
+    s.rodar(0.02); s.medir();
+    return s.resumoSaidas();
+  };
+  assert.deepEqual(await resumo(pisca(12), '13'), { alerta: true, texto: 'O programa aciona o pino 12, que está sem fio. Há fio no pino 13, que o programa não aciona.' });
+  assert.deepEqual(await resumo(pisca(12), '12'), { alerta: false, texto: 'Pinos que o programa aciona: 12.' });
+  assert.deepEqual(await resumo(pisca(13), '12'), { alerta: false, texto: 'Pinos que o programa aciona: 13 (LED da placa).' });
+});
+
+test('termômetro do ATtiny85: o LCD acompanha o LM35 de 0 a 150 °C', async () => {
+  const p = EXEMPLOS.map((e) => e.projeto()).find((q) => q.nome === 'Termômetro com ATtiny85')!, s = new Simulacao(p, await hexDe(p.codigo, 'tiny'));
+  let ate = 1.5;
+  for (const temp of [25, 0, 110, 150]) {
+    p.pecas.find((q) => q.tipo === 'lm35')!.v.temp = temp; s.atualizar('lm351'); s.rodar(ate += 0.6);
+    const { lcd } = s.modulo('lcdi2c1') as LcdI2C, k = lcd.posicao(1, 0, 16);
+    perto(parseFloat(String.fromCharCode(...lcd.ram.slice(k, k + 6))), temp, 0.35); // um degrau (0,25) e o arredondamento da tela (0,05)
+  }
 });

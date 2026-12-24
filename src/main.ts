@@ -42,6 +42,8 @@ let projeto: Projeto = novoProjeto('');
 let id = '';
 let sim: Simulacao | null = null;
 let compilando = false;
+/** Código que está na placa simulada e por que o último não rodou. */
+let naPlaca = '', falhou = '';
 /** Dura enquanto o projeto está aberto, como na placa sem trocar o chip. */
 let eeprom = new EEPROMMemoryBackend(1024);
 const esquema = new Esquema(document.querySelector<SVGSVGElement>('#tela')!, $('#dicaPino'));
@@ -99,6 +101,7 @@ function mudou() {
   agendar();
 }
 function agendar() {
+  estado();
   pendente = true;
   $('#salvo').textContent = 'Salvando…';
   clearTimeout(relogio);
@@ -144,7 +147,7 @@ const novoEstado = (texto: string) => EditorState.create({ doc: texto, extension
   if (!u.docChanged) return;
   const a = projeto.abas?.find((k) => k.nome === arquivo);
   if (a) a.codigo = u.state.doc.toString(); else projeto.codigo = u.state.doc.toString();
-  agendar();
+  falhou = ''; agendar();
 })] });
 const editor = new EditorView({ parent: $('#editor') });
 
@@ -189,7 +192,7 @@ function listarArquivos() {
   });
   const dep = botao('Depurar', () => { depurando(!$('main').hasAttribute('data-depurar')); if ($('main').hasAttribute('data-depurar') && document.documentElement.dataset.modo === 'abas') aba('cpu'); });
   dep.className = 'dep'; dep.setAttribute('aria-pressed', String($('main').hasAttribute('data-depurar')));
-  const usb = botao('Gravar na placa', () => void gravarNaPlaca());
+  const usb = botao('Gravar em placa real (USB)', () => void gravarNaPlaca());
   usb.className = 'paraPlaca';
   c.replaceChildren(...abas, nova, ...(arquivo === 'sketch' ? [] : [apagar]), dep, usb);
 }
@@ -253,15 +256,40 @@ $('#analisar').onclick = () => {
 };
 
 // ---- simulação
+const fonte = () => JSON.stringify([projeto.codigo, projeto.abas ?? []]);
+/** Faixa embaixo do cabeçalho: diz sempre o que está acontecendo e o que tocar. */
+function estado() {
+  const placa = projeto.pecas.find((q) => TIPOS[q.tipo].placa), u = sim?.uno;
+  let e = 'parado', t = placa ? 'Parado. Toque em Rodar para pôr o código na placa simulada.' : 'Parado. Toque em Rodar para ligar o circuito.', botao = '';
+  if (compilando) { e = 'espera'; t = placa && emPython(placa.tipo) ? 'Ligando a placa simulada…' : 'Compilando o código…'; }
+  else if (sim && placa && naPlaca !== fonte()) { e = 'atencao'; t = 'Você mudou o código, mas a placa ainda roda o anterior.'; botao = 'Rodar o novo'; }
+  else if (falhou) { e = 'erro'; t = falhou; }
+  else if (sim?.kit?.fim) { e = 'parado'; t = 'O programa terminou.'; }
+  else if (u?.pausada) { e = 'espera'; t = 'Programa pausado. Toque em Continuar no painel Depurar.'; }
+  else if (sim && u) { const r = sim.resumoSaidas(); e = r.alerta ? 'atencao' : 'rodando'; t = `Rodando o seu código. ${r.texto}`; }
+  else if (sim) { e = 'rodando'; t = 'Circuito ligado.'; }
+  const c = $('#estado'), s = c.querySelector('span')!, b = c.querySelector('button')!;
+  c.dataset.e = e;
+  if (s.textContent !== t) s.textContent = t;
+  if (b.textContent !== botao) b.textContent = botao;
+  b.hidden = !botao;
+}
+$('#estado button').onclick = () => { parar(); void rodar(); };
+let relogioPino = 0;
+esquema.aoTocarPino = () => {
+  const t = 'Para mudar os fios, toque em Parar. Rodando, o pino só mostra a tensão.';
+  avisar(t); clearTimeout(relogioPino);
+  relogioPino = window.setTimeout(() => { if ($('#aviso').textContent === t) avisar(avisado); }, 5000);
+};
 let serial = '';
 const decod = { d: new TextDecoder() };
 function parar() {
-  sim = null; esquema.sim = null;
+  sim = null; esquema.sim = null; falhou = '';
   for (const q of projeto.pecas) if (TIPOS[q.tipo].aperta) q.v.on = 0;
   $('#rodar').textContent = 'Rodar'; $('#rodar').classList.remove('parar');
   $('#ritmo').textContent = '';
   seguir(0); mostrarCpu(false);
-  esquema.desenhar();
+  esquema.desenhar(); estado();
 }
 
 /** Linha marcada no editor enquanto o programa está parado. */
@@ -314,34 +342,34 @@ $('#continuar').onclick = () => {
 async function rodar(passoAPasso = false) {
   if (compilando) return;
   if (sim) return parar();
-  avisar(''); mostrarErros([], '');
+  avisar(''); mostrarErros([], ''); falhou = '';
   esquema.cancelarFio();
-  const alvo = projeto;
+  const alvo = projeto, codigoNovo = fonte();
   let programa: string | Programa | ProgramaPico | ProgramaEsp32 | undefined, elf: Uint8Array | undefined;
   if (projeto.pecas.some((q) => q.tipo === 'm8086')) {
     const r = montar(projeto.codigo);
-    if (!r.ok) { mostrarErros(r.erros, ''); avisar('O programa não montou. Toque num erro para ir até a linha.'); aba('codigo'); return; }
+    if (!r.ok) { mostrarErros(r.erros, ''); falhou = 'O programa não montou e nada está rodando. Toque num erro para ir até a linha.'; estado(); aba('codigo'); return; }
     programa = r.prog;
     serial = ''; $('#saida').textContent = '';
     $('#salvo').title = `${r.prog.bytes} bytes, sintaxe ${r.prog.nasm ? 'NASM' : 'MASM'}`;
   } else if (projeto.pecas.some((q) => emPython(q.tipo))) {
     compilando = true;
-    $('#rodar').textContent = 'Ligando…';
+    $('#rodar').textContent = 'Ligando…'; estado();
     const { codigo, abas } = projeto, esp = projeto.pecas.find((q) => q.tipo.startsWith('esp32'));
-    try { programa = esp ? { esp32: await carregarEsp32(esp.tipo), codigo, abas } : { firmware: await carregarFirmware(), codigo, abas }; } catch (e) { return avisar(erroDe(e)); } finally { compilando = false; $('#rodar').textContent = 'Rodar'; }
+    try { programa = esp ? { esp32: await carregarEsp32(esp.tipo), codigo, abas } : { firmware: await carregarFirmware(), codigo, abas }; } catch (e) { return avisar(erroDe(e)); } finally { compilando = false; $('#rodar').textContent = 'Rodar'; estado(); }
     if (alvo !== projeto) return;
     if ('esp32' in programa) { $('#rodar').textContent = 'Ligando…'; await new Promise((r) => setTimeout(r, 30)); if (alvo !== projeto) return; } // ligar prende a tela por um instante
     serial = ''; decod.d = new TextDecoder(); $('#saida').textContent = '';
   } else if (projeto.pecas.some((q) => TIPOS[q.tipo].placa)) {
     compilando = true;
-    $('#rodar').textContent = 'Compilando…';
+    $('#rodar').textContent = 'Compilando…'; estado();
     $<HTMLButtonElement>('#rodar').disabled = true;
     const { tipo } = projeto.pecas.find((q) => TIPOS[q.tipo].placa)!, r = await compilar(projeto.codigo, projeto.abas, tipo);
     compilando = false;
     $<HTMLButtonElement>('#rodar').disabled = false;
-    $('#rodar').textContent = 'Rodar';
+    $('#rodar').textContent = 'Rodar'; estado();
     if (alvo !== projeto) return; // trocou de projeto enquanto compilava
-    if (!r.ok) { mostrarErros(r.erros, r.bruto); avisar('O código não compilou. Toque num erro para ir até a linha.'); aba('codigo'); return; }
+    if (!r.ok) { mostrarErros(r.erros, r.bruto); falhou = 'O código não compilou e nada está rodando. Toque num erro para ir até a linha.'; estado(); aba('codigo'); return; }
     programa = r.hex; elf = r.elf;
     if (eeprom.memory.length !== CHIPS[tipo].eeprom) eeprom = new EEPROMMemoryBackend(CHIPS[tipo].eeprom);
     serial = ''; decod.d = new TextDecoder(); $('#saida').textContent = '';
@@ -359,10 +387,10 @@ async function rodar(passoAPasso = false) {
     }
     levarParadas();
   } catch (e) { sim = null; $('#rodar').textContent = 'Rodar'; return avisar(erroDe(e)); }
-  esquema.sim = sim;
+  esquema.sim = sim; naPlaca = codigoNovo;
   osc.comecar(sim.registro);
   $('#rodar').textContent = 'Parar'; $('#rodar').classList.add('parar');
-  esquema.desenhar(); ficha(); mostrarCpu(true);
+  esquema.desenhar(); ficha(); mostrarCpu(true); estado();
   ultimo = performance.now(); janela = { real: ultimo, sim: 0 }; quadro = 0;
   requestAnimationFrame(tique);
 }
@@ -383,11 +411,11 @@ function tique(t: number) {
     s.rodar(s.circ.t + dt, () => (++n & 15) === 0 && performance.now() > fim);
   } catch (e) { parar(); return avisar(erroDe(e)); }
   if (placa && !parado && (placa.pausada || (quadro % 6 === 0 && $('#painelCpu').offsetParent))) mostrarCpu(placa.pausada);
-  if (placa instanceof MicroPython && placa.erro) { mostrarErros([placa.erro], ''); avisar('O programa parou com um erro. Toque nele para ir até a linha.'); placa.erro = undefined; }
+  if (placa instanceof MicroPython && placa.erro) { mostrarErros([placa.erro], ''); falhou = 'O programa parou com um erro. Toque nele para ir até a linha.'; placa.erro = undefined; }
   if (++quadro % 3 === 0) {
     s.medir();
     esquema.atualizar();
-    osc.desenhar();
+    osc.desenhar(); estado();
     const a = [...s.avisos].join(' ');
     if (a !== avisado) { avisado = a; avisar(a); }
     const pre = $('#saida');
@@ -528,7 +556,7 @@ esquema.aoMudar = mudou;
 // ---- projetos e tela inicial
 function usar(novoId: string, p: Projeto) {
   if (sim) parar();
-  id = novoId; projeto = p;
+  id = novoId; projeto = p; falhou = '';
   $('#nome').textContent = p.nome;
   $('#salvo').textContent = 'Salvo neste aparelho';
   eeprom = new EEPROMMemoryBackend(1024);
@@ -539,10 +567,10 @@ function usar(novoId: string, p: Projeto) {
   mostrarErros([], ''); avisar(''); serial = ''; $('#saida').textContent = '';
   if (analise.aberta) $('#analisar').click();
   $('#paleta').hidden = true;
-  for (const e of ['header', 'main']) $(e).hidden = false;
+  for (const e of ['header', '#estado', 'main']) $(e).hidden = false;
   $('#inicio').hidden = true;
   aba('circuito');
-  esquema.abrir(p); ficha(); painel(); esquema.enquadrar();
+  esquema.abrir(p); ficha(); painel(); estado(); esquema.enquadrar();
 }
 async function criar(p: Projeto) {
   await gravar();
@@ -555,7 +583,7 @@ async function inicio() {
   await gravar();
   if (pendente) return; // não conseguiu salvar: fica no projeto, com o aviso
   await mostrarProjetos(acoes);
-  for (const e of ['header', 'main']) $(e).hidden = true;
+  for (const e of ['header', '#estado', 'main']) $(e).hidden = true;
   $('#inicio').hidden = false;
   abrirParte();
 }

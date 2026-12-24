@@ -57,6 +57,7 @@
   <output id="ritmo"></output>
   <button id="rodar" >Rodar</button>
 </header>
+<div id="estado" hidden><span role="status"></span><button hidden></button></div>
 <main data-aba="circuito" hidden>
   <section id="painelCircuito" aria-label="Circuito">
     <svg id="tela" role="application" aria-label="Desenho do circuito"><g id="mundo"><g id="fios"></g><g id="pecas"></g><g id="previa"></g><g id="marcas"></g></g></svg>
@@ -119,7 +120,7 @@
 </main>
 <dialog id="componente"></dialog>
 <dialog id="usb">
-  <h2>Gravar na placa</h2>
+  <h2>Gravar em placa real (USB)</h2>
   <p class="estado" aria-live="polite"></p>
   <select aria-label="Placa na USB"></select>
   <progress max="1" hidden></progress>

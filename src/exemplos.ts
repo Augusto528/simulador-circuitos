@@ -385,13 +385,13 @@ void setup() {
   lcd.init();
   lcd.backlight();
   lcd.print("ATtiny85");
-  analogReference(INTERNAL);   // 1,1 V: cada passo vale 1,07 mV
+  analogReference(INTERNAL2V56);   // 2,56 V: mede até 255 °C, em passos de 0,25 °C
 }
 
 void loop() {
   int soma = 0;
   for (byte i = 0; i < 8; i++) soma += analogRead(A2);   // A2 fica no PB4
-  float temperatura = soma / 8.0 * 110.0 / 1024;
+  float temperatura = soma / 8.0 * 256.0 / 1024;
   lcd.setCursor(0, 1);
   lcd.print(temperatura, 1);
   lcd.print(" C  ");

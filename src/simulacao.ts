@@ -63,6 +63,9 @@ export class Simulacao {
   private medidoEm = 0;
   private tMedida = 0.1;
   private p: Projeto;
+  private olhar: string[] = [];
+  /** Pinos que o programa já usou como saída desde que ligou, e onde eles chegam. */
+  readonly saidas = new Map<string, 'fio' | 'led' | 'nada'>();
 
   /** `programa`: o .hex do Arduino, o que o montador do 8086 devolveu ou o código em Python do Pico ou do ESP32. */
   constructor(p: Projeto, programa?: string | Programa | ProgramaPico | ProgramaEsp32, eeprom?: EEPROMMemoryBackend) {
@@ -87,6 +90,7 @@ export class Simulacao {
       const v = ALIMENTA[n] ?? 0;
       els.push({ t: 'P', a, b: 0, v, r: v ? 0.05 : 1e9 });
     }
+    if (uno && this.uno && !this.kit) this.olhar = TIPOS[uno.tipo].pinos.map((k) => k.n).filter((n) => this.uno instanceof Uno || /^(GP|IO)\d/.test(n));
     this.circ = new Circuito(nos, els);
     const canais: { a: number; b: number }[] = [], sondas: typeof canais = [];
     for (const q of p.pecas) {
@@ -266,6 +270,7 @@ export class Simulacao {
   /** Corrente média desde a última chamada, que é o brilho que o olho enxerga, e os avisos. */
   medir() {
     this.kit?.avisos.forEach((a) => this.avisos.add(a));
+    for (const n of this.olhar) if (!this.saidas.has(n) && this.uno!.saida(n).r < 1000) this.saidas.set(n, this.pinosUno.some((k) => k.pino === n) ? 'fio' : this.uno instanceof Uno && this.uno.chip.led && this.uno.chip.pinos[n] === this.uno.chip.led ? 'led' : 'nada');
     for (const q of this.p.pecas) {
       const [ini, fim] = this.faixa.get(q.id)!;
       if (ini === fim) continue;
@@ -281,6 +286,15 @@ export class Simulacao {
       if (pico && i > pico.mA / 1e3) this.avisos.add(`${pino} do ${pico.nome} passou de ${pico.mA} mA, ${pico.max}. Aumente o resistor ou use um transistor.`);
       if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} passou de 40 mA, o limite do ${(this.uno as Uno).chip.nome}.`);
     }
+  }
+
+  /** O que o programa aciona, em palavras. `alerta`: aciona um pino solto enquanto outro, com fio, fica sem uso. */
+  resumoSaidas(): { texto: string; alerta: boolean } {
+    const de = (k: string) => [...this.saidas].flatMap(([n, v]) => (v === k ? [n] : [])), lista = (a: string[]) => `${a.slice(0, 6).join(', ')}${a.length > 6 ? '…' : ''}`;
+    const soltos = de('nada'), parados = this.pinosUno.map((k) => k.pino).filter((n) => !this.saidas.has(n));
+    if (soltos.length && parados.length) return { alerta: true, texto: `O programa aciona o pino ${lista(soltos)}, que está sem fio. Há fio no pino ${lista(parados)}, que o programa não aciona.` };
+    const partes = [...this.saidas].map(([n, v]) => (v === 'fio' ? n : `${n} (${v === 'led' ? 'LED da placa' : 'sem fio'})`));
+    return { alerta: false, texto: partes.length ? `Pinos que o programa aciona: ${lista(partes)}.` : '' };
   }
 
   ligado(id: string) {

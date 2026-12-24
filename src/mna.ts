@@ -48,6 +48,9 @@ export class Circuito {
   suave = false; // falso: próximo passo em Euler, para não oscilar depois de um degrau
   private naoLinear: boolean;
   private ultimoTrecho: number[] = [];
+  /** Sem memória (capacitor, indutor, relé, tiristor, máquina): entre dois degraus a solução é a mesma. */
+  private semMemoria: boolean;
+  private fontes: number[] = [];
 
   /** `nos` conta o terra. */
   constructor(nos: number, els: Elemento[]) {
@@ -58,6 +61,7 @@ export class Circuito {
     this.x = new Float64Array(k);
     this.A = new Float64Array(k * k);
     this.z = new Float64Array(k);
+    this.semMemoria = els.every((e) => (e.t === 'R' && !e.bob) || e.t === 'P' || e.t === 'I' || e.t === 'V' || (e.t === 'D' && !e.porta));
     this.naoLinear = els.some((e) => e.t === 'D' || ehAtivo(e));
   }
 
@@ -138,6 +142,13 @@ export class Circuito {
       if (n !== this.ultimoTrecho[i]) this.suave = false;
       this.ultimoTrecho[i] = n;
     });
+    if (this.semMemoria && this.suave && fontes.every((v, i) => v === this.fontes[i])) {
+      for (const e of this.els) e.q += e.i0 * h;
+      this.t = t;
+      this.aoPassar?.(h);
+      return;
+    }
+    this.fontes = fontes;
     const m = this.suave ? 2 : 1;
     const maqs = this.els.map((e) => (e.t === 'X' ? norton(e.maq, e.gira!, h, m) : null));
     this.eixos();

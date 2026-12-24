@@ -18,6 +18,7 @@ type Gesto =
 export class Esquema {
   sel: Sel = null;
   sim: Simulacao | null = null;
+  aoTocarPino: () => void = () => {};   // tocou num pino com a simulação rodando
   aoMudar: () => void = () => {};       // terminou uma edição que deve ser salva
   aoSelecionar: () => void = () => {};
   aoAcionar: (id: string) => void = () => {}; // botão ou chave durante a simulação
@@ -176,7 +177,7 @@ export class Esquema {
       const n = this.pinoPerto(q.x, q.y);
       if (n) g.alvo = n;
       // Arrastar do primeiro pino também puxa o fio.
-      if (!this.fio && n && (n.peca !== g.de.peca || n.pino !== g.de.pino) && Math.hypot(...this.dist(g.de, q)) > 60) { this.fio = { de: g.de, dobras: [] }; }
+      if (!this.sim && !this.fio && n && (n.peca !== g.de.peca || n.pino !== g.de.pino) && Math.hypot(...this.dist(g.de, q)) > 60) { this.fio = { de: g.de, dobras: [] }; }
       this.mostrarPino(g.alvo);
       if (this.fio) this.desenharPrevia(n ? this.pos(n) : this.paraMundo(q.x, q.y));
     } else if (g.t === 'fundo') {
@@ -220,7 +221,7 @@ export class Esquema {
     }
     if (!valeu) { this.desenhar(); return; }
     if (g.t === 'pino') {
-      if (this.sim) { this.desenhar(); return; } // rodando: o pino só mostra a tensão
+      if (this.sim) { this.desenhar(); this.aoTocarPino(); return; } // rodando: o pino só mostra a tensão
       if (!this.fio) { this.fio = { de: g.alvo, dobras: [] }; this.selecionar(null); return; }
       const de = this.fio.de, dobras = this.fio.dobras;
       this.fio = null;

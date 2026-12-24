@@ -46,6 +46,13 @@ nav [aria-selected=true] { background: var(--casca2); border-color: var(--claro2
 #rodar:not(:disabled)::before { content: ''; display: inline-block; width: 13px; height: 15px; margin-right: 9px; vertical-align: -1px; background: #fff; clip-path: polygon(0 0, 100% 50%, 0 100%); } #rodar.parar::before { width: 13px; height: 13px; clip-path: none; border-radius: 2px; }
 #rodar.parar { background: var(--vermelho); }
 #rodar:disabled { background: var(--casca2); }
+#estado { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 14px; background: var(--painel2); color: var(--tinta); border-bottom: 2px solid var(--borda); font-size: 16px; font-weight: 600; line-height: 1.25; }
+#estado[hidden] { display: none; }
+#estado::before { content: ''; flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--suave); }
+#estado[data-e=rodando]::before { background: var(--certo); } #estado[data-e=espera]::before { background: var(--acento); }
+#estado[data-e=atencao] { background: var(--amarelo); color: #1c1500; } #estado[data-e=atencao]::before { background: #1c1500; }
+#estado[data-e=erro] { background: var(--vermelho); color: #fff; } #estado[data-e=erro]::before { background: #fff; }
+#estado button { margin-left: auto; flex: none; background: var(--verde); border-color: #fff; color: #fff; font-weight: 700; }
 #aviso { margin: 0; padding: 10px 16px; background: var(--amarelo); color: #1c1500; font-weight: 700; }
 #versao { margin: 0; padding: 4px 16px; background: var(--acento-fundo); color: var(--tinta); display: flex; align-items: center; gap: 12px; }
 #versao a { flex: 1; color: var(--acento); font-weight: 700; padding: 12px 0; }

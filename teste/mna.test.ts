@@ -64,3 +64,16 @@ test('fonte em curto avisa em vez de dar número errado', () => {
   const c = new Circuito(2, [{ t: 'V', a: 1, b: 1, v: () => 5 }]);
   assert.throws(() => c.passo(1e-5), ErroCircuito);
 });
+
+test('circuito sem memória: repetir a solução dá a mesma carga, e um degrau refaz a conta', () => {
+  const c = new Circuito(3, [{ t: 'P', a: 1, b: 0, v: 5, r: 25 }, { t: 'R', a: 1, b: 2, r: 220 }, { t: 'R', a: 2, b: 0, r: 255 }]);
+  c.avancar(1e-3, 1e-6);
+  perto(c.els[1].q, (5 / 500) * 1e-3, 1e-12);
+  const p = c.els[0]; if (p.t === 'P') p.v = 2.5;
+  c.degrau(); c.avancar(2e-3, 1e-6);
+  perto(c.els[1].q, (7.5 / 500) * 1e-3, 1e-12);
+  // Uma fonte que varia não pode ficar parada: ∫ de rampa 1000 V/s em 1 kΩ por 1 ms = 0,5 µC.
+  const r = new Circuito(2, [{ t: 'V', a: 1, b: 0, v: (t) => 1000 * t }, { t: 'R', a: 1, b: 0, r: 1000 }]);
+  r.avancar(1e-3, 1e-6);
+  perto(r.tensao(1), 1, 1e-9); perto(r.els[1].q, 0.5e-6, 1e-9);
+});
