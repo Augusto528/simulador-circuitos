@@ -251,6 +251,10 @@ dialog h2 { margin: 0 0 12px; font-size: 21px; }
 
 /* ---- componentes em JSON */
 #componente textarea { width: 100%; font: inherit; font-size: 16px; padding: 10px; border: 2px solid var(--borda); border-radius: 8px; background: var(--painel); color: var(--tinta); resize: vertical; }
+#usb { width: min(720px, 94vw); } #usb select, #usb progress { width: 100%; margin: 6px 0; } #usb progress { height: 14px; accent-color: var(--acento); }
+#usb .estado { font-size: 17px; line-height: 1.45; min-height: 3em; margin: 0 0 8px; } #usb .estado.erro { color: var(--vermelho); }
+#usb pre { height: 34vh; overflow: auto; margin: 8px 0; padding: 10px 12px; border: 2px solid var(--borda); border-radius: 10px; font: 16px/1.45 'Atkinson Hyperlegible Mono', ui-monospace, monospace; white-space: pre-wrap; }
+#usb form { display: flex; gap: 6px; margin-bottom: 10px; } #usb form input { flex: 1; min-width: 0; } #usb form[hidden] { display: none; }
 #importado ul { padding-left: 20px; } #importado li { margin: 8px 0; }
 #componente p { margin: 14px 0 8px; } #componente ul { padding-left: 20px; margin: 8px 0; overflow-wrap: anywhere; } #componente li { margin: 4px 0; } #componente h3 { margin: 20px 0 6px; }
 #componente .ruim { color: var(--errado); font-weight: 700; } #componente .bom { color: var(--certo); font-weight: 700; } #componente .nota { font-size: 14px; color: var(--suave); }
@@ -274,7 +278,7 @@ main:not([data-asm]) #teclaEnter, header:not([data-asm], [data-depurar]) [data-a
 #arquivos { display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; background: var(--painel2); border-bottom: 1px solid var(--borda); }
 #arquivos > * { flex: none; padding: 0 12px; font-size: 15px; } #arquivos input { width: 130px; } #arquivos .dep { margin-left: auto; }
 .lcd { stroke: none; font-family: 'Atkinson Hyperlegible Mono', ui-monospace, monospace; text-anchor: middle; }
-main[data-pico] #arquivos .dep { display: none; }
+main[data-pico] #arquivos .dep, main:not([data-usb]) #arquivos .paraPlaca { display: none; }
 main[data-pico] #saida:empty::before { content: "O que o programa escrever com print() aparece aqui."; }
 main[data-asm] #saida:empty::before { content: "O que o programa escrever com INT 21h ou INT 10h aparece aqui."; }
 .cm-editor .linhaAtual { background: color-mix(in srgb, var(--amarelo) 45%, transparent) !important; }

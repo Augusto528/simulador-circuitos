@@ -12,6 +12,8 @@ import { codigoVazio, emPython, intocado } from './exemplos.ts';
 import { carregarFirmware, type ProgramaPico } from './pico.ts';
 import { carregarEsp32, type ProgramaEsp32 } from './esp32.ts';
 import { MicroPython } from './micropython.ts';
+import { GRAVAVEIS } from './gravador.ts';
+import { abrirUsb } from './telaUsb.ts';
 import { TelaAnalise } from './telaAnalise.ts';
 import { compilar, NOME_ABA, type ErroLinha } from './compilador.ts';
 import { Depuracao } from './depurar.ts';
@@ -52,6 +54,7 @@ function painel() {
   const canais = projeto.pecas.filter((q) => q.tipo === 'canal').length, sondas = projeto.pecas.filter((q) => q.tipo === 'sonda').length;
   $('main').toggleAttribute('data-canais', canais + sondas > 0);
   $('main').toggleAttribute('data-uno', projeto.pecas.some((q) => TIPOS[q.tipo].placa));
+  $('main').toggleAttribute('data-usb', projeto.pecas.some((q) => GRAVAVEIS[q.tipo]));
   const asm = projeto.pecas.some((q) => q.tipo === 'm8086');
   const uno = !asm && $('main').hasAttribute('data-uno');
   if (!uno && $('main').hasAttribute('data-depurar')) depurando(false);
@@ -186,7 +189,19 @@ function listarArquivos() {
   });
   const dep = botao('Depurar', () => { depurando(!$('main').hasAttribute('data-depurar')); if ($('main').hasAttribute('data-depurar') && document.documentElement.dataset.modo === 'abas') aba('cpu'); });
   dep.className = 'dep'; dep.setAttribute('aria-pressed', String($('main').hasAttribute('data-depurar')));
-  c.replaceChildren(...abas, nova, ...(arquivo === 'sketch' ? [] : [apagar]), dep);
+  const usb = botao('Gravar na placa', () => void gravarNaPlaca());
+  usb.className = 'paraPlaca';
+  c.replaceChildren(...abas, nova, ...(arquivo === 'sketch' ? [] : [apagar]), dep, usb);
+}
+async function gravarNaPlaca() {
+  const alvo = projeto, { tipo } = projeto.pecas.find((q) => GRAVAVEIS[q.tipo])!;
+  if (sim) parar();
+  await abrirUsb({ placa: tipo, codigo: projeto.codigo, compilar: async () => {
+    mostrarErros([], '');
+    const r = await compilar(alvo.codigo, alvo.abas, tipo);
+    if (r.ok) return r.hex;
+    mostrarErros(r.erros, r.bruto); avisar('O código não compilou. Toque num erro para ir até a linha.'); aba('codigo');
+  } });
 }
 function depurando(sim: boolean) {
   for (const e of ['main', 'header']) $(e).toggleAttribute('data-depurar', sim);

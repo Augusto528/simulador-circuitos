@@ -116,6 +116,15 @@
   </section>
 </main>
 <dialog id="componente"></dialog>
+<dialog id="usb">
+  <h2>Gravar na placa</h2>
+  <p class="estado" aria-live="polite"></p>
+  <select aria-label="Placa na USB"></select>
+  <progress max="1" hidden></progress>
+  <pre tabindex="0" aria-label="Serial da placa" hidden></pre>
+  <form hidden><input aria-label="Mensagem para a placa" placeholder="Enviar para a placa" autocomplete="off"><button>Enviar</button></form>
+  <div class="linha"><button class="fechar">Fechar</button><button class="ver">Só ver a serial</button><button class="gravar">Gravar</button></div>
+</dialog>
 <dialog id="importado">
   <h2>Projeto aberto, com ressalvas</h2>
   <ul></ul>

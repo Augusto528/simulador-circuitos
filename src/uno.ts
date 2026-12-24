@@ -1,20 +1,13 @@
 // Placas com chip AVR (Uno, Nano, Mega 2560 e ATtiny85): CPU do avr8js e a ligação elétrica dos pinos.
 import { ADCReference, CPU, AVRTimer, AVRIOPort, AVRADC, AVRUSART, AVRTWI, AVRSPI, AVREEPROM, EEPROMMemoryBackend, avrInstruction, PinState } from 'avr8js';
 import { CHIPS, timer1Tiny, type Chip } from './chips.ts';
+import { bytesDoHex } from './gravador.ts';
 import { BarraI2C, type EscravoI2C } from './i2cPinos.ts';
 import type { Depuracao, LinhaCod } from './depurar.ts';
 
 export function lerHex(hex: string, tamanho = 32768): Uint16Array {
   const flash = new Uint8Array(tamanho).fill(0xff);
-  let base = 0;
-  for (const l of hex.split(/\r?\n/)) {
-    const tipo = l.slice(7, 9);
-    if (tipo === '02') base = parseInt(l.slice(9, 13), 16) * 16; // acima de 64 KB o endereço vem em duas partes
-    if (tipo === '04') base = parseInt(l.slice(9, 13), 16) * 65536;
-    if (tipo !== '00') continue;
-    const fim = parseInt(l.slice(1, 3), 16), end = base + parseInt(l.slice(3, 7), 16);
-    for (let i = 0; i < fim; i++) flash[end + i] = parseInt(l.slice(9 + 2 * i, 11 + 2 * i), 16);
-  }
+  flash.set(bytesDoHex(hex).subarray(0, tamanho));
   return new Uint16Array(flash.buffer);
 }
 
