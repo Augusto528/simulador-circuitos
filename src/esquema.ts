@@ -1,19 +1,21 @@
 // Desenho do circuito em SVG, feito para o dedo.
 import { CORES_CANAL } from './grafico.ts';
+import { ajustes } from './ajustes.ts';
 import { colorir } from './fios.ts';
 import { nomeCurto, TIPOS, pinoNoMundo, type Leitura, type Peca } from './pecas.ts';
 import { novaPeca, type Fio, type Ponta, type Projeto } from './projeto.ts';
 import type { Simulacao } from './simulacao.ts';
 import { mostrarValor } from './valor.ts';
 
-const GRADE = 10;
-const naGrade = (v: number) => Math.round(v / GRADE) * GRADE;
+/** Encaixa na metade do espaço da grade; sem encaixe, só tira a fração. */
+const naGrade = (v: number) => { const g = ajustes.encaixe === 'sim' ? Number(ajustes.passo) / 2 : 1; return Math.round(v / g) * g; };
 const ALCANCE = 26; // px de tela em volta de um pino
 type Sel = { peca: string } | { fio: number } | null;
 type Gesto =
   | { t: 'fundo'; x: number; y: number; moveu: boolean }
   | { t: 'peca'; id: string; dx: number; dy: number; x: number; y: number; moveu: boolean; estava: boolean }
   | { t: 'pino'; de: Ponta; alvo: Ponta }
+  | { t: 'traco'; alvo?: Ponta } // o dedo está desenhando um fio à mão livre
   | { t: 'botao'; id: string };
 
 export class Esquema {
@@ -64,10 +66,13 @@ export class Esquema {
   private aplicarVista() {
     const { x, y, z } = this.vista;
     this.mundo.setAttribute('transform', `translate(${x} ${y}) scale(${z})`);
-    const p = 20 * z * (z < 0.6 ? 2 : 1);
+    const p = Number(ajustes.passo) * z * (z < 0.6 ? 2 : 1);
     this.svg.style.backgroundSize = `${p}px ${p}px`;
+    if (p < 9) this.svg.style.backgroundImage = 'none'; else this.svg.style.removeProperty('background-image'); // pontos demais viram uma mancha
     this.svg.style.backgroundPosition = `${x - p / 2}px ${y - p / 2}px`;
   }
+  /** As configurações mudaram: grade e tensão nos fios. */
+  ajustado() { this.aplicarVista(); this.atualizar(); }
   enquadrar() {
     const { width: w, height: h } = this.svg.getBoundingClientRect();
     if (!w || !h) return;
@@ -149,6 +154,7 @@ export class Esquema {
     const tecla = this.sim && peca && TIPOS[peca.tipo].aperta?.(...this.naPeca(peca, q.x, q.y));
     if (tecla) { this.gesto = { t: 'botao', id: peca.id }; peca.v.on = tecla; this.aoAcionar(peca.id); return; }
     const pino = this.pinoPerto(q.x, q.y);
+    if (this.fio && ajustes.tracado === 'livre' && !pino) { this.gesto = { t: 'traco' }; this.tracar(q); return; }
     // O corpo da peça ganha do pino, senão peças pequenas não se movem com o zoom afastado.
     if (pino && (!peca || this.fio)) { this.gesto = { t: 'pino', de: pino, alvo: pino }; this.mostrarPino(pino); return; }
     if (peca && !this.fio) {
@@ -179,9 +185,13 @@ export class Esquema {
       if (n) g.alvo = n;
       // Arrastar do primeiro pino também puxa o fio.
       if (!this.sim && !this.fio && n && (n.peca !== g.de.peca || n.pino !== g.de.pino) && Math.hypot(...this.dist(g.de, q)) > 60) { this.fio = { de: g.de, dobras: [] }; }
+      if (ajustes.tracado === 'livre' && !this.sim && Math.hypot(...this.dist(g.de, q)) > ALCANCE) {
+        this.fio ??= { de: g.de, dobras: [] }; this.gesto = { t: 'traco' }; this.tracar(q); return;
+      }
       this.mostrarPino(g.alvo);
       if (this.fio) this.desenharPrevia(n ? this.pos(n) : this.paraMundo(q.x, q.y));
-    } else if (g.t === 'fundo') {
+    } else if (g.t === 'traco') this.tracar(q);
+    else if (g.t === 'fundo') {
       if (g.moveu || Math.hypot(q.x - g.x, q.y - g.y) > 8) {
         g.moveu = true;
         this.vista.x += q.x - antes.x; this.vista.y += q.y - antes.y; this.aplicarVista();
@@ -196,6 +206,25 @@ export class Esquema {
   private dist(p: Ponta, q: { x: number; y: number }): [number, number] {
     const a = this.pos(p), m = this.paraMundo(q.x, q.y);
     return [(a.x - m.x) * this.vista.z, (a.y - m.y) * this.vista.z];
+  }
+  /** Mais um ponto do fio à mão livre. */
+  private tracar(q: { x: number; y: number }) {
+    const m = this.paraMundo(q.x, q.y), g = this.gesto, n = this.pinoPerto(q.x, q.y), de = this.fio!.de;
+    if (g?.t !== 'traco') return;
+    g.alvo = n && (n.peca !== de.peca || n.pino !== de.pino) ? n : undefined;
+    if (g.alvo) this.mostrarPino(g.alvo); else { this.dica.hidden = true; this.gPecas.querySelectorAll('.alvo').forEach((k) => k.classList.remove('alvo')); }
+    this.fio!.dobras.push([Math.round(m.x), Math.round(m.y)]);
+    this.desenharPrevia(g.alvo ? this.pos(g.alvo) : m);
+  }
+  private ligar(b: Ponta) {
+    const { de, dobras } = this.fio!, livre = ajustes.tracado === 'livre' && dobras.length > 0;
+    this.fio = null;
+    const novo: Fio = { a: de, b, dobras };
+    if (livre) { const a = this.pos(de), f = this.pos(b); novo.dobras = simplificar([[a.x, a.y], ...dobras, [f.x, f.y]], 2).slice(1, -1); novo.livre = true; }
+    const outros = this.p.fios.every((f) => f.cor);
+    this.p.fios.push(novo);
+    if (ajustes.corFio === 'auto') { if (outros && this.p.pecas.some((q) => TIPOS[q.tipo].placa)) colorir(this.p); } else if (ajustes.corFio !== 'padrao') novo.cor = ajustes.corFio;
+    this.desenhar(); this.aoSelecionar(); this.aoMudar();
   }
   private soltarBotao() {
     const g = this.gesto;
@@ -221,15 +250,13 @@ export class Esquema {
       return;
     }
     if (!valeu) { this.desenhar(); return; }
+    if (g.t === 'traco') { if (g.alvo) this.ligar(g.alvo); else { this.desenhar(); this.aoSelecionar(); } return; }
     if (g.t === 'pino') {
       if (this.sim) { this.desenhar(); this.aoTocarPino(); return; } // rodando: o pino só mostra a tensão
       if (!this.fio) { this.fio = { de: g.alvo, dobras: [] }; this.selecionar(null); return; }
-      const de = this.fio.de, dobras = this.fio.dobras;
-      this.fio = null;
-      if (de.peca === g.alvo.peca && de.pino === g.alvo.pino) { this.desenhar(); this.aoSelecionar(); return; }
-      this.p.fios.push({ a: de, b: g.alvo, dobras });
-      if (this.p.fios.every((f, i, t) => f.cor || i === t.length - 1) && this.p.pecas.some((q) => TIPOS[q.tipo].placa)) colorir(this.p);
-      this.desenhar(); this.aoSelecionar(); this.aoMudar();
+      const de = this.fio.de;
+      if (de.peca === g.alvo.peca && de.pino === g.alvo.pino) { this.fio = null; this.desenhar(); this.aoSelecionar(); return; }
+      this.ligar(g.alvo);
       return;
     }
     if (g.t === 'fundo' && !g.moveu) {
@@ -256,14 +283,14 @@ export class Esquema {
   private desenharPrevia(ate?: { x: number; y: number }) {
     if (!this.fio) { this.previa.innerHTML = ''; return; }
     const d = this.fio.dobras, a = this.pos(this.fio.de), fim = ate ?? (d.length ? { x: d[d.length - 1][0], y: d[d.length - 1][1] } : a);
-    this.previa.innerHTML = `<path d="${this.caminho({ a, b: fim, dobras: d })}"/><circle cx="${a.x}" cy="${a.y}" r="7"/><circle cx="${fim.x}" cy="${fim.y}" r="4"/>`;
+    this.previa.innerHTML = `<path d="${this.caminho({ a, b: fim, dobras: d, livre: ajustes.tracado === 'livre' || undefined })}"/><circle cx="${a.x}" cy="${a.y}" r="7"/><circle cx="${fim.x}" cy="${fim.y}" r="4"/>`;
   }
 
   desenhar() {
     // Os ids de peça vêm de arquivo aberto: entram só por dataset, nunca como marcação.
     const sel = this.sel;
     this.gFios.innerHTML = this.p.fios.map((f, i) => {
-      const d = this.caminho({ a: this.pos(f.a), b: this.pos(f.b), dobras: f.dobras });
+      const d = this.caminho({ a: this.pos(f.a), b: this.pos(f.b), dobras: f.dobras, livre: f.livre });
       return `<path class="halo${sel && 'fio' in sel && sel.fio === i ? ' sel' : ''}" d="${d}"/><path class="fio"${pintar(f)} d="${d}"/><path class="fioToque" d="${d}"/>`;
     }).join('');
     this.gPecas.innerHTML = this.p.pecas.map((q, i) => {
@@ -305,7 +332,7 @@ export class Esquema {
     });
     this.p.fios.forEach((f, i) => {
       // Fio com cor própria fica com ela, e a tensão aparece em volta.
-      const cor = s ? corTensao(s.tensao(f.a.peca, f.a.pino), f.cor ? 'transparent' : 'var(--neutro)') : '', el = this.gFios.children[3 * i + (f.cor ? 0 : 1)] as SVGElement;
+      const cor = s && ajustes.tensao === 'sim' ? corTensao(s.tensao(f.a.peca, f.a.pino), f.cor ? 'transparent' : 'var(--neutro)') : '', el = this.gFios.children[3 * i + (f.cor ? 0 : 1)] as SVGElement;
       if (el.dataset.cor !== cor) { el.style.stroke = cor; el.dataset.cor = cor; }
     });
   }
@@ -322,10 +349,26 @@ function corTensao(v: number, base: string) {
 /** Só entra cor da nossa lista: o arquivo já foi conferido em lerProjeto. */
 const pintar = (f: Fio) => (f.cor ? ` style="stroke:var(--f-${f.cor})"` : '');
 
-type Trajeto = Pick<Fio, 'dobras'> & { a: { x: number; y: number }; b: { x: number; y: number } };
+/** Douglas-Peucker: tira do traço à mão os pontos que mudam a forma em menos de `folga`. */
+export function simplificar(pts: [number, number][], folga: number): [number, number][] {
+  const fica = new Set([0, pts.length - 1]), fila = [[0, pts.length - 1]];
+  while (fila.length) {
+    const [i, j] = fila.pop()!, [ax, ay] = pts[i], [bx, by] = pts[j], c = Math.hypot(bx - ax, by - ay);
+    let maior = folga, k = 0;
+    for (let n = i + 1; n < j; n++) { const [x, y] = pts[n], d = c ? Math.abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / c : Math.hypot(x - ax, y - ay); if (d > maior) { maior = d; k = n; } }
+    if (k) { fica.add(k); fila.push([i, k], [k, j]); }
+  }
+  return pts.filter((_, n) => fica.has(n));
+}
+
+type Trajeto = Pick<Fio, 'dobras' | 'livre'> & { a: { x: number; y: number }; b: { x: number; y: number } };
 function caminho(pecas: Peca[], f: Trajeto) {
   const pts = [[f.a.x, f.a.y], ...f.dobras, [f.b.x, f.b.y]];
   let d = `M${f.a.x} ${f.a.y}`;
+  if (f.livre) { // curva que passa pelo meio de cada trecho, sem quina
+    for (let i = 1; i < pts.length - 1; i++) { const [x, y] = pts[i], [x1, y1] = pts[i + 1], fim = i === pts.length - 2; d += `Q${x} ${y} ${fim ? x1 : (x + x1) / 2} ${fim ? y1 : (y + y1) / 2}`; }
+    return pts.length > 2 ? d : `${d}L${f.b.x} ${f.b.y}`;
+  }
   for (let i = 1; i < pts.length; i++) {
     const [x0, y0] = pts[i - 1], [x, y] = pts[i];
     // Trecho inclinado ganha um cotovelo, do lado que não passa por cima de peça.
@@ -353,6 +396,6 @@ export function miniatura(p: Projeto): string {
   for (const f of p.fios) for (const [x, y] of f.dobras) { xs.push(x); ys.push(y); }
   const x = Math.min(...xs) - 14, y = Math.min(...ys) - 14;
   return `<svg viewBox="${x} ${y} ${Math.max(...xs) + 14 - x} ${Math.max(...ys) + 14 - y}" aria-hidden="true">${
-    p.fios.map((f) => `<path class="fio"${pintar(f)} d="${caminho(p.pecas, { a: posDe(p.pecas, f.a), b: posDe(p.pecas, f.b), dobras: f.dobras })}"/>`).join('')}${
+    p.fios.map((f) => `<path class="fio"${pintar(f)} d="${caminho(p.pecas, { a: posDe(p.pecas, f.a), b: posDe(p.pecas, f.b), dobras: f.dobras, livre: f.livre })}"/>`).join('')}${
     p.pecas.map((q) => `<g class="peca giro" style="--giro:${q.rot}" transform="translate(${q.x} ${q.y}) rotate(${q.rot * 90})">${TIPOS[q.tipo].desenho(q.v)}</g>`).join('')}</svg>`;
 }

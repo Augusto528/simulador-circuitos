@@ -20,7 +20,7 @@ export function preparar(cv: HTMLCanvasElement) {
   g.setTransform(d, 0, 0, d, 0, 0);
   g.fillStyle = '#0b1622';
   g.fillRect(0, 0, w, h);
-  g.font = '14px "Atkinson Hyperlegible Next", system-ui, sans-serif';
+  g.font = `14px ${getComputedStyle(document.documentElement).fontFamily}`;
   return { g, w, h };
 }
 

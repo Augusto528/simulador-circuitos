@@ -1,4 +1,5 @@
-import './tema.ts';
+import { ajustes, aoAjustar } from './ajustes.ts';
+import './telaAjustes.ts';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { basicSetup, EditorView } from 'codemirror';
@@ -141,9 +142,9 @@ const cores = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.atom, color: 'var(--c-num)' }, { tag: tags.labelName, color: 'var(--c-nome)', fontWeight: '700' },
   { tag: tags.comment, color: 'var(--c-nota)' }, { tag: tags.function(tags.variableName), color: 'var(--c-nome)' },
 ]));
-const lingua = new Compartment();
+const lingua = new Compartment(), quebra = new Compartment(), quebrar = () => (ajustes.quebra === 'sim' ? EditorView.lineWrapping : []);
 const linguagem = () => ($('main').hasAttribute('data-asm') ? assembly : $('main').hasAttribute('data-pico') ? python() : [cpp(), depuravel]);
-const novoEstado = (texto: string) => EditorState.create({ doc: texto, extensions: [basicSetup, lingua.of(linguagem()), cores, EditorView.updateListener.of((u) => {
+const novoEstado = (texto: string) => EditorState.create({ doc: texto, extensions: [basicSetup, lingua.of(linguagem()), quebra.of(quebrar()), cores, EditorView.updateListener.of((u) => {
   levarParadas();
   if (!u.docChanged) return;
   const a = projeto.abas?.find((k) => k.nome === arquivo);
@@ -151,6 +152,7 @@ const novoEstado = (texto: string) => EditorState.create({ doc: texto, extension
   falhou = ''; agendar();
 })] });
 const editor = new EditorView({ parent: $('#editor') });
+aoAjustar(() => { editor.dispatch({ effects: quebra.reconfigure(quebrar()) }); editor.requestMeasure(); if (projeto.pecas.length) esquema.ajustado(); });
 
 // ---- arquivos do sketch: cada um com o seu desfazer e os seus pontos de parada
 let arquivo = 'sketch';
@@ -160,6 +162,7 @@ function abrirArquivo(nome: string) {
   guardados.set(arquivo, editor.state);
   arquivo = nome;
   editor.setState(guardados.get(nome) ?? novoEstado(projeto.abas?.find((a) => a.nome === nome)?.codigo ?? projeto.codigo));
+  editor.dispatch({ effects: quebra.reconfigure(quebrar()) }); // o ajuste pode ter mudado com a aba fechada
   marcada = 0;
   listarArquivos();
 }
