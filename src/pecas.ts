@@ -1,5 +1,6 @@
 // Catálogo de peças: pinos, campos editáveis, desenho e o que cada uma vira na conta.
 import { ABERTO, FECHADO, type Elemento } from './mna.ts';
+import { bessel } from './espectro.ts';
 import { CircuitoLogico, elementosLogicos, LOGICOS, Relogio, type Logico } from './logica.ts';
 import type { Dados } from './maquina.ts';
 import { ErroPolinomio, lerRacional } from './polinomio.ts';
@@ -56,7 +57,7 @@ const CORES: Record<string, { rgb: string; vf: number; nome: string }> = {
   branco: { rgb: '#cfd8e6', vf: 3.1, nome: 'Branco' },
 };
 const FORMAS: Record<string, string> = {
-  seno: 'M-10 0q5-14 10 0t10 0', quadrada: 'M-10 0V-7H0V7H10V0', triangular: 'M-10 0L-5-8L5 8L10 0', serra: 'M-10 7L0-7V7L10-7V7',
+  seno: 'M-10 0q5-14 10 0t10 0', quadrada: 'M-10 0V-7H0V7H10V0', am: 'M-12 0q1-5 2 0t2 0q1-9 2 0t2 0q1-13 2 0t2 0q1-13 2 0t2 0q1-9 2 0t2 0', fm: 'M-12 0q3-13 6 0t6 0q1-13 2 0t2 0t2 0t2 0t2 0', triangular: 'M-10 0L-5-8L5 8L10 0', serra: 'M-10 7L0-7V7L10-7V7',
 };
 const NVT_LED = 2 * 0.02585;
 const R_LED = 5;
@@ -712,11 +713,13 @@ export const TIPOS: Record<string, Tipo> = {
   gerador: {
     nome: 'Gerador de sinal', grupo: 'Fontes', sigla: 'G', pinos: [{ n: '+', x: -40, y: 0 }, { n: '−', x: 40, y: 0 }], caixa: [-24, -24, 48, 48],
     campos: [
-      { id: 'onda', rotulo: 'Onda', padrao: 'seno', opcoes: [['seno', 'Senoidal'], ['quadrada', 'Quadrada'], ['triangular', 'Triangular'], ['serra', 'Dente de serra']] },
+      { id: 'onda', rotulo: 'Onda', padrao: 'seno', opcoes: [['seno', 'Senoidal'], ['quadrada', 'Quadrada'], ['triangular', 'Triangular'], ['serra', 'Dente de serra'], ['am', 'Modulada em AM'], ['fm', 'Modulada em FM']] },
       { id: 'amp', rotulo: 'Amplitude', padrao: 5, unid: 'V' },
       { id: 'f', rotulo: 'Frequência', padrao: 60, unid: 'Hz', min: 1e-3 },
       { id: 'dc', rotulo: 'Deslocamento', padrao: 0, unid: 'V' },
       { id: 'fase', rotulo: 'Fase', padrao: 0, unid: '°' },
+      { id: 'fm', rotulo: 'Frequência da mensagem', padrao: 1, unid: 'Hz', min: 1e-3, se: (v) => v.onda === 'am' || v.onda === 'fm' },
+      { id: 'mod', rotulo: 'Índice de modulação', padrao: 0.5, min: 0, max: 100, se: (v) => v.onda === 'am' || v.onda === 'fm' },
       { id: 'ciclo', rotulo: 'Ciclo alto', padrao: 50, unid: '%', min: 0, max: 100, se: (v) => v.onda === 'quadrada' },
     ],
     desenho: (v) => pernas(18) + `<circle class="fundo" r="18"/><path d="${FORMAS[v.onda] ?? FORMAS.seno}"/><path d="M-32-12h8M-28-16v8"/>`,
@@ -728,11 +731,13 @@ export const TIPOS: Record<string, Tipo> = {
         seno: { v: (t) => Math.sin(2 * Math.PI * x(t)) },
         quadrada: { v: (t) => (frac(x(t)) < alto ? 1 : -1), trecho: (t) => (frac(x(t)) < alto ? 1 : 0) },
         triangular: { v: (t) => 1 - 4 * Math.abs(frac(x(t) + 0.25) - 0.5) },
+        am: { v: (t) => (1 + num(v.mod) * Math.cos(2 * Math.PI * num(v.fm) * t)) * Math.sin(2 * Math.PI * x(t)) },
+        fm: { v: (t) => Math.sin(2 * Math.PI * x(t) + num(v.mod) * Math.sin(2 * Math.PI * num(v.fm) * t)) },
         serra: { v: (t) => 2 * frac(x(t) + 0.5) - 1, trecho: (t) => Math.floor(x(t) + 0.5) },
       };
       const o = onda[v.onda] ?? onda.seno;
       // Fundamental de cada onda pela série de Fourier: amplitude relativa e fase.
-      const [k, fi] = ({ quadrada: [(4 / Math.PI) * Math.sin(Math.PI * alto), Math.PI / 2 - Math.PI * alto], triangular: [8 / Math.PI ** 2, 0], serra: [2 / Math.PI, 0] } as Record<string, number[]>)[v.onda] ?? [1, 0];
+      const [k, fi] = ({ quadrada: [(4 / Math.PI) * Math.sin(Math.PI * alto), Math.PI / 2 - Math.PI * alto], triangular: [8 / Math.PI ** 2, 0], serra: [2 / Math.PI, 0], fm: [bessel(0, num(v.mod)), 0] } as Record<string, number[]>)[v.onda] ?? [1, 0];
       return [{
         t: 'V', a: no('+'), b: no('−'), v: (t) => dc + a * o.v(t), trecho: o.trecho,
         cc: dc + (v.onda === 'quadrada' ? a * (2 * alto - 1) : 0), ac: { amp: a * k, fase: (num(v.fase) * Math.PI) / 180 + fi, f },

@@ -245,3 +245,6 @@ main[data-asm] #saida:empty::before { content: "O que o programa escrever com IN
 #painelAnalise .livre td { white-space: normal; }
 #ficha .larga input { width: min(260px, 60vw); }
 .unifilar .sala { fill: none; stroke: var(--suave); stroke-width: 3; } .unifilar .lampada { fill: var(--sol, #ffc21a); stroke: var(--tinta); stroke-width: 2; }
+.unifilar.escuro { background: #0b1520; border-radius: 8px; } .unifilar.escuro path, .unifilar.escuro circle.malha, .unifilar.escuro .swr { fill: none; } .unifilar.escuro text { fill: #e8f1fa; stroke: #0b1520; }
+.unifilar .linhaCampo { stroke: #ffd23f; stroke-width: 1.6; } .unifilar .equipotencial { stroke: #4cc9f0; stroke-width: 1.2; stroke-dasharray: 5 4; opacity: 0.8; } .unifilar.escuro .seta { fill: #ffd23f; } .unifilar .ponto { stroke: #fff; stroke-width: 2.5; } .unifilar.escuro .sinalCarga { stroke: none; font-weight: 700; font-size: 17px; }
+.unifilar .malha { stroke: #35597a; stroke-width: 1; } .unifilar .swr { stroke: #ff7aa2; stroke-width: 2; stroke-dasharray: 6 5; } .unifilar .nota { font-size: 11px; }

@@ -7,6 +7,8 @@ import { falta, fluxoCA, fluxoCC, inversa, paraFases, paraSequencias, ybarra, ty
 import { mostrarValor } from './valor.ts';
 
 const PI = Math.PI, R3 = Math.sqrt(3), n = (x: number | string) => Number(x), conj = (a: Cx) => cx(a.re, -a.im);
+/** Erro que a tela mostra no lugar do resultado. */
+export class ErroFerramenta extends Error {}
 export const dec = (x: number, d = 4) => (Math.abs(x) < 0.5 * 10 ** -d ? 0 : x).toFixed(d).replace('.', ',').replace('-', '−');
 const fasor = (v: Cx, d = 4) => (modulo(v) < 0.5 * 10 ** -d ? '0' : `${dec(modulo(v), d)} ∠ ${dec(grau(v), 2)}°`);
 const ret = (v: Cx, d = 4) => `${dec(v.re, d)} ${v.im < 0 ? '−' : '+'} j${dec(Math.abs(v.im), d)}`;

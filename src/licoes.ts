@@ -4,6 +4,7 @@ import { EXEMPLOS, monta, type P } from './exemplos.ts';
 import { CONTROLE } from './licoesControle.ts';
 import { ELETRONICA2 } from './licoesEletronica2.ts';
 import { ENERGIA } from './licoesEnergia.ts';
+import { ONDULATORIO } from './licoesOndas.ts';
 import { INSTALACAO } from './licoesInstalacoes.ts';
 import { POTENCIA } from './licoesPotencia.ts';
 import { SINAIS } from './licoesSinais.ts';
@@ -474,7 +475,7 @@ export const LICOES: Record<string, Licao[]> = {
   ...CONTROLE,
   ...POTENCIA,
   ...ELETRONICA2,
-  ...ENERGIA, ...INSTALACAO,
+  ...ENERGIA, ...INSTALACAO, ...ONDULATORIO,
 };
 
 function exemploBlinkLicao(): Projeto { return EXEMPLOS[0].projeto(); }

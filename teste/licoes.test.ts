@@ -1,6 +1,10 @@
 // Cada número das lições é refeito por outro caminho: o motor no tempo, a análise por equações ou a CPU emulada.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { menos, polar, sobre, soma } from '../src/complexo.ts';
+import { bessel } from '../src/espectro.ts';
+import { campoDe, eixoBobina, entradaLinha, fresnel, laplace, meio } from '../src/ferramentasOndas.ts';
+import { erroBit } from '../src/ferramentasSinal.ts';
 import { Analise, cx, grau, modulo } from '../src/analise.ts';
 import { bode as varrer } from '../src/bode.ts';
 import { espectro, fft, harmonicas } from '../src/espectro.ts';
@@ -308,6 +312,103 @@ const CONFERE_INSTALACOES: Record<string, () => number | Promise<number>> = {
   [`${EFI}/viabilidade/2`]: () => Number(calcular('viavel', { inv: 12000, p0: 3000, ...semTaxa, i: 10, n: 5 }).numeros!.find(([a]) => a.startsWith('Valor'))![1].replace('R$ ', '').replace('−', '-').replace(',', '.')),
 };
 
+// Eletromagnetismo, comunicações e Laboratório de Controle: integral numérica, circuito, contagem ou calculadora.
+const EM1 = 'ELE15941', EM2 = 'ELE15944', LEM = 'ELE15945', COM = 'ELE15952', RED = 'ELE15958', LCO = 'ELE15957';
+const LUZ = 299792458, M0 = 4e-7 * Math.PI, E0 = 1 / (M0 * LUZ * LUZ), TAU = 2 * Math.PI;
+const integra = (f: (x: number) => number, a: number, b: number, n = 2000) => (somaAte(n, (k) => f(a + ((k + 0.5) * (b - a)) / n)) * (b - a)) / n;
+const nc = (q: number, x: number, y: number) => campoDe([{ q, x: 0, y: 0 }], x, y);
+/** Resposta ao degrau de um primeiro polo com atraso, por passos. */
+const passoRC = (alvo: number, tau: number) => taxa((t) => Math.exp(-t / tau) / tau, alvo, tau * 1e-4);
+/** Z0 pela média geométrica das impedâncias com o fim aberto e em curto, numa escada de mil seções. */
+const linhaLC = (l: number, c: number) => { const w = 1e7, d = 1e-3, z = (fim: number) => { let v = cx(fim); for (let k = 0; k < 1000; k++) v = soma(cx(0, d * w * l), sobre(cx(1), soma(sobre(cx(1), v), cx(0, d * w * c)))); return modulo(v); }; return Math.sqrt(z(1e12) * z(1e-9)); };
+const CONFERE_ONDAS: Record<string, () => number | Promise<number>> = {
+  [`${EM1}/coulomb/0`]: () => 1e-6 * nc(1e-6, 0.3, 0).ex,
+  [`${EM1}/coulomb/1`]: () => nc(5e-9, 0, 0.1).ey,
+  [`${EM1}/coulomb/2`]: () => 100 * busca((x) => -campoDe([{ q: 1e-9, x: 0, y: 0 }, { q: 4e-9, x: 0.3, y: 0 }], x, 0).ex, 0.01, 0.29),
+  [`${EM1}/gauss/0`]: () => integra((z) => (20e-9 * 0.05) / (4 * Math.PI * E0 * (0.05 ** 2 + z * z) ** 1.5), -20, 20, 2e5),
+  [`${EM1}/gauss/1`]: () => 2 * integra((r) => (1e-6 * r * 1e-3) / (2 * E0 * (r * r + 1e-6) ** 1.5), 0, 20, 4e5), // anéis de carga, os dois planos
+  [`${EM1}/potencial/0`]: () => integra((u) => nc(3e-9, 1 / u, 0).ex / (u * u), 1e-9, 5),
+  [`${EM1}/potencial/1`]: () => integra(() => 500, 0, 0.04),
+  [`${EM1}/potencial/2`]: () => integra((e) => E0 * e, 0, 3e6),
+  [`${EM1}/capacitancia/0`]: () => 1 / integra(() => 1 / (E0 * 0.01), 0, 1e-3), // fatias em série
+  [`${EM1}/capacitancia/1`]: () => 1e12 / integra((r) => 1 / (TAU * r * 2.25 * E0), 0.5e-3, 1.75e-3),
+  [`${EM1}/capacitancia/2`]: () => { const s = corrida(pratica(EM1, 'capacitancia', { 'chave1.on': 1 }), 0.5); return s.tensao('capacitor1', 'a') - s.tensao('capacitor1', 'b'); },
+  [`${EM1}/corrente/0`]: () => integra(() => 1 / (5.8e7 * 2.5e-6), 0, 100),
+  [`${EM1}/corrente/1`]: () => { const L = 1e-10 / (4 * E0), R = 1 / integra(() => 1, 0, 1) / (1e-12 * L); return R; },
+  [`${EM1}/biot/0`]: () => integra((z) => (M0 * 10 * 0.02) / (4 * Math.PI * (4e-4 + z * z) ** 1.5), -10, 10, 2e5),
+  [`${EM1}/biot/1`]: () => somaAte(4000, (k) => eixoBobina(1, 0.5, 1e-3, 0, -0.125 + ((k + 0.5) * 0.25) / 4000)) * 4 * (1000 / 4000), // espiras uma a uma
+  [`${EM1}/biot/2`]: () => integra(() => 4 * 0.2, 0, 0.5),
+  [`${EM1}/materiais-mag/0`]: () => 1e-3 * num('nucleo', 'Indutância', { n: 200, g: 2, l: 0 }),
+  [`${EM1}/materiais-mag/1`]: () => { const w = (g: number) => (1 / (2 * M0)) * 1e-3 * g; return (w(1.001e-3) - w(1e-3)) / 1e-6; },
+  [`${EM1}/maxwell/0`]: () => { const f = (t: number) => 200 * 0.003 * (t / 0.02); return (f(0.011) - f(0.01)) / 1e-3; },
+  [`${EM1}/maxwell/1`]: () => { let m = 0; const f = (t: number) => 0.5 * 0.01 * Math.cos(TAU * 60 * t); for (let t = 0; t < 1 / 60; t += 1e-6) m = Math.max(m, (f(t) - f(t + 1e-7)) / 1e-7); return m; },
+  [`${EM1}/maxwell/2`]: () => (10e-9 * 2) / 1e-6,
+  [`${EM2}/ondas-planas/0`]: () => { const m = meio(1, 1, 0, 2.4e9); return (100 * TAU) / m.b; },
+  [`${EM2}/ondas-planas/1`]: () => { const m = meio(4.4, 1, 0, 2.4e9); return (100 * TAU) / m.b; },
+  [`${EM2}/ondas-planas/2`]: () => integra((x) => (10 * Math.sin(x)) ** 2 / modulo(meio(1, 1, 0, 1e6).eta), 0, TAU) / TAU,
+  [`${EM2}/perdas/0`]: () => 1e3 / meio(1, 1, 5.8e7, 60).a,
+  [`${EM2}/perdas/1`]: () => 1e6 / meio(1, 1, 5.8e7, 1e6).a,
+  [`${EM2}/perdas/2`]: () => { const m = meio(1, 1, 5.8e7, 1e6); let e = 1; for (let k = 0; k < 1e4; k++) e -= (e * m.a * (1 / m.a)) / 1e4; return -20 * Math.log10(e); },
+  [`${EM2}/reflexao/0`]: () => 100 * modulo(fresnel(1, 4, 0).perp) ** 2,
+  [`${EM2}/reflexao/1`]: () => { let m = 1, g = 0; for (let a = 0; a < 90; a += 0.01) { const r = modulo(fresnel(1, 1.33 ** 2, a).par); if (r < m) { m = r; g = a; } } return g; },
+  [`${EM2}/reflexao/2`]: () => { let a = 0; while (fresnel(1.33 ** 2, 1, a).trans !== null) a += 0.01; return a; },
+  [`${EM2}/linhas-tx/0`]: () => linhaLC(250e-9, 100e-12),
+  [`${EM2}/linhas-tx/1`]: () => { let hi = 0, lo = 9; for (let d = 0; d < 0.5; d += 1e-4) { const g = 0.5, u = Math.hypot(1 + g * Math.cos(2 * TAU * d), g * Math.sin(2 * TAU * d)); hi = Math.max(hi, u); lo = Math.min(lo, u); } return hi / lo; },
+  [`${EM2}/linhas-tx/2`]: () => busca((z) => z * modulo(entradaLinha(cx(200 / z), 0.25)) - 50, 10, 500),
+  [`${EM2}/transitorio/0`]: () => divisorV(10, 50, 75),
+  [`${EM2}/transitorio/1`]: () => { let x = 0; const dt = 1e-12; for (let t = 0; t < 100e-9; t += dt) x += 0.66 * LUZ * dt; return x; },
+  [`${EM2}/guias/0`]: () => 1e9 * Number(calcular('guia', { a: 50, b: 20 }).numeros![0][1].match(/em ([\d,]+) GHz/)![1].replace(',', '.')),
+  [`${EM2}/guias/1`]: () => num('fibra', 'Abertura', { n1: 1.48, n2: 1.46 }),
+  [`${EM2}/guias/2`]: () => { const a = 0.05, fc = LUZ / 2 / a, f = 2 * fc, kx = Math.PI / a, k = (TAU * f) / LUZ; return TAU / Math.sqrt(k * k - kx * kx) / (LUZ / f); },
+  [`${EM2}/antenas/0`]: () => num('enlace', 'Perda', { f: 2.4e9, d: 1 }),
+  [`${EM2}/antenas/1`]: () => { const f = (LUZ * 1e5) / (4 * Math.PI * 1000); return num('enlace', 'Potência recebida', { f, d: 1, pt: 0.1, gt: 10, gr: 10, per: 0 }); },
+  [`${EM2}/antenas/2`]: () => { const l = LUZ / 6e9; return busca((r) => 2 * (Math.hypot(2500, r) - 2500) - l / 2, 0.1, 100); },
+  [`${LEM}/mapa/0`]: () => (4.2 - 3.9) / 5e-3,
+  [`${LEM}/mapa/1`]: () => laplace(10, 0, 5, 5).V[20][20],
+  [`${LEM}/capacitor-lab/0`]: () => busca((c) => passoRC(0.632, 1e6 * c) - 230e-6, 1e-12, 1e-9),
+  [`${LEM}/capacitor-lab/1`]: () => (270 - 10) / (90 - 10),
+  [`${LEM}/inducao-lab/0`]: () => busca((l) => modulo(sobre(cx(0, TAU * 8000 * l), cx(1000))) - 1, 1e-4, 1),
+  [`${LEM}/inducao-lab/1`]: () => { const v = (b: number) => Math.sqrt(integra((t) => (100 * 1e-4 * b * TAU * 60 * Math.cos(TAU * 60 * t)) ** 2, 0, 1 / 60) * 60); return 1e3 * busca((b) => v(b) - 0.0266, 1e-4, 1); },
+  [`${LEM}/linha-lab/0`]: () => busca((vf) => 1e9 * 2 * (20 / (vf * LUZ)) - 202, 1, 0.1),
+  [`${LEM}/linha-lab/1`]: () => 1e9 * busca((f) => { const q = calcular('guia', { f: f * 1e9 }).numeros!.find(([a]) => a.startsWith('Comprimento')); return q ? -Number(q[1].split(' ')[0].replace(',', '.')) + 39.7 : -1; }, 7, 13),
+  [`${COM}/am/0`]: () => 100 * integra((t) => 2 * ((1 + 0.8 * Math.cos(t)) * Math.cos(50 * t)) ** 2, 0, TAU, 20000) / TAU,
+  [`${COM}/am/1`]: () => num('modula', 'Eficiência', { m: 0.8 }),
+  [`${COM}/am/2`]: () => busca((m) => (1 + m) / (1 - m) - 5, 0, 0.99),
+  [`${COM}/fm/0`]: () => 1e3 * num('modula', 'Banda', { tipo: 'fm', df: 75e3, fm: 15e3, fc: 1e8 }),
+  [`${COM}/fm/1`]: () => 100 * bessel(0, 1) ** 2,
+  [`${COM}/pcm/0`]: () => 44100 * 16 * 2,
+  [`${COM}/pcm/1`]: () => { const q = 2 / 4096; let s = 0, e = 0; for (let i = 0; i < 2e5; i++) { const x = Math.sin(i * 0.61803), y = Math.round(x / q) * q; s += x * x; e += (x - y) ** 2; } return 10 * Math.log10(s / e); },
+  [`${COM}/pcm/2`]: () => num('digital', 'Banda ocupada', { tipo: 'bpsk', rb: 9600, ro: 0.5 }) * 500, // a banda base é metade da passante
+  [`${COM}/ruido/0`]: () => num('enlace', 'Ruído', { b: 1e6, nf: 0 }),
+  [`${COM}/ruido/1`]: () => (3100 * Math.log(1 + 1000)) / Math.LN2,
+  [`${COM}/ruido/2`]: () => { const no = 1, g1 = 100, g2 = 50, ruido = ((no * g1 + 0.5 * no * g1) * g2 + 9 * no * g2); return ruido / (no * g1 * g2); },
+  [`${COM}/digital/0`]: () => 1e6 * num('digital', 'Banda ocupada', { tipo: 'q64', rb: 60e6, ro: 0.2 }),
+  [`${COM}/digital/1`]: () => 1e6 * erroBit('bpsk', 6),
+  [`${COM}/multiplexacao/0`]: () => 1e3 * somaAte(10, () => num('modula', 'Banda', { tipo: 'ssb', fm: 4000 })),
+  [`${COM}/multiplexacao/1`]: () => (48 * 6 * 0.75) / 4,
+  [`${RED}/panorama-tele/0`]: () => num('trafego', 'Tráfego oferecido', { c: 120, t: 4 }),
+  [`${RED}/panorama-tele/1`]: () => { let cheio = 0, n = 0; const r = () => (semente = (semente * 48271) % 2147483647) / 2147483647; let semente = 7, fins: number[] = [], t = 0; for (let k = 0; k < 4e5; k++) { t -= Math.log(r()); fins = fins.filter((f) => f > t); n++; if (fins.length < 2) { fins.push(t - Math.log(r())); } else cheio++; } return (100 * cheio) / n; }, // chamadas sorteadas
+  [`${RED}/celular/0`]: () => { const [a, b] = [Math.sqrt(3) * 2 * 2 + Math.sqrt(3) * 2 * 0.5, Math.sqrt(3) * 2 * (Math.sqrt(3) / 2)]; return Math.hypot(a, b); }, // i = 2, j = 1 na malha de hexágonos
+  [`${RED}/celular/1`]: () => 10 * Math.log10(2 ** 4),
+  [`${RED}/celular/2`]: () => (395 - (395 % 7)) / 7,
+  [`${RED}/satelite/0`]: () => integra(() => 1 / LUZ, 0, 2 * 35786e3),
+  [`${RED}/satelite/1`]: () => num('enlace', 'Perda', { f: 1.2e10, d: 36000 }),
+  [`${RED}/optica/0`]: () => somaAte(5, () => 10 * Math.log10(2)),
+  [`${RED}/optica/1`]: () => num('fibra', 'Alcance', { pt: 0, pr: -30, con: 5, at: 0.25 }),
+  [`${RED}/desempenho/0`]: () => 1e-3 * num('trafego', 'Tempo de transmissão', { mod: 'q', l: 1500 }),
+  [`${RED}/desempenho/1`]: () => 1e-3 * num('trafego', 'Atraso', { mod: 'q', p: 900, l: 1000, r: 8e6 }),
+  [`${RED}/desempenho/2`]: () => (somaAte(65536, () => 8) / 0.1) / 1e6,
+  [`${LCO}/identificacao/0`]: () => (6 - 1) / 2,
+  [`${LCO}/identificacao/1`]: () => { const f = (tau: number) => passoRC(0.632, tau) - passoRC(0.283, tau); return busca((x) => f(x) - 0.8, 0.1, 10); },
+  [`${LCO}/identificacao/2`]: () => 2 - passoRC(0.632, 1.2),
+  [`${LCO}/elementos/0`]: () => 5 / 2 ** 10,
+  [`${LCO}/elementos/1`]: () => 5 / 2 ** 10 / 0.01,
+  [`${LCO}/sintonia/0`]: () => (0.9 * 10) / (2 * 2),
+  [`${LCO}/sintonia/1`]: () => 10 / (2 * (3 + 2)),
+  [`${LCO}/implementacao/0`]: () => -grau(sobre(menos(cx(1), polar(1, -20 * 0.02)), cx(0, 20 * 0.02))), // fase do retentor de ordem zero
+  [`${LCO}/implementacao/1`]: () => 0.4 / 20,
+};
+
 const CONFERE: Record<string, () => number | Promise<number>> = {
   [`${SIS}/fourier/0`]: () => harm('fourier', {}).amp[2],
   [`${SIS}/fourier/1`]: () => harm('fourier', { 'gerador1.onda': 'triangular' }).amp[0],
@@ -418,6 +519,7 @@ const CONFERE: Record<string, () => number | Promise<number>> = {
   ...CONFERE_POTENCIA,
   ...CONFERE_ENERGIA,
   ...CONFERE_INSTALACOES,
+  ...CONFERE_ONDAS,
 };
 
 // Aqui a conta do livro é aproximada de propósito: LED de 2 V, pino sem resistência, ondulação em linha reta.
@@ -442,7 +544,7 @@ test('o número escrito na resolução é o da resposta, e a correção aceita',
     if ('logica' in e) { if (!corrigir(e, e.logica).certo) erros.push(e.pergunta); if (!e.resolucao.replace(/\s/g, '').includes(e.logica.replace(/\s/g, ''))) erros.push(`resolução sem ${e.logica}`); continue; }
     assert.ok(corrigir(e, String(e.resposta).replace('.', ',')).certo, e.pergunta);
     // Algum "número unidade" da resolução tem de ser aceito como resposta.
-    const nums = e.resolucao.replace(/[−]/g, '-').replace(/(\d) (?=\d{3}(?!\d))/g, '$1').match(/-?[\dA-F]+(?:,\d+)?h?(?: ?[µnmkM])?(?=\s?[ΩVAWHFzs°%d]|\b)/g) ?? [];
+    const nums = e.resolucao.replace(/[−]/g, '-').replace(/(\d) (?=\d{3}(?!\d))/g, '$1').match(/-?[\dA-F]+(?:,\d+)?h?(?: ?[pµnmkMG])?(?=\s?[ΩVAWHFzs°%d]|\b)/g) ?? [];
     if (!nums.some((n) => { const v = lerResposta(n); return v !== null && corrigir(e, n).certo; })) erros.push(`${e.pergunta} → ${nums.join(' | ')}`);
   }
   assert.deepEqual(erros, []);

@@ -2,6 +2,8 @@
 import type { Campo } from './pecas.ts';
 import { ENERGIA } from './ferramentasEnergia.ts';
 import { INSTALACOES } from './ferramentasInstalacoes.ts';
+import { ONDAS } from './ferramentasOndas.ts';
+import { SINAL } from './ferramentasSinal.ts';
 
 export type Valores = Record<string, number | string>;
 export interface Tabela { id: string; nome: string; colunas: Campo[]; padrao: Valores[] }
@@ -14,11 +16,9 @@ export interface Saida {
   notas?: string[];
 }
 export interface Ferramenta { id: string; nome: string; sobre: string; campos: Campo[]; tabelas?: Tabela[]; calcular: (v: Valores, t: Record<string, Valores[]>) => Saida }
-/** Erro que a tela mostra no lugar do resultado. */
-export class ErroFerramenta extends Error {}
 
 export const padroes = (cs: Campo[]): Valores => Object.fromEntries(cs.map((c) => [c.id, c.padrao]));
-export const FERRAMENTAS: Ferramenta[] = [...ENERGIA, ...INSTALACOES];
+export const FERRAMENTAS: Ferramenta[] = [...ENERGIA, ...INSTALACOES, ...ONDAS, ...SINAL];
 /** Conta com os valores padrão, trocando só os que interessam. */
 export function calcular(id: string, v: Valores = {}, t: Record<string, Valores[]> = {}): Saida {
   const f = FERRAMENTAS.find((k) => k.id === id)!;

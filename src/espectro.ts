@@ -33,3 +33,5 @@ export function harmonicas(reg: Registro, c: number, t0: number, t1: number): Ha
   const m = (k: number) => (2 * Math.hypot(re[k], im[k])) / N, dc = re[0] / N, amp = Array.from({ length: Math.floor((N / 2 - 1) / per) }, (_, h) => m((h + 1) * per));
   return { f, dc, amp, dht: Math.sqrt(amp.slice(1).reduce((s, v) => s + v * v, 0)) / amp[0] };
 }
+/** Bessel J_k(x), pela integral de Bessel com a regra do trapézio, exata para integrando periódico. */
+export function bessel(k: number, x: number) { const N = 64 + 4 * Math.ceil(Math.abs(x) + k); let s = 0; for (let i = 0; i < N; i++) { const t = (2 * Math.PI * i) / N; s += Math.cos(k * t - x * Math.sin(t)); } return s / N; }

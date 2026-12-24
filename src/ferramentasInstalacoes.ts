@@ -1,7 +1,7 @@
 // Calculadoras de instalações prediais e industriais e de eficiência energética.
 // Tabelas da NBR 5410:2004 conferidas em duas publicações (guia da Prysmian e apostila do IFPR); resistências da NBR NM 280.
-import { ErroFerramenta, type Ferramenta } from './ferramentas.ts';
-import { curva, dec } from './ferramentasEnergia.ts';
+import type { Ferramenta } from './ferramentas.ts';
+import { curva, dec, ErroFerramenta } from './ferramentasEnergia.ts';
 import { mostrarValor } from './valor.ts';
 
 const PI = Math.PI, R3 = Math.sqrt(3), n = (x: number | string) => Number(x), soma = (l: number[]) => l.reduce((a, b) => a + b, 0);

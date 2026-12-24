@@ -1,5 +1,6 @@
 // Tela única das calculadoras: campos, tabelas editáveis, resultados e gráficos.
-import { ErroFerramenta, padroes, type Ferramenta, type Grafico, type Saida, type Valores } from './ferramentas.ts';
+import { padroes, type Ferramenta, type Grafico, type Saida, type Valores } from './ferramentas.ts';
+import { ErroFerramenta } from './ferramentasEnergia.ts';
 import { CORES, linha, preparar } from './grafico.ts';
 import type { Campo } from './pecas.ts';
 import { ErroRede } from './rede.ts';
@@ -46,12 +47,15 @@ export function telaFerramenta(L: HTMLElement, f: Ferramenta, inicial: Valores =
   tela();
 }
 
+/** 10^−3 vira 10⁻³. */
+const sup = (t: string) => t.replace(/\^([−\d]+)/g, (_, e: string) => [...e].map((c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(c)] ?? '⁻').join(''));
+
 function resultado(L: HTMLElement, s: Saida) {
   if (s.desenho) { const d = h('div', '', 'desenho'); d.innerHTML = s.desenho; L.append(d); }
-  if (s.numeros?.length) L.append(h('dl', '', '', ...s.numeros.map(([a, b]) => h('div', '', '', h('dt', a), h('dd', b)))));
+  if (s.numeros?.length) L.append(h('dl', '', '', ...s.numeros.map(([a, b]) => h('div', '', '', h('dt', sup(a)), h('dd', sup(b))))));
   for (const g of s.graficos ?? []) { const cv = h('canvas'), leitura = h('p', 'Deslize o dedo no gráfico para ler um ponto.', 'suave'); L.append(cv, leitura); grafico(cv, g, leitura); }
-  for (const t of s.tabelas ?? []) L.append(h('h3', t.titulo), h('div', '', 'rola', h('table', '', '', h('tr', '', '', ...t.cabeca.map((c) => h('th', c))), ...t.linhas.map((l) => h('tr', '', '', ...l.map((c) => h('td', c)))))));
-  for (const n of s.notas ?? []) L.append(h('p', n, 'suave'));
+  for (const t of s.tabelas ?? []) L.append(h('h3', t.titulo), h('div', '', 'rola', h('table', '', '', h('tr', '', '', ...t.cabeca.map((c) => h('th', c))), ...t.linhas.map((l) => h('tr', '', '', ...l.map((c) => h('td', sup(c))))))));
+  for (const n of s.notas ?? []) L.append(h('p', sup(n), 'suave'));
 }
 
 function grafico(cv: HTMLCanvasElement, q: Grafico, leitura: HTMLElement) {
