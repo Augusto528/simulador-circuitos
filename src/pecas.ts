@@ -59,6 +59,8 @@ const CORES: Record<string, { rgb: string; vf: number; nome: string }> = {
 const FORMAS: Record<string, string> = {
   seno: 'M-10 0q5-14 10 0t10 0', quadrada: 'M-10 0V-7H0V7H10V0', am: 'M-12 0q1-5 2 0t2 0q1-9 2 0t2 0q1-13 2 0t2 0q1-13 2 0t2 0q1-9 2 0t2 0', fm: 'M-12 0q3-13 6 0t6 0q1-13 2 0t2 0t2 0t2 0t2 0', triangular: 'M-10 0L-5-8L5 8L10 0', serra: 'M-10 7L0-7V7L10-7V7',
 };
+/** Os módulos I2C já vêm com resistores que puxam SDA e SCL para o VCC. */
+const puxaI2C = (no: (p: string) => number): Elemento[] => ['SDA', 'SCL'].map((p) => ({ t: 'R', a: no('VCC'), b: no(p), r: 1e4 }));
 const NVT_LED = 2 * 0.02585;
 const R_LED = 5;
 
@@ -84,6 +86,12 @@ const furosMega = pinosMega.map((p) => (Number(p.n) >= 22 ? `<rect class="furo" 
 const pinosPico: Pino[] = [
   ...['VBUS', '', 'GND', '', '3V3', '', 'GP28', 'GND2', 'GP27', 'GP26', '', 'GP22', 'GND3', 'GP21', 'GP20', 'GP19', 'GP18', 'GND4', 'GP17', 'GP16'].map((n, i) => ({ n, x: -200 + 20 * i, y: -60 })),
   ...['GP0', 'GP1', 'GND5', 'GP2', 'GP3', 'GP4', 'GP5', 'GND6', 'GP6', 'GP7', 'GP8', 'GP9', 'GND7', 'GP10', 'GP11', 'GP12', 'GP13', 'GND8', 'GP14', 'GP15'].map((n, i) => ({ n, x: -200 + 20 * i, y: 60 })),
+].filter((p) => p.n);
+
+/** O ESP32 DevKitC V4 deitado, com a USB à esquerda, na ordem dos 38 pinos; EN e os seis pinos da memória flash ficam sem ligação. */
+const pinosEsp32: Pino[] = [
+  ...['5V', '', '', '', 'IO13', 'GND', 'IO12', 'IO14', 'IO27', 'IO26', 'IO25', 'IO33', 'IO32', 'IO35', 'IO34', 'VN', 'VP', '', '3V3'].map((n, i) => ({ n, x: -180 + 20 * i, y: -80 })),
+  ...['', '', '', 'IO15', 'IO2', 'IO0', 'IO4', 'IO16', 'IO17', 'IO5', 'IO18', 'IO19', 'GND2', 'IO21', 'RX', 'TX', 'IO22', 'IO23', 'GND3'].map((n, i) => ({ n, x: -180 + 20 * i, y: 80 })),
 ].filter((p) => p.n);
 
 const pinosNano: Pino[] = [
@@ -136,7 +144,7 @@ const pinosKit: Pino[] = [
   ...['PC7', 'PC6', 'PC5', 'PC4', 'PC3', 'PC2', 'PC1', 'PC0', '', 'NMI', '', 'INTR', '', '5V', 'GND', 'GND2', 'GND3'].map((n, i) => ({ n, x: -160 + 20 * i, y: 60 })),
 ].filter((p) => p.n);
 
-const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia"${p.n.length > 2 ? ` style="font-size:${p.n.length > 3 && p.n[0] !== 'G' ? 7.5 : 8.8}px"` : ''} x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND').replace(/^GP/, '')}</text>`).join('');
+const furos = (pinos: Pino[]) => pinos.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia"${p.n.length > 2 ? ` style="font-size:${p.n.length > 3 && p.n[0] !== 'G' ? 7.5 : 8.8}px"` : ''} x="${p.x}" y="${p.y < 0 ? p.y + 20 : p.y - 13}">${p.n.replace(/^GND\d/, 'GND').replace(/^(GP|IO)/, '')}</text>`).join('');
 
 /** Junção e resistência interna de um LED: 20 mA na tensão direta da cor. */
 const ledEm = (a: number, meio: number, b: number, vf: number): Elemento[] => [
@@ -351,6 +359,13 @@ export const TIPOS: Record<string, Tipo> = {
     desenho: (_, l) =>
       `<rect class="placa pico" x="-220" y="-70" width="420" height="140" rx="8"/><rect class="usb" x="-232" y="-20" width="44" height="40" rx="3"/><rect class="chip" x="-20" y="-20" width="40" height="40" rx="3"/>
        <text class="serigrafia grande" style="font-size:20px" x="105" y="7">PICO</text><circle cx="-150" cy="0" r="5" stroke="none" fill="${l?.led13 ? '#9be564' : '#2c4a35'}"/><text class="serigrafia" x="-139" y="4" style="text-anchor:start">LED (25)</text>` + furos(pinosPico),
+    elementos: () => [],
+  },
+  esp32: {
+    nome: 'ESP32 DevKitC', grupo: 'Placas', placa: true, pinos: pinosEsp32, campos: [], caixa: [-200, -64, 460, 128],
+    desenho: () =>
+      `<rect class="placa esp32" x="-200" y="-90" width="460" height="180" rx="8"/><rect class="usb" x="-212" y="-20" width="44" height="40" rx="3"/><rect class="chip" style="stroke:#8d989e" x="60" y="-42" width="140" height="84" rx="3"/><path class="marca" d="M212-42H248V-22H222V-6H248V10H222V26H248V42H212"/>
+       <text class="serigrafia grande" style="font-size:20px" x="130" y="7">ESP32</text>` + furos(pinosEsp32),
     elementos: () => [],
   },
   m8086: {
@@ -684,7 +699,7 @@ export const TIPOS: Record<string, Tipo> = {
     nome: 'LCD com I2C', grupo: 'Módulos do Arduino', sigla: 'LCD', pinos: pinosI2C, caixa: [-166, -64, 332, 140],
     campos: [{ id: 'end', rotulo: 'Endereço', padrao: '39', opcoes: [['39', '0x27'], ['63', '0x3F']] }, TAM],
     desenho: (v, l) => placaAzul(-168, -90, 336, 168) + furos(pinosI2C) + visorLcd(v, 18, l?.modulo as LcdI2C | undefined),
-    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('GND'), r: 200 }],
+    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('GND'), r: 200 }, ...puxaI2C(no)],
     modulo: (l) => new LcdI2C(l), rotulo: () => '',
   },
   oled: {
@@ -696,7 +711,7 @@ export const TIPOS: Record<string, Tipo> = {
       if (m?.ligado) for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) if (m.ponto(x, y)) { const de = x; while (x < 128 && m.ponto(x, y)) x++; d += `M${de} ${y + 0.5}h${x - de}`; }
       return placaAzul(-112, -90, 224, 170) + furos(pinosOled) + `<rect class="visor" x="-104" y="-40" width="208" height="110" rx="4"/><path transform="translate(-99 -34) scale(1.547)" style="stroke:#cfe6ff;stroke-width:1.02;stroke-linecap:butt" d="${d}"/>`;
     },
-    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('GND'), r: 250 }],
+    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('GND'), r: 250 }, ...puxaI2C(no)],
     modulo: (l) => new Oled(l), rotulo: () => '',
   },
   servo: {

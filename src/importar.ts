@@ -1,6 +1,6 @@
 // Abre arquivos de fora: projeto do app, .ino, .py, diagram.json do Wokwi e o .zip que o Wokwi baixa.
 import { NOME_ABA, type Aba } from './compilador.ts';
-import { codigoVazio } from './exemplos.ts';
+import { codigoVazio, emPython } from './exemplos.ts';
 import { lerProjeto, novaPeca, novoProjeto, type Projeto } from './projeto.ts';
 import { converterWokwi } from './wokwi.ts';
 
@@ -71,19 +71,20 @@ export async function importar(arquivos: Arquivo[]): Promise<Importado> {
   }
 
   const inos = fontes.filter((f) => /\.ino$/i.test(f.nome)).sort((a, b) => a.nome.localeCompare(b.nome)), pys = fontes.filter((f) => /\.py$/i.test(f.nome));
-  if (!desenho && !inos.length && !pys.length) throw new Error('Não achei nada que o app saiba abrir. Ele aceita projetos do app, sketches .ino, programas .py do Pico, e o diagram.json ou o .zip do Wokwi.');
+  if (!desenho && !inos.length && !pys.length) throw new Error('Não achei nada que o app saiba abrir. Ele aceita projetos do app, sketches .ino, programas .py do Pico ou do ESP32, e o diagram.json ou o .zip do Wokwi.');
   // Um sketch com várias abas .ino começa pela que tem o nome da pasta, ou pela que tem o setup.
   const principal = inos.find((f) => /^sketch\.ino$/i.test(f.nome)) ?? inos.find((f) => /\bvoid\s+setup\s*\(/.test(f.texto)) ?? inos[0], main = pys.find((f) => f.nome === 'main.py') ?? pys[0];
 
   const c = desenho ? converterWokwi(desenho) : undefined;
   if (c) avisos.push(...c.avisos);
   const p = novoProjeto((nome || (principal && !/^sketch\.ino$/i.test(principal.nome) ? semFim(principal.nome) : '') || 'Projeto importado').slice(0, 80));
-  if (c) { p.pecas = c.pecas; p.fios = c.fios; } else p.pecas.push(novaPeca(principal ? 'uno' : 'pico', 0, 0, []));
-  const placa = c ? c.placa : principal ? 'uno' : 'pico', python = placa === 'pico' || (!placa && !principal && !!main);
+  const soPlaca = principal ? 'uno' : /\b(esp32|esp|network|espnow|ATTN_\w+|DAC|TouchPad)\b/.test(main?.texto ?? '') ? 'esp32' : 'pico';
+  if (c) { p.pecas = c.pecas; p.fios = c.fios; } else p.pecas.push(novaPeca(soPlaca, 0, 0, []));
+  const placa = c ? c.placa : soPlaca, python = (placa && emPython(placa)) || (!placa && !principal && !!main);
   const abas: Aba[] = [], fora: string[] = [];
   if (python) {
     p.codigo = main?.texto ?? codigoVazio('pico');
-    if (principal || (c && fontes.some((f) => /\.(c|cpp)$/i.test(f.nome)))) avisos.unshift('O Raspberry Pi Pico daqui roda MicroPython. O código em C++ deste projeto não veio: reescreva em Python ou troque a placa por um Uno.');
+    if (principal || (c && fontes.some((f) => /\.(c|cpp)$/i.test(f.nome)))) avisos.unshift('Esta placa roda MicroPython aqui. O código em C++ deste projeto não veio: reescreva em Python ou troque a placa por um Uno.');
   } else {
     p.codigo = principal ? [principal, ...inos.filter((f) => f !== principal)].map((f) => f.texto).join('\n') : codigoVazio(placa ?? 'uno');
     if (!principal && c?.placa) avisos.push('O arquivo aberto só tem o desenho. Cole o código do sketch na aba Código.');

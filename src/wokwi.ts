@@ -101,6 +101,7 @@ const TROCAS: Record<string, (a: Attrs, avisa: Avisa) => Troca> = {
 // ---- placas
 const PLACAS: Record<string, string> = {
   'wokwi-arduino-uno': 'uno', 'wokwi-arduino-nano': 'nano', 'wokwi-arduino-mega': 'mega', 'wokwi-attiny85': 'tiny', 'wokwi-franzininho': 'tiny', 'wokwi-pi-pico': 'pico', 'board-pi-pico-w': 'pico',
+  'board-esp32-devkit-c-v4': 'esp32', 'wokwi-esp32-devkit-v1': 'esp32',
 };
 const OUTRA_PLACA = /esp32|esp8266|esp-|pico|nucleo|stm32|rp2040|xiao|franzininho|feather|nano/;
 const iguais = (nomes: string[], para = (n: string) => n) => Object.fromEntries(nomes.map((n) => [n, `0.${para(n)}`]));
@@ -109,13 +110,14 @@ function pinosDaPlaca(tipo: string): Record<string, string> {
   return {
     ...iguais(nomes), ...Object.fromEntries(gnds.map((g, i) => [`GND.${i + 1}`, `0.${g}`])),
     ...(tipo === 'tiny' ? { '5V': '0.VCC' } : tipo === 'pico' ? { VSYS: '0.VBUS' } : { '3.3V': '0.3V3', IOREF: '0.5V' }),
+    ...(tipo === 'esp32' && { ...Object.fromEntries(nomes.flatMap((n) => (n.startsWith('IO') ? [[n.slice(2), `0.${n}`], [`D${n.slice(2)}`, `0.${n}`]] : []))), VIN: '0.5V', TX0: '0.TX', RX0: '0.RX', TX2: '0.IO17', RX2: '0.IO16' }),
     ...(tipo === 'mega' && { SDA: '0.20', SCL: '0.21' }),
   };
 }
 
 // ---- tamanho das peças do Wokwi em pixels (centro), para manter o arranjo do desenho
 const CENTRO: Record<string, [number, number]> = {
-  'arduino-uno': [137, 101], 'arduino-nano': [85, 34], 'arduino-mega': [194, 101], 'pi-pico': [40, 97], 'board-pi-pico-w': [40, 97], resistor: [29, 6], led: [20, 25], pushbutton: [34, 22], 'pushbutton-6mm': [14, 12], potentiometer: [38, 38], 'slide-potentiometer': [102, 55],
+  'arduino-uno': [137, 101], 'arduino-nano': [85, 34], 'arduino-mega': [194, 101], 'pi-pico': [40, 97], 'board-pi-pico-w': [40, 97], 'board-esp32-devkit-c-v4': [55, 105], 'esp32-devkit-v1': [55, 105], resistor: [29, 6], led: [20, 25], pushbutton: [34, 22], 'pushbutton-6mm': [14, 12], potentiometer: [38, 38], 'slide-potentiometer': [102, 55],
   'slide-switch': [16, 17], buzzer: [32, 38], 'rgb-led': [21, 36], '7segment': [24, 36], lcd1602: [151, 68], lcd2004: [185, 90], ssd1306: [75, 58], servo: [85, 60], 'ky-040': [58, 35], 'hc-sr04': [85, 47], dht22: [28, 58], 'membrane-keypad': [140, 150], 'ntc-temperature-sensor': [68, 36], 'photoresistor-sensor': [87, 31], 'analog-joystick': [51, 60],
 };
 const ESCALA = 1.7, FOLGA = 60;

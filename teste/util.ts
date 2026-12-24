@@ -1,6 +1,8 @@
+import { criarChip } from '../src/esp32.ts';
 import assert from 'node:assert/strict';
 import { novaPeca, novoProjeto, type Projeto } from '../src/projeto.ts';
 // Compila no Node, com os arquivos de `npm run preparar`: o pacote busca por fetch, aqui trocado por leitura de disco.
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { grupos, juntarAbas, type Aba } from '../src/compilador.ts';
 const P = new URL('../public/avr/', import.meta.url);
@@ -19,3 +21,8 @@ export function montar(pecas: [string, Record<string, number | string>?][], fios
   p.fios = fios.map((f) => { const [a, b] = f.split(' ').map((s) => { const i = s.indexOf('.'); return { peca: s.slice(0, i), pino: s.slice(i + 1) }; }); return { a, b, dobras: [] }; });
   return p;
 }
+
+const daEsp = (n: string) => new Uint8Array(readFileSync(`public/esp32/${n}`));
+let moduloEsp: Promise<WebAssembly.Module> | undefined;
+/** Um ESP32 novo, ainda desligado. */
+export const chipEsp32 = async () => criarChip(await (moduloEsp ??= WebAssembly.compile(daEsp('esp32.wasm'))), daEsp('esp32_rev300_rom.elf'), daEsp('micropython.bin'));

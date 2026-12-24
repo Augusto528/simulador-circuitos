@@ -1,0 +1,13 @@
+diff --git a/esp32/src/periph.rs b/esp32/src/periph.rs
+index e47da53..245ea18 100644
+--- a/esp32/src/periph.rs
++++ b/esp32/src/periph.rs
+@@ -350,6 +350,8 @@ impl ClassicGpio {
+         };
+         level ^= cfg & (1 << 9) != 0;
+         oe ^= cfg & (1 << 11) != 0;
++        // GPIO_PINn_PAD_DRIVER (bit 2): an open-drain pad never drives high.
++        if self.gpio.pin[pin] & (1 << 2) != 0 && level { oe = false; }
+         oe.then_some(level)
+     }
+     fn pad_level(&self, pin: usize) -> bool {

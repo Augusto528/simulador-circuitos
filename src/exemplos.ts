@@ -300,6 +300,8 @@ segment stack stack
 stacktop:
 `;
 
+/** Placas em que o app roda MicroPython. */
+export const emPython = (placa: string) => placa === 'pico' || placa === 'esp32';
 const VAZIO_PICO = 'from machine import Pin\nimport time\n\n';
 const PICO_PISCA = `# Pisca o LED do GP15 e o da placa, que é o 25
 from machine import Pin
@@ -326,6 +328,30 @@ while True:
     x = pot.read_u16()          # de 0 a 65535
     led.duty_u16(x)
     print("%.2f V, brilho %d %%" % (x * 3.3 / 65535, x * 100 // 65535))
+    time.sleep(0.2)
+`;
+const ESP_PISCA = `# Pisca o LED do pino 23
+from machine import Pin
+import time
+
+led = Pin(23, Pin.OUT)
+
+while True:
+    led.value(not led.value())
+    print("LED", led.value())
+    time.sleep(0.5)
+`;
+const ESP_BRILHO = `# O potenciômetro no pino 34 ajusta o brilho do LED por PWM
+from machine import ADC, PWM, Pin
+import time
+
+pot = ADC(Pin(34), atten=ADC.ATTN_11DB)   # sem a atenuação, a escala termina perto de 1 V
+led = PWM(Pin(23), freq=1000)
+
+while True:
+    mv = pot.read_uv() // 1000
+    led.duty_u16(min(65535, mv * 65535 // 3300))
+    print("%d mV, brilho %d %%" % (mv, mv * 100 // 3300))
     time.sleep(0.2)
 `;
 const BARRA = `// Barra de LEDs no Mega: gire o potenciômetro. O A8 não existe no Uno.
@@ -396,7 +422,10 @@ while True:
     time.sleep(2)
 `;
 
-export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'circuitos' | 'digital'; sobre: string; projeto: () => Projeto }[] = [
+const ESP_TEMPERATURA = PICO_TEMPERATURA.replace('no GP22 e', 'no pino 27 e').replace('SDA no GP4, SCL no GP5', 'SDA no 21, SCL no 22').replace('Pin(22, Pin.IN', 'Pin(27, Pin.IN')
+  .replace('sda=Pin(4), scl=Pin(5)', 'sda=Pin(21), scl=Pin(22)').replace('"Pico", 48', '"ESP32", 44');
+
+export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'digital'; sobre: string; projeto: () => Projeto }[] = [
   { grupo: 'arduino', sobre: 'Primeiro programa do Arduino', projeto: exemploBlink },
   { grupo: 'arduino', sobre: 'Entrada analógica e monitor serial', projeto: () => monta('Potenciômetro na serial', [['uno', 0, 0], ['pot', 0, 190]], ['uno1.5V pot1.a', 'uno1.GND3 pot1.b', 'uno1.A0 pot1.cursor'], { codigo: POT }) },
   { grupo: 'arduino', sobre: 'PWM com Arduino Nano', projeto: () => monta('Cores com LED RGB', [['nano', 0, 0], ['resistor', -200, 130, 1, { r: 220 }], ['resistor', -100, 130, 1, { r: 220 }], ['resistor', 0, 130, 1, { r: 220 }], ['rgb', 160, 230]],
@@ -413,6 +442,13 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'circuitos' | 'digital'; so
   { grupo: 'pico', sobre: 'DHT22 e OLED por I2C: toque no sensor e mude a temperatura', projeto: () => monta('Pico: temperatura no OLED', [['pico', 0, 0], ['dht', 20, -190], ['oled', 60, 270]],
     ['pico1.GP22 dht1.DADO', 'pico1.GND3 dht1.GND', 'pico1.3V3 dht1.VCC -120,-95 0,-95', 'pico1.GP4 oled1.SDA -100,135 80,135', 'pico1.GP5 oled1.SCL -80,115 60,115', 'pico1.GND6 oled1.GND -60,155 20,155', 'pico1.3V3 oled1.VCC -120,-110 -260,-110 -260,175 40,175'],
     { codigo: PICO_TEMPERATURA, abas: [{ nome: 'ssd1306.py', codigo: SSD1306_PY }] }) },
+  { grupo: 'esp32', sobre: 'Primeiro programa no ESP32', projeto: () => monta('ESP32: pisca LED', [['esp32', 0, 0], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
+    ['esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,110 180,110'], { codigo: ESP_PISCA }) },
+  { grupo: 'esp32', sobre: 'Entrada analógica e PWM: gire o potenciômetro', projeto: () => monta('ESP32: brilho do LED', [['esp32', 0, 0], ['pot', 100, -210, 2], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1], ['canal', 300, 230, 1]],
+    ['esp321.IO34 pot1.cursor', 'esp321.GND pot1.b -80,-210', 'esp321.3V3 pot1.a 180,-210', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130', 'esp321.IO23 canal1.+ 160,110 300,110', 'canal1.− led1.b 300,320'], { codigo: ESP_BRILHO, osc: { base: 5e-4 } }) },
+  { grupo: 'esp32', sobre: 'DHT22 e OLED por I2C: toque no sensor e mude a temperatura', projeto: () => monta('ESP32: temperatura no OLED', [['esp32', 0, 0], ['dht', -20, -210], ['oled', 100, 290]],
+    ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND -80,-105 0,-105', 'esp321.3V3 dht1.VCC 180,-120 -40,-120', 'esp321.IO21 oled1.SDA 80,130 120,130', 'esp321.IO22 oled1.SCL 140,150 100,150', 'esp321.GND2 oled1.GND', 'esp321.3V3 oled1.VCC 180,-120 290,-120 290,170 80,170'],
+    { codigo: ESP_TEMPERATURA, abas: [{ nome: 'ssd1306.py', codigo: SSD1306_PY }] }) },
   { grupo: 'circuitos', sobre: 'Transitório no osciloscópio', projeto: () => monta('Carga do capacitor', [['fonte', -120, 60, 1], ['resistor', 0, 0], ['capacitor', 100, 60, 1], ['canal', 200, 60, 1], ['terra', -120, 140]],
     ['fonte1.+ resistor1.a', 'resistor1.b capacitor1.a', 'fonte1.− capacitor1.b', 'canal1.+ capacitor1.a', 'canal1.− capacitor1.b', 'terra1.terra fonte1.−'], { osc: { base: 5e-4, doInicio: true } }) },
   { grupo: 'circuitos', sobre: 'Diodo, filtro e ondulação', projeto: () => monta('Retificador de meia onda', [['gerador', -160, 60, 1, { amp: 12 }], ['diodo', -60, 0], ['capacitor', 40, 60, 1, { c: 1e-4 }], ['resistor', 160, 60, 1], ['canal', 260, 60, 1], ['canal', -260, 60, 1], ['terra', -160, 140]],
@@ -478,6 +514,6 @@ const VAZIO_8086 = `org 100h
 texto db 'Pronto$'
 `;
 
-export const codigoVazio = (placa: string) => (placa === 'm8086' ? VAZIO_8086 : placa === 'pico' ? VAZIO_PICO : VAZIO_ARDUINO);
+export const codigoVazio = (placa: string) => (placa === 'm8086' ? VAZIO_8086 : emPython(placa) ? VAZIO_PICO : VAZIO_ARDUINO);
 /** Código que a pessoa ainda não tocou: pode dar lugar ao da placa que ela puser. */
 export const intocado = (codigo: string) => [novoProjeto('').codigo, VAZIO_ARDUINO, VAZIO_8086, VAZIO_PICO].includes(codigo);

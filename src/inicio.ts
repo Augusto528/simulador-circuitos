@@ -16,7 +16,7 @@ export interface AcoesInicio {
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const botao = (texto: string, f: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = texto; b.onclick = f; return b; };
 
-const GRUPOS = [['arduino', 'Exemplos com Arduino'], ['pico', 'Exemplos com Raspberry Pi Pico'], ['circuitos', 'Exemplos de circuitos e eletrônica'], ['digital', 'Exemplos de lógica digital e 8086']] as const;
+const GRUPOS = [['arduino', 'Exemplos com Arduino'], ['pico', 'Exemplos com Raspberry Pi Pico'], ['esp32', 'Exemplos com ESP32'], ['circuitos', 'Exemplos de circuitos e eletrônica'], ['digital', 'Exemplos de lógica digital e 8086']] as const;
 
 /** Nome livre: "Circuito 3". */
 async function proximo(base: string) {

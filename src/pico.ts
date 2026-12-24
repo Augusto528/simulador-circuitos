@@ -2,12 +2,12 @@
 import { GPIOPinState, Simulator, USBCDC, type RPI2C } from 'rp2040js';
 import type { Aba } from './compilador.ts';
 import { instalarRom } from './romPico.ts';
-import { BarraI2C, type EscravoI2C } from './i2cPinos.ts';
+import type { EscravoI2C } from './i2cPinos.ts';
+import { MicroPython } from './micropython.ts';
 
 const NS = 8; // um ciclo a 125 MHz
 const VCC = 3.3;
 const F_I2C = 3;
-const [CTRL_A, CTRL_B, CTRL_D] = ['\x01', '\x02', '\x04'];
 
 let firmware: Promise<Uint8Array> | undefined;
 export const carregarFirmware = () => (firmware ??= fetch(new URL('/pico/micropython.bin', location.href)).then(async (r) => {
@@ -17,22 +17,10 @@ export const carregarFirmware = () => (firmware ??= fetch(new URL('/pico/micropy
 
 export interface ProgramaPico { firmware: Uint8Array; codigo: string; abas?: Aba[] }
 
-interface Barra { sda: number; scl: number; barra: BarraI2C }
-
 /** Número do GPIO de um pino da placa. */
 const gp = (pino: string) => Number(pino.slice(2));
 
-export class Pico {
-  led13 = false;
-  aoEnviar: (byte: number) => void = () => {};
-  /** Chamado logo depois de um pino mudar, antes de qualquer outra instrução. */
-  aoMudar: () => void = () => {};
-  /** Pinos com fio; nos outros, o resistor interno decide o nível lido. */
-  ligados = new Set<string>();
-  private barras: Barra[] = [];
-  pausada = false;
-  /** Erro do Python, com a linha do programa. */
-  erro?: { linha: number; aba?: string; texto: string };
+export class Pico extends MicroPython {
   private s = new Simulator(); // só pelo relógio e pelo chip; o laço é o daqui
   private clock = this.s.clock;
   private m = this.s.rp2040;
@@ -41,11 +29,9 @@ export class Pico {
   private daRom: () => number;
   private zero = 0;
   private fim = 0;
-  private fila: number[] = [];
-  private fase: 'partida' | 'programa' | 'erro' | 'saindo' | 'livre' = 'partida';
-  private lido = '';
 
   constructor(p: ProgramaPico) {
+    super();
     const { m } = this, mudo = () => {};
     m.logger = { debug: mudo, info: mudo, warn: mudo, error: mudo };
     this.daRom = instalarRom(m);
@@ -56,11 +42,7 @@ export class Pico {
     this.cdc.onDeviceConnected = () => this.mandar('\r');
     m.adc.channelValues[4] = Math.round((0.706 / VCC) * 4095); // 27 °C no sensor interno
     m.i2c.forEach((c, k) => this.ligarI2C(c, k));
-    this.esperar('>>> ');
-    this.mandar(CTRL_A); this.esperar('exit\r\n>');
-    for (const a of p.abas ?? []) { this.mandar(`f=open(${JSON.stringify(a.nome)},'w');f.write(${JSON.stringify(a.codigo)});f.close()${CTRL_D}`); this.esperar('\x04\x04>'); }
-    this.mandar(p.codigo.replaceAll(CTRL_D, '') + CTRL_D); this.esperar('OK');
-    this.fase = 'programa';
+    this.iniciar(p.codigo, p.abas);
     this.zero = this.clock.nanos;
     m.gpio.forEach((g, k) => g.addListener(() => { 
       if (k === 25) this.led13 = g.value === GPIOPinState.High;
@@ -83,17 +65,13 @@ export class Pico {
     if (c) clock.tick(c * NS);
   }
 
-  /** Roda até a placa mandar `texto`; só na partida, antes do instante zero. */
-  private esperar(texto: string) {
-    const { clock } = this, limite = clock.nanos + 20e9;
-    this.lido = '';
-    while (!this.lido.includes(texto)) {
-      if (clock.nanos > limite) throw new Error('O MicroPython não respondeu ao ligar.');
-      this.fim = clock.nanos + 1e6;
-      this.abastecer();
-      for (let k = 0; k < 256; k++) this.passo();
-    }
+  protected partir() {
+    const { clock } = this;
+    this.fim = clock.nanos + 1e6;
+    this.abastecer();
+    while (clock.nanos < this.fim - 1e-3) this.passo();
   }
+  protected gpio(pino: string) { return gp(pino); }
 
   /** Executa até o instante `t`. */
   executarAte(t: number) {
@@ -105,29 +83,7 @@ export class Pico {
   conferirEm(s: number) { this.fim = Math.min(this.fim, this.clock.nanos + s * 1e9); }
 
   // ---- serial, pela USB
-  private mandar(t: string) { this.fila.push(...new TextEncoder().encode(t)); }
   private abastecer() { while (this.fila.length && !this.cdc.txFIFO.full) this.cdc.sendSerialByte(this.fila.shift()!); }
-  receber(b: Uint8Array) { for (const x of b) this.fila.push(x === 10 ? 13 : x); }
-
-  private chegou(x: number) {
-    if (this.fase === 'partida') { this.lido += String.fromCharCode(x); return; }
-    if (this.fase === 'saindo') { if (x === 10) this.fase = 'livre'; return; } // o > do modo cru
-    if (this.fase === 'livre') return this.aoEnviar(x);
-    // No modo cru a placa manda a saída, um EOT, o erro, outro EOT.
-    if (x !== 4) { if (this.fase === 'erro') this.lido += String.fromCharCode(x); if (x !== 13) this.aoEnviar(x); return; }
-    if (this.fase === 'programa') { this.fase = 'erro'; this.lido = ''; return; }
-    this.fase = 'saindo';
-    const onde = [...this.lido.matchAll(/File "([^"]+)", line (\d+)/g)].at(-1), texto = this.lido.trim().split(/\r?\n/).at(-1);
-    if (onde && texto) this.erro = { linha: Number(onde[2]), texto, ...(onde[1] !== '<stdin>' && { aba: onde[1] }) };
-    this.mandar(CTRL_B); // o programa acabou: deixa a linha de comando do Python aberta
-  }
-
-  ligarPeca(sda: string, scl: string, peca: EscravoI2C) {
-    const [d, c] = [gp(sda), gp(scl)];
-    let b = this.barras.find((k) => k.sda === d && k.scl === c);
-    if (!b) this.barras.push(b = { sda: d, scl: c, barra: new BarraI2C() });
-    b.barra.pecas.push(peca);
-  }
 
   // shortcut: o controlador I2C troca bytes inteiros com as peças, com SDA e SCL parados no osciloscópio; mover os pinos quando for estudar o protocolo.
   private ligarI2C(c: RPI2C, k: number) {
@@ -142,7 +98,7 @@ export class Pico {
     c.onReadByte = () => daqui(9, () => c.completeRead(peca?.ler() ?? 0xff));
   }
 
-  private porBits(b: Barra) {
+  private porBits(b: MicroPython['barras'][number]) {
     const alto = (n: number) => this.m.gpio[n].value !== GPIOPinState.Low;
     if (b.barra.passo(alto(b.sda), alto(b.scl))) this.nivel(b.sda, !b.barra.puxa);
   }
