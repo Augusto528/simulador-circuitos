@@ -159,7 +159,7 @@ test('abas: .h e .cpp compilam juntos e o erro aponta a aba e a linha', async ()
 test('depuração: parada, passo por linha, por cima e variáveis', async () => {
   const f = await firmware(PRINCIPAL, ABAS), s = new Simulacao(montar([['uno']], []), f.hex), u = s.uno as Uno;
   u.depuracao = new Depuracao(f.elf);
-  const vars = () => u.depuracao!.mostrar((e, n) => new DataView(u.cpu.data.buffer, e, n)).map((l) => l.replace(/\s+/, ' '));
+  const vars = () => u.depuracao!.mostrar((e, n) => new DataView(u.cpu.data.buffer, e, n), u.cpu.data.length).map((l) => l.replace(/\s+/, ' '));
   const vai = () => { s.rodar(s.circ.t + 0.2); assert.ok(u.pausada, 'não parou'); return `${u.linha!.aba}:${u.linha!.linha}`; };
   u.parar([{ aba: 'sketch', linha: 14 }]); // a chave do loop não gera código: vale a linha 15
   assert.equal(vai(), 'sketch:15');

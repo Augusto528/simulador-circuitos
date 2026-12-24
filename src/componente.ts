@@ -4,7 +4,7 @@ import { compilar, ErroExpressao, numeroDoTexto, RESERVADOS, type Ambiente, type
 import { ABERTO } from './mna.ts';
 import type { Ligacao, Modulo } from './modulos.ts';
 import { TIPOS, type Campo, type Peca, type Pino, type Tipo } from './pecas.ts';
-import type { EscravoI2C } from './uno.ts';
+import type { EscravoI2C } from './i2cPinos.ts';
 
 export class ErroComponente extends Error {
   erros: string[];

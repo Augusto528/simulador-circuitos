@@ -6,11 +6,11 @@ import { grupos, juntarAbas, type Aba } from '../src/compilador.ts';
 const P = new URL('../public/avr/', import.meta.url);
 globalThis.fetch = (async (u: URL | string) => new Response(await readFile(new URL(u)), {
   headers: { 'content-type': String(u).endsWith('.wasm') ? 'application/wasm' : 'text/plain' } })) as typeof fetch;
-export async function firmware(sketch: string, abas: Aba[] = []): Promise<{ hex: string; elf: Uint8Array; flashBytes: number; stderr: string[] }> {
+export async function firmware(sketch: string, abas: Aba[] = [], placa = 'uno'): Promise<{ hex: string; elf: Uint8Array; flashBytes: number; stderr: string[] }> {
   const { buildFirmware } = await import(new URL('firmware-builder.js', P).href), source = juntarAbas(sketch, abas);
-  return buildFirmware({ source, sensors: grupos(source) });
+  return buildFirmware({ source, sensors: grupos(source), placa });
 }
-export const hexDe = async (codigo: string) => (await firmware(codigo)).hex;
+export const hexDe = async (codigo: string, placa?: string) => (await firmware(codigo, [], placa)).hex;
 
 export const perto = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} deveria ser ${b} ± ${tol}`);
 export function montar(pecas: [string, Record<string, number | string>?][], fios: string[]): Projeto {

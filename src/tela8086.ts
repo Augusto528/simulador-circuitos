@@ -110,9 +110,9 @@ export class Tela8086 {
     this.estado.textContent = !u ? 'Toque no número de uma linha para marcar uma parada, ou em Passo para começar pela primeira.'
       : u.pausada ? (l ? `Parado antes da linha ${l.linha}${l.aba === 'sketch' ? '' : ` de ${l.aba}`}.` : 'Parado dentro de uma função do Arduino.') : 'Rodando.';
     const pino = (p: string) => { const { v, r } = u!.saida(p); return `${/^\d+$/.test(p) ? `D${p}` : p}`.padEnd(4) + (r > 1e4 ? (v ? 'pull-up' : 'entrada') : v ? 'HIGH' : 'LOW').padEnd(8); };
-    const pinos = [...Array.from({ length: 14 }, (_, i) => String(i)), ...Array.from({ length: 6 }, (_, i) => `A${i}`)];
-    this.portas.textContent = u ? Array.from({ length: 7 }, (_, i) => pinos.filter((_, k) => k % 7 === i).map(pino).join(' ')).join('\n') : '';
-    const v = u?.depuracao?.mostrar((e, n) => new DataView(u.cpu.data.buffer, u.cpu.data.byteOffset + e, n)) ?? [];
+    const pinos = u ? Object.keys(u.chip.pinos).sort((a, b) => Number(isNaN(+a)) - Number(isNaN(+b)) || a.localeCompare(b, 'pt', { numeric: true })) : [], L = Math.ceil(pinos.length / 3);
+    this.portas.textContent = Array.from({ length: L }, (_, i) => pinos.filter((_, k) => k % L === i).map(pino).join(' ')).join('\n');
+    const v = u?.depuracao?.mostrar((e, n) => new DataView(u.cpu.data.buffer, u.cpu.data.byteOffset + e, n), u.cpu.data.length) ?? [];
     this.mem.textContent = !u ? '' : v.length ? v.join('\n') : 'O sketch não tem variáveis globais. As locais não aparecem aqui.';
   }
 

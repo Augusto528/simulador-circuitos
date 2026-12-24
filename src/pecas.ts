@@ -67,6 +67,19 @@ const pinosUno: Pino[] = [
   ...['3V3', '5V', 'GND2', 'GND3', '', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'].map((n, i) => ({ n, x: -60 + 20 * i, y: 100 })).filter((p) => p.n),
 ];
 
+/** O Mega com as duas fileiras de 22 a 53 na ponta, como na placa; os 5 V repetidos, AREF e as cópias de SDA e SCL ficam de fora. */
+const pinosMega: Pino[] = [
+  ...['GND', '13', '12', '11', '10', '9', '8', '7', '6', '5', '4', '3', '2', '1', '0', '', '14', '15', '16', '17', '18', '19', '20', '21'].map((n, i) => ({ n, x: -260 + 20 * i, y: -180 })),
+  ...['3V3', '5V', 'GND2', 'GND3', '', ...Array.from({ length: 16 }, (_, i) => `A${i}`)].map((n, i) => ({ n, x: -200 + 20 * i, y: 180 })),
+  ...Array.from({ length: 32 }, (_, i) => ({ n: String(22 + i), x: 240 + 20 * (i % 2), y: -140 + 20 * (i >> 1) })), { n: 'GND4', x: 240, y: 180 }, { n: 'GND5', x: 260, y: 180 },
+].filter((p) => p.n);
+/** O chip de 8 pinos, visto de cima com a marca à esquerda. O pino 1 é o reset e fica sem ligação. */
+const pinosTiny: Pino[] = [
+  ...['VCC', 'PB2', 'PB1', 'PB0'].map((n, i) => ({ n, x: -60 + 40 * i, y: -60 })),
+  ...['PB3', 'PB4', 'GND'].map((n, i) => ({ n, x: -20 + 40 * i, y: 60 })),
+];
+const furosMega = pinosMega.map((p) => (Number(p.n) >= 22 ? `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia" x="${p.x + (Number(p.n) % 2 ? 16 : -16)}" y="${p.y + 3}">${p.n}</text>` : p.n === 'GND4' ? `<rect class="furo" x="233" y="173" width="14" height="14" rx="2"/><text class="serigrafia" style="font-size:8.8px" x="250" y="205">GND</text>` : p.n === 'GND5' ? '<rect class="furo" x="253" y="173" width="14" height="14" rx="2"/>' : null)).filter(Boolean).join('');
+
 /** O Pico deitado, com a USB à esquerda, na ordem dos 40 pinos de verdade; RUN, 3V3_EN e ADC_VREF ficam sem ligação. */
 const pinosPico: Pino[] = [
   ...['VBUS', '', 'GND', '', '3V3', '', 'GP28', 'GND2', 'GP27', 'GP26', '', 'GP22', 'GND3', 'GP21', 'GP20', 'GP19', 'GP18', 'GND4', 'GP17', 'GP16'].map((n, i) => ({ n, x: -200 + 20 * i, y: -60 })),
@@ -316,6 +329,21 @@ export const TIPOS: Record<string, Tipo> = {
     desenho: (_, l) =>
       `<rect class="placa" x="-160" y="-58" width="320" height="116" rx="8"/><rect class="usb" x="-172" y="-16" width="40" height="32" rx="3"/><rect class="chip" x="-26" y="-18" width="36" height="36" rx="3"/>
        <text class="serigrafia grande" style="font-size:20px" x="80" y="7">NANO</text><circle cx="-90" cy="0" r="5" stroke="none" fill="${l?.led13 ? '#ffb02e' : '#35524b'}"/><text class="serigrafia" x="-78" y="4" style="text-anchor:start">L (13)</text>` + furos(pinosNano),
+    elementos: () => [],
+  },
+  mega: {
+    nome: 'Arduino Mega 2560', grupo: 'Placas', placa: true, pinos: pinosMega, campos: [], caixa: [-280, -164, 500, 328],
+    desenho: (_, l) =>
+      `<rect class="placa" x="-280" y="-196" width="574" height="410" rx="12"/><rect class="usb" x="-294" y="-120" width="60" height="52" rx="3"/><rect class="usb" x="-294" y="70" width="56" height="44" rx="3"/><rect class="chip" x="-60" y="-50" width="100" height="100" rx="4"/>
+       <text class="serigrafia grande" x="110" y="-80">MEGA</text><text class="serigrafia" x="110" y="-60">ATmega2560</text><circle cx="-150" cy="-110" r="5" stroke="none" fill="${l?.led13 ? '#ffb02e' : '#35524b'}"/><text class="serigrafia" x="-138" y="-106" style="text-anchor:start">L (13)</text>` +
+      furosMega + furos(pinosMega.filter((p) => !(Number(p.n) >= 22) && p.n !== 'GND4' && p.n !== 'GND5')),
+    elementos: () => [],
+  },
+  tiny: {
+    nome: 'ATtiny85', grupo: 'Placas', placa: true, pinos: pinosTiny, campos: [], caixa: [-90, -44, 180, 88],
+    desenho: () =>
+      `<path class="perna" d="M-60-40V-60M-20-40V-60M20-40V-60M60-40V-60M-60 40V60M-20 40V60M20 40V60M60 40V60"/><rect class="chip" style="stroke:#7c8f99" x="-86" y="-42" width="172" height="84" rx="5"/><path class="marca" d="M-86-10A10 10 0 0 1-86 10"/>
+       <text class="serigrafia grande" style="font-size:19px;letter-spacing:1px" x="4" y="7">ATtiny85</text>` + pinosTiny.map((p) => `<rect class="furo" x="${p.x - 7}" y="${p.y - 7}" width="14" height="14" rx="2"/><text class="serigrafia" x="${p.x}" y="${p.y < 0 ? -27 : 34}">${p.n}</text>`).join('') + '<text class="serigrafia" style="opacity:.6" x="-60" y="34">RESET</text>',
     elementos: () => [],
   },
   pico: {

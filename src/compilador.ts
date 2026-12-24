@@ -1,4 +1,6 @@
-// Compila o sketch do Uno no próprio aparelho (avr-gcc em WebAssembly).
+// Compila o sketch da placa no próprio aparelho (avr-gcc em WebAssembly).
+import { CHIPS } from './chips.ts';
+
 export interface ErroLinha { linha: number; texto: string; /** Nome da aba; sem ele, o sketch. */ aba?: string }
 export interface Aba { nome: string; codigo: string }
 export const NOME_ABA = /^[A-Za-z_][\w-]*\.(?:h|cpp|py)$/;
@@ -68,25 +70,38 @@ export function lerMensagens(texto: string, tipo: 'error' | 'warning'): ErroLinh
   return [...texto.matchAll(re)].map((m) => ({ linha: Number(m[2]), texto: m[3], ...(m[1] !== 'sketch' && { aba: m[1] }) }));
 }
 
-let ultimo: { codigo: string; r: Compilado } | undefined;
+/** O que não cabe ou não existe no ATtiny85, com a saída. */
+const FORA_DO_TINY: [RegExp, string][] = [
+  [/#\s*include\s*[<"]Servo\.h/, 'A biblioteca Servo usa um timer de 16 bits, que o ATtiny85 não tem.'],
+  [/#\s*include\s*[<"](?:Adafruit_(?:SSD1306|GFX|BMP085)|VL53L0X|Firmata|SPI)\.h/, 'Esta biblioteca não cabe no ATtiny85, que tem 512 bytes de RAM. Use uma placa maior.'],
+  [/\bSerial\s*\./, 'O ATtiny85 não tem porta serial. Mostre o valor num LED, num LCD por I2C ou no osciloscópio.'],
+];
+function foraDoTiny(sketch: string, abas: Aba[]): ErroLinha[] {
+  return [{ nome: 'sketch', codigo: sketch }, ...abas].flatMap((a) => a.codigo.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, apagar).split('\n').flatMap((l, i) => FORA_DO_TINY.filter(([re]) => re.test(l)).map(([, texto]) => ({ linha: i + 1, texto, ...(a.nome !== 'sketch' && { aba: a.nome }) }))));
+}
 
-export async function compilar(sketch: string, abas: Aba[] = []): Promise<Compilado> {
+let ultimo: { codigo: string; placa: string; r: Compilado } | undefined;
+
+export async function compilar(sketch: string, abas: Aba[] = [], tipo = 'uno'): Promise<Compilado> {
+  const chip = CHIPS[tipo], placa = tipo === 'nano' ? 'uno' : tipo;
+  const fora = placa === 'tiny' ? foraDoTiny(sketch, abas) : [];
+  if (fora.length) return { ok: false, erros: fora, bruto: '' };
   const codigo = juntarAbas(sketch, abas);
-  if (ultimo?.codigo === codigo) return ultimo.r;
+  if (ultimo?.codigo === codigo && ultimo.placa === placa) return ultimo.r;
   const base = new URL('/avr/', location.href).href;
   const { compile } = await import(/* @vite-ignore */ `${base}index.js`);
   let r: Compilado;
   try {
-    const s = await compile({ source: codigo, sensors: grupos(codigo), assetsBase: base });
+    const s = await compile({ source: codigo, sensors: grupos(codigo), placa, assetsBase: base });
     const msg = s.stderr.join('\n');
     const erros = lerMensagens(msg, 'error');
     if (erros.length) r = { ok: false, erros, bruto: msg };
-    else if (!s.fitsTarget) r = { ok: false, erros: [], bruto: `O programa tem ${s.flashBytes} bytes e o Uno comporta 32.256.` };
+    else if (!s.fitsTarget) r = { ok: false, erros: [], bruto: `O programa tem ${s.flashBytes} bytes e o ${chip.placa} comporta ${chip.sketch.toLocaleString('pt-BR')}.` };
     else r = { ok: true, hex: s.hex, elf: s.elf, bytes: s.flashBytes, ms: s.timings.totalMs, avisos: lerMensagens(msg, 'warning') };
   } catch (e) {
     const bruto = String((e as Error)?.message ?? e);
     r = { ok: false, erros: lerMensagens(bruto, 'error'), bruto };
   }
-  if (r.ok) ultimo = { codigo, r };
+  if (r.ok) ultimo = { codigo, placa, r };
   return r;
 }

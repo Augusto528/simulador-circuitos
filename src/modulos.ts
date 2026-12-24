@@ -1,6 +1,6 @@
 // Módulos digitais: leem a tensão dos pinos a cada passo do circuito e respondem por eles, como o circuito integrado de verdade.
 import { ABERTO, FECHADO } from './mna.ts';
-import type { EscravoI2C } from './uno.ts';
+import type { EscravoI2C } from './i2cPinos.ts';
 
 export interface Ligacao {
   v: (pino: string) => number;

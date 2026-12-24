@@ -12,7 +12,7 @@ import type { Programa } from './montador.ts';
 import { Pico, type ProgramaPico } from './pico.ts';
 
 /** Pinos de alimentação das placas; VBUS são os 5 V da USB no Pico. */
-export const ALIMENTA: Record<string, number> = { '5V': 5, VBUS: 5, '3V3': 3.3 };
+export const ALIMENTA: Record<string, number> = { '5V': 5, VBUS: 5, VCC: 5, '3V3': 3.3 };
 const PASSO_MAX = 50e-6;
 const chave = (peca: string, pino: string) => `${peca}.${pino}`;
 
@@ -70,7 +70,7 @@ export class Simulacao {
     let nos = total;
     const els: Elemento[] = [];
     const uno = p.pecas.find((q) => TIPOS[q.tipo].placa);
-    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom) : 'firmware' in programa ? new Pico(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
+    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom, uno.tipo) : 'firmware' in programa ? new Pico(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
     const ligados = new Set(p.fios.flatMap((f) => [chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino)]));
 
     for (const q of p.pecas) {
@@ -101,8 +101,8 @@ export class Simulacao {
     const modulos = [...this.modulos.values()].filter((m) => m.passo);
     this.circ.aoPassar = (h) => { this.registrar(h); for (const m of modulos) m.passo!(this.circ.t, h); };
     if (this.uno instanceof Uno && uno) {
-      const no2 = (id: string, a: string, b: string) => no.get(chave(id, a)) === no.get(chave(uno.id, b));
-      const noFio = [...this.modulos].flatMap(([id, m]) => (m.i2c && no2(id, 'SDA', 'A4') && no2(id, 'SCL', 'A5') ? [m.i2c] : []));
+      const { chip } = this.uno, no2 = (id: string, a: string, b: string) => no.get(chave(id, a)) === no.get(chave(uno.id, b));
+      const noFio = [...this.modulos].flatMap(([id, m]) => (m.i2c && no2(id, 'SDA', chip.sda) && no2(id, 'SCL', chip.scl) ? [m.i2c] : []));
       this.uno.i2c = () => noFio;
     }
     if (this.uno instanceof Pico && uno) {
@@ -275,7 +275,7 @@ export class Simulacao {
       const i = Math.abs(this.circ.els[el].i0);
       if (pico && this.circ.tensao(no) > 3.7) this.avisos.add(`${pino} do Pico recebeu mais de 3,3 V. Na bancada isso queima a placa: use um divisor de tensão.`);
       if (pico && i > 0.012) this.avisos.add(`${pino} do Pico passou de 12 mA, o máximo que ele fornece. Aumente o resistor ou use um transistor.`);
-      if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} do Arduino passou de 40 mA, o limite do ATmega328P.`);
+      if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} passou de 40 mA, o limite do ${(this.uno as Uno).chip.nome}.`);
     }
   }
 

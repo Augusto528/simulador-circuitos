@@ -1,6 +1,6 @@
 # Simulador
 
-App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno compilado no próprio aparelho.
+App Android offline, feito do zero: circuito analógico ao vivo e placas programadas no próprio aparelho (Arduino Uno, Nano e Mega, ATtiny85, Raspberry Pi Pico e 8086).
 
 ![Tela inicial](docs/inicio.png)
 
@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ## Versões
 
+- **1.8** (24/12/2026): Arduino Mega 2560 (54 pinos digitais, 16 analógicos, seis timers, seis interrupções, 256 KB) e ATtiny85 (8 MHz, PWM, analógico, tom, EEPROM e I2C nos pinos), os dois compilados sem internet. Um exemplo de cada.
 - **1.7** (24/12/2026): Raspberry Pi Pico com MicroPython 1.26, sem internet: pinos em 3,3 V com aviso de tensão e corrente demais, conversor analógico, PWM, I2C, DHT22, OLED, arquivos .py em abas, erro com a linha e linha de comando do Python quando o programa acaba. Três exemplos.
 - **1.6** (24/12/2026): visual novo. Tela inicial com um osciloscópio vivo (mexa no resistor e abra o circuito), exemplos em três grupos, trilha do curso por período com o progresso, calculadoras por área, miniaturas das lições com o resultado de verdade, tema claro e escuro refeitos e ícone novo.
 - **1.5** (24/12/2026): eletromagnetismo, comunicações e Laboratório de Controle: quinze calculadoras (linhas de campo, método numérico, bobinas, circuito magnético, ondas planas, refração, carta de Smith, reflexões em cabos, guias, fibra, rádio, AM e FM, modulação digital, códigos de linha, tráfego); gerador com ondas AM e FM; 34 lições e 85 exercícios de seis disciplinas.

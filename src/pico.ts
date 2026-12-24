@@ -2,7 +2,7 @@
 import { GPIOPinState, Simulator, USBCDC, type RPI2C } from 'rp2040js';
 import type { Aba } from './compilador.ts';
 import { instalarRom } from './romPico.ts';
-import type { EscravoI2C } from './uno.ts';
+import { BarraI2C, type EscravoI2C } from './i2cPinos.ts';
 
 const NS = 8; // um ciclo a 125 MHz
 const VCC = 3.3;
@@ -17,8 +17,7 @@ export const carregarFirmware = () => (firmware ??= fetch(new URL('/pico/micropy
 
 export interface ProgramaPico { firmware: Uint8Array; codigo: string; abas?: Aba[] }
 
-/** SDA e SCL com peças, e onde está a conversa quando ela é feita pino a pino. */
-interface Barra { sda: number; scl: number; pecas: EscravoI2C[]; d: boolean; c: boolean; n: number; byte: number; fase: 'endereco' | 'escrever' | 'ler'; peca?: EscravoI2C; puxa: boolean }
+interface Barra { sda: number; scl: number; barra: BarraI2C }
 
 /** Número do GPIO de um pino da placa. */
 const gp = (pino: string) => Number(pino.slice(2));
@@ -126,8 +125,8 @@ export class Pico {
   ligarPeca(sda: string, scl: string, peca: EscravoI2C) {
     const [d, c] = [gp(sda), gp(scl)];
     let b = this.barras.find((k) => k.sda === d && k.scl === c);
-    if (!b) this.barras.push(b = { sda: d, scl: c, pecas: [], d: true, c: true, n: -1, byte: 0, fase: 'endereco', puxa: false });
-    b.pecas.push(peca);
+    if (!b) this.barras.push(b = { sda: d, scl: c, barra: new BarraI2C() });
+    b.barra.pecas.push(peca);
   }
 
   // shortcut: o controlador I2C troca bytes inteiros com as peças, com SDA e SCL parados no osciloscópio; mover os pinos quando for estudar o protocolo.
@@ -138,39 +137,14 @@ export class Pico {
     const daqui2 = (n: number, resto: number) => gpio[n].functionSelect === F_I2C && n % 4 === 2 * k + resto;
     c.onStart = () => daqui(1, () => c.completeStart());
     c.onStop = () => { peca = undefined; daqui(1, () => c.completeStop()); };
-    c.onConnect = (end, modo) => daqui(9, () => { peca = this.barras.filter((b) => daqui2(b.sda, 0) && daqui2(b.scl, 1)).flatMap((b) => b.pecas).find((q) => q.inicio(end, modo === 0)); c.completeConnect(!!peca); });
+    c.onConnect = (end, modo) => daqui(9, () => { peca = this.barras.filter((b) => daqui2(b.sda, 0) && daqui2(b.scl, 1)).flatMap((b) => b.barra.pecas).find((q) => q.inicio(end, modo === 0)); c.completeConnect(!!peca); });
     c.onWriteByte = (b) => daqui(9, () => c.completeWrite(peca?.escrever(b) ?? false));
     c.onReadByte = () => daqui(9, () => c.completeRead(peca?.ler() ?? 0xff));
   }
 
-  /** Lado das peças no I2C feito pino a pino: SoftI2C e a busca de endereços, que o MicroPython faz assim. */
   private porBits(b: Barra) {
-    const alto = (n: number) => this.m.gpio[n].value !== GPIOPinState.Low, [d, c] = [alto(b.sda), alto(b.scl)], [d0, c0] = [b.d, b.c];
-    b.d = d; b.c = c;
-    if (c && c0) { // SDA mexeu com SCL em 1: começo ou fim
-      if (d0 && !d) { b.n = 0; b.byte = 0; b.fase = 'endereco'; b.peca = undefined; }
-      else if (d && !d0) { b.n = -1; b.peca = undefined; }
-      return;
-    }
-    if (c === c0 || b.n < 0) return;
-    if (c) { // subida: vale o bit
-      if (b.n < 8 && b.fase !== 'ler') b.byte = (b.byte << 1) | Number(d);
-      if (b.n === 8 && b.fase === 'ler' && d) b.n = -2; // sem confirmação: a leitura acabou
-      b.n++;
-      return;
-    }
-    let puxa = false; // descida: a peça prepara o próximo bit
-    if (b.n === 8 && b.fase !== 'ler') {
-      if (b.fase === 'endereco') { b.peca = b.pecas.find((q) => q.inicio(b.byte >> 1, !(b.byte & 1))); puxa = !!b.peca; }
-      else puxa = !!b.peca?.escrever(b.byte);
-      if (!puxa) b.peca = undefined;
-    } else if (b.n >= 9) {
-      if (b.fase === 'endereco') b.fase = b.byte & 1 ? 'ler' : 'escrever';
-      b.n = 0; b.byte = b.fase === 'ler' ? b.peca?.ler() ?? 0xff : 0;
-    }
-    if (b.fase === 'ler' && b.n < 8) puxa = !((b.byte >> (7 - b.n)) & 1);
-    b.puxa = puxa;
-    this.nivel(b.sda, !puxa);
+    const alto = (n: number) => this.m.gpio[n].value !== GPIOPinState.Low;
+    if (b.barra.passo(alto(b.sda), alto(b.scl))) this.nivel(b.sda, !b.barra.puxa);
   }
 
   // ---- pinos
@@ -187,7 +161,7 @@ export class Pico {
     const n = gp(pino);
     if (n >= 26) this.m.adc.channelValues[n - 26] = Math.round(Math.min(1, Math.max(0, v / VCC)) * 4095);
     if (this.m.gpio[n].value <= GPIOPinState.High) return; // saída: já lê o que ela mesma escreve
-    if (this.barras.some((b) => b.puxa && b.sda === n)) return this.nivel(n, false);
+    if (this.barras.some((b) => b.barra.puxa && b.sda === n)) return this.nivel(n, false);
     if (v >= 2 || v <= 0.8) this.nivel(n, v >= 2);
   }
   private nivel(n: number, x: boolean) { if (x !== this.niveis[n]) this.m.gpio[n].setInputValue(this.niveis[n] = x); }

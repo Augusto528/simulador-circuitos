@@ -9,6 +9,7 @@ export class Depuracao {
   linhas = new Map<number, LinhaCod>();
   variaveis: Variavel[] = [];
   private tipos = new Map<string, string>();
+  private fimRam = 0;
   private ler: Ler = () => new DataView(new ArrayBuffer(0));
 
   constructor(elf: Uint8Array) {
@@ -38,7 +39,7 @@ export class Depuracao {
       if (!v || ![0x20, 0x26, 0x28].includes(tipo)) continue; // N_GSYM, N_STSYM, N_LCSYM
       const end = (tipo === 0x20 ? simbolo.get(v[1]) : valor) ?? 0;
       // Na RAM; o que ficou na flash (PROGMEM) não entra.
-      if (end >= 0x800100 && !this.variaveis.some((k) => k.end === end - 0x800000)) this.variaveis.push({ nome: v[1], end: end - 0x800000, tipo: v[3] });
+      if (end >= 0x800060 && !this.variaveis.some((k) => k.end === end - 0x800000)) this.variaveis.push({ nome: v[1], end: end - 0x800000, tipo: v[3] });
     }
     this.variaveis.sort((a, b) => a.nome.localeCompare(b.nome));
   }
@@ -91,13 +92,13 @@ export class Depuracao {
 
   private texto(end: number, max: number) {
     let s = '';
-    for (let i = 0, c; i < max && end + i < 0x900 && (c = this.ler(end + i, 1).getUint8(0)); i++) s += String.fromCharCode(c);
+    for (let i = 0, c; i < max && end + i < this.fimRam && (c = this.ler(end + i, 1).getUint8(0)); i++) s += String.fromCharCode(c);
     return JSON.stringify(s);
   }
 
   /** Uma linha por variável, com o valor agora. */
-  mostrar(ler: Ler): string[] {
-    this.ler = ler;
+  mostrar(ler: Ler, fimRam: number): string[] {
+    this.ler = ler; this.fimRam = fimRam;
     return this.variaveis.flatMap((v) => {
       const t = this.tipo(v.tipo);
       // Objetos de biblioteca (Serial, Servo) só encheriam a lista.

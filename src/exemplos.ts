@@ -328,6 +328,51 @@ while True:
     print("%.2f V, brilho %d %%" % (x * 3.3 / 65535, x * 100 // 65535))
     time.sleep(0.2)
 `;
+const BARRA = `// Barra de LEDs no Mega: gire o potenciômetro. O A8 não existe no Uno.
+const int LEDS = 5;   // pinos 23, 29, 35, 41 e 47
+
+void setup() {
+  Serial.begin(9600);
+  for (int i = 0; i < LEDS; i++) pinMode(23 + 6 * i, OUTPUT);
+}
+
+void loop() {
+  int lido = analogRead(A8);
+  int acesos = map(lido, 0, 1024, 0, LEDS + 1);
+  for (int i = 0; i < LEDS; i++) digitalWrite(23 + 6 * i, i < acesos);
+  Serial.print(lido);
+  Serial.print(" -> ");
+  Serial.println(acesos);
+  delay(100);
+}
+`;
+const TINY_LCD = `// ATtiny85: LM35 no PB4 e LCD por I2C (SDA no PB0, SCL no PB2).
+// Mude a temperatura tocando no sensor. O chip roda a 8 MHz.
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+const int LED = 1;   // PB1, com PWM
+
+void setup() {
+  pinMode(LED, OUTPUT);
+  lcd.init();
+  lcd.backlight();
+  lcd.print("ATtiny85");
+  analogReference(INTERNAL);   // 1,1 V: cada passo vale 1,07 mV
+}
+
+void loop() {
+  int soma = 0;
+  for (byte i = 0; i < 8; i++) soma += analogRead(A2);   // A2 fica no PB4
+  float temperatura = soma / 8.0 * 110.0 / 1024;
+  lcd.setCursor(0, 1);
+  lcd.print(temperatura, 1);
+  lcd.print(" C  ");
+  analogWrite(LED, constrain(map(temperatura, 20, 50, 0, 255), 0, 255));
+  delay(200);
+}
+`;
 const PICO_TEMPERATURA = `# DHT22 no GP22 e OLED no I2C 0 (SDA no GP4, SCL no GP5)
 from machine import I2C, Pin
 from ssd1306 import SSD1306_I2C
@@ -356,6 +401,11 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'circuitos' | 'digital'; so
   { grupo: 'arduino', sobre: 'Entrada analógica e monitor serial', projeto: () => monta('Potenciômetro na serial', [['uno', 0, 0], ['pot', 0, 190]], ['uno1.5V pot1.a', 'uno1.GND3 pot1.b', 'uno1.A0 pot1.cursor'], { codigo: POT }) },
   { grupo: 'arduino', sobre: 'PWM com Arduino Nano', projeto: () => monta('Cores com LED RGB', [['nano', 0, 0], ['resistor', -200, 130, 1, { r: 220 }], ['resistor', -100, 130, 1, { r: 220 }], ['resistor', 0, 130, 1, { r: 220 }], ['rgb', 160, 230]],
     ['nano1.11 resistor1.a', 'nano1.10 resistor2.a', 'nano1.9 resistor3.a', 'resistor1.b rgb1.B', 'resistor2.b rgb1.G', 'resistor3.b rgb1.R', 'nano1.GND2 rgb1.K 80,90 200,90'], { codigo: RGB }) },
+  { grupo: 'arduino', sobre: 'Arduino Mega: cinco LEDs e um potenciômetro no A8', projeto: () => monta('Barra de LEDs no Mega', [['mega', 0, 0], ['pot', 60, 290], ...[0, 1, 2, 3, 4].map((i): P => ['resistor', 380, 60 * i - 140, 0, { r: 220 }]), ...[0, 1, 2, 3, 4].map((i): P => ['led', 500, 60 * i - 140, 0, { cor: i < 3 ? 'verde' : i < 4 ? 'amarelo' : 'vermelho' }])],
+    ['mega1.A8 pot1.cursor', 'mega1.5V pot1.a -180,290', 'mega1.GND2 pot1.b -160,340 120,340 120,290', ...[0, 1, 2, 3, 4].flatMap((i) => [`mega1.${23 + 6 * i} resistor${i + 1}.a`, `resistor${i + 1}.b led${i + 1}.a`, i < 4 ? `led${i + 1}.b led${i + 2}.b` : 'led5.b mega1.GND5 540,230 260,230'])], { codigo: BARRA }) },
+  { grupo: 'arduino', sobre: 'ATtiny85: LM35 e LCD por I2C num chip de 8 pinos', projeto: () => monta('Termômetro com ATtiny85', [['tiny', 0, 0], ['lm35', 20, 180, 2], ['lcdi2c', 340, 60], ['resistor', 20, -200, 3, { r: 330 }], ['led', 100, -260]],
+    ['tiny1.PB4 lm351.OUT', 'tiny1.VCC lm351.VS -60,-90 -130,-90 -130,240 60,240', 'tiny1.GND lm351.GND 60,100 -20,100', 'tiny1.PB1 resistor1.a', 'resistor1.b led1.a 20,-260', 'led1.b lcdi2c1.GND 140,-40 200,-40',
+      'tiny1.PB0 lcdi2c1.SDA 60,-80 240,-80', 'tiny1.PB2 lcdi2c1.SCL -20,-110 260,-110', 'tiny1.VCC lcdi2c1.VCC -60,-140 220,-140', 'tiny1.GND lcdi2c1.GND 140,60 140,-40 200,-40'], { codigo: TINY_LCD }) },
   { grupo: 'pico', sobre: 'Primeiro programa em MicroPython', projeto: () => monta('Pico: pisca LED', [['pico', 0, 0], ['resistor', 180, 160, 1, { r: 220 }], ['led', 180, 260, 1]],
     ['pico1.GP15 resistor1.a', 'resistor1.b led1.a', 'led1.b pico1.GND8 140,300'], { codigo: PICO_PISCA }) },
   { grupo: 'pico', sobre: 'Entrada analógica e PWM: gire o potenciômetro', projeto: () => monta('Pico: brilho do LED', [['pico', 0, 0], ['pot', -20, -190, 2], ['resistor', 180, 160, 1, { r: 220 }], ['led', 180, 260, 1], ['canal', 280, 210, 1]],

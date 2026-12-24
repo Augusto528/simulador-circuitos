@@ -24,6 +24,7 @@ import { MAX_CANAIS, MAX_SONDAS, TIPOS } from './pecas.ts';
 import { lerProjeto, novoProjeto, type Projeto } from './projeto.ts';
 import { doDos, montar, type Programa } from './montador.ts';
 import { Simulacao } from './simulacao.ts';
+import { CHIPS } from './chips.ts';
 import { Uno } from './uno.ts';
 import { assembly, depuravel, linhasParadas, marcarLinha, Tela8086 } from './tela8086.ts';
 import { lerValor, mostrarValor } from './valor.ts';
@@ -313,13 +314,14 @@ async function rodar(passoAPasso = false) {
     compilando = true;
     $('#rodar').textContent = 'Compilando…';
     $<HTMLButtonElement>('#rodar').disabled = true;
-    const r = await compilar(projeto.codigo, projeto.abas);
+    const { tipo } = projeto.pecas.find((q) => TIPOS[q.tipo].placa)!, r = await compilar(projeto.codigo, projeto.abas, tipo);
     compilando = false;
     $<HTMLButtonElement>('#rodar').disabled = false;
     $('#rodar').textContent = 'Rodar';
     if (alvo !== projeto) return; // trocou de projeto enquanto compilava
     if (!r.ok) { mostrarErros(r.erros, r.bruto); avisar('O código não compilou. Toque num erro para ir até a linha.'); aba('codigo'); return; }
     programa = r.hex; elf = r.elf;
+    if (eeprom.memory.length !== CHIPS[tipo].eeprom) eeprom = new EEPROMMemoryBackend(CHIPS[tipo].eeprom);
     serial = ''; decod.d = new TextDecoder(); $('#saida').textContent = '';
     $('#salvo').title = `${r.bytes} bytes, ${Math.round(r.ms)} ms`;
   } else if (!projeto.pecas.length) return avisar('Coloque um componente para começar.');
@@ -401,7 +403,7 @@ for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
   for (const [k, t] of Object.entries(TIPOS)) {
     if (t.grupo !== grupo) continue;
     const b = document.createElement('button');
-    b.innerHTML = `<svg viewBox="${t.placa ? k === 'm8086' ? '-190 -115 380 230' : k === 'pico' ? '-240 -115 450 230' : '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : t.modulo || k === 'teclado' ? `${t.caixa[0] - 12} ${Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) - 14} ${t.caixa[2] + 24} ${Math.max(...t.pinos.map((q) => q.y), t.caixa[1] + t.caixa[3]) - Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) + 28}` : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
+    b.innerHTML = `<svg viewBox="${t.placa ? k === 'm8086' ? '-190 -115 380 230' : k === 'pico' ? '-240 -115 450 230' : k === 'mega' ? '-300 -205 600 430' : k === 'tiny' ? '-100 -80 200 160' : '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : t.modulo || k === 'teclado' ? `${t.caixa[0] - 12} ${Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) - 14} ${t.caixa[2] + 24} ${Math.max(...t.pinos.map((q) => q.y), t.caixa[1] + t.caixa[3]) - Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) + 28}` : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
     b.onclick = () => {
       if (t.placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita uma placa por projeto.');
       if (k === 'canal' && projeto.pecas.filter((q) => q.tipo === 'canal').length >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);
