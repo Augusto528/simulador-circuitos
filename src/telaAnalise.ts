@@ -41,7 +41,7 @@ export class TelaAnalise {
     this.marcar = marcar; this.criar = criar;
     this.corpo = raiz.querySelector('.conteudo')!;
     this.botoes = [...raiz.querySelectorAll<HTMLButtonElement>('.modos button')];
-    for (const b of this.botoes) b.onclick = () => { this.modo = b.dataset.modo as Modo; this.mostrar(this.p); };
+    for (const b of this.botoes) b.onclick = () => { this.modo = b.dataset.modo as Modo; this.mostrar(this.p); this.corpo.scrollTop = 0; b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); };
   }
 
   mostrar(p: Projeto) {
@@ -249,6 +249,8 @@ function diagrama(cv: HTMLCanvasElement, fs: { nome: string; cor: string; v: Cx;
     g.strokeStyle = '#1f3850';
     for (const r of [0.5, 1]) { g.beginPath(); g.arc(X, Y, R * r, 0, 7); g.stroke(); }
     linha(g, X - R - 12, Y, X + R + 12, Y, '#4a6a88'); linha(g, X, Y - R - 12, X, Y + R + 12, '#4a6a88');
+    // Pontas que caem juntas dividem um rótulo; rótulos que se cobrem são afastados.
+    const rotulos: { chave: 'v' | 'i'; x: number; y: number; ang: number; nomes: { nome: string; cor: string }[] }[] = [];
     for (const chave of ['v', 'i'] as const) {
       const maior = Math.max(...fs.map((l) => modulo(l[chave] ?? cx(0))));
       if (!(maior > 1e-12)) continue;
@@ -260,11 +262,22 @@ function diagrama(cv: HTMLCanvasElement, fs: { nome: string; cor: string; v: Cx;
         linha(g, X, Y, x, y, l.cor);
         g.setLineDash([]); g.fillStyle = l.cor;
         g.beginPath(); g.moveTo(x, y); for (const d of [2.7, -2.7]) g.lineTo(x + 11 * Math.cos(ang + d), y + 11 * Math.sin(ang + d)); g.fill();
-        g.textAlign = Math.cos(ang) < -0.3 ? 'right' : 'left';
-        g.fillText(`${chave === 'v' ? 'V' : 'I'} ${l.nome}`, x + 7 * Math.cos(ang), y + 14 * Math.sin(ang) + 4);
+        const junto = rotulos.find((r) => r.chave === chave && Math.hypot(r.x - x, r.y - y) < 12);
+        if (junto) junto.nomes.push(l); else rotulos.push({ chave, x, y, ang, nomes: [l] });
       }
     }
-    g.textAlign = 'left';
+    const caixas: { x: number; y: number; l: number }[] = [];
+    for (const r of rotulos) {
+      const partes = [{ nome: r.chave === 'v' ? 'V' : 'I', cor: '#dceaf7' }, ...r.nomes].map((q) => ({ ...q, l: g.measureText(`${q.nome} `).width }));
+      const larg = partes.reduce((s, q) => s + q.l, 0), c = Math.cos(r.ang);
+      let x = Math.max(6, Math.min(w - larg - 2, r.x + 7 * c - (c < -0.3 ? larg : 0)));
+      const livre = (y: number) => y > 14 && y < alt - 4 && caixas.every((q) => Math.abs(q.y - y) >= 17 || x >= q.x + q.l || q.x >= x + larg);
+      const y0 = r.y + 14 * Math.sin(r.ang) + 4, lado = Math.sin(r.ang) > 0 ? 1 : -1;
+      const y = [0, 1, -1, 2, -2, 3, -3, 4, -4].map((k) => y0 + 17 * k * lado).find(livre) ?? y0;
+      caixas.push({ x, y, l: larg });
+      g.fillStyle = '#0b1622cc'; g.fillRect(x - 3, y - 13, larg + 2, 17);
+      for (const q of partes) { g.fillStyle = q.cor; g.fillText(q.nome, x, y); x += q.l; }
+    }
   });
 }
 

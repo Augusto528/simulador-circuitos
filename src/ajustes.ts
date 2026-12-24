@@ -55,6 +55,7 @@ function aplicar() {
 // A orientação vem da tela, não da janela: o teclado aberto encolhe a janela e não pode trocar a disposição.
 function dispor() {
   const emPe = screen.orientation?.type.startsWith('portrait') ?? innerHeight > innerWidth;
+  document.documentElement.toggleAttribute('data-deitado', !emPe);
   document.documentElement.dataset.modo = emPe ? (innerWidth >= 700 ? 'retrato' : 'abas') : innerWidth >= 900 ? 'lado' : 'abas';
 }
 if (globalThis.document) {

@@ -82,8 +82,9 @@ export class Esquema {
     for (const q of this.p.pecas) { const [x, y, a, b] = TIPOS[q.tipo].caixa; for (const [i, j] of [[x, y], [x + a, y + b]]) { const m = pinoNoMundo(q, { n: '', x: i, y: j }); por(m.x - 10, m.y - 32); por(m.x + 10, m.y + 10); } }
     for (const f of this.p.fios) for (const [x, y] of f.dobras) por(x - 20, y - 20), por(x + 20, y + 20);
     if (x0 === Infinity) [x0, y0, x1, y1] = [-200, -150, 200, 150];
-    const z = Math.min(1.4, (w - 24) / (x1 - x0), (h - 140) / (y1 - y0));
-    this.vista = { z, x: w / 2 - ((x0 + x1) / 2) * z, y: h / 2 - ((y0 + y1) / 2) * z };
+    const barra = this.svg.parentElement!.querySelector<HTMLElement>('#ferramentas')!.offsetHeight, topo = barra ? 64 : 6, base = h < 420 ? 6 : 76; // tela baixa: só a barra de botões tira espaço
+    const z = Math.min(1.4, (w - 24) / (x1 - x0), Math.max(20, h - topo - base) / (y1 - y0));
+    this.vista = { z, x: w / 2 - ((x0 + x1) / 2) * z, y: (h + topo - base) / 2 - ((y0 + y1) / 2) * z };
     this.aplicarVista();
   }
 

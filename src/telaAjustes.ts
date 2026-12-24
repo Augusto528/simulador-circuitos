@@ -1,5 +1,6 @@
 // Janela de configurações. Cada toque vale na hora, e a amostra no topo mostra o efeito.
 import { ajustar, ajustes, OPCOES, TEMAS, vestir, type Ajustes } from './ajustes.ts';
+import { restaurarTelas } from './divisores.ts';
 import { CORES_FIO } from './projeto.ts';
 
 const d = document.querySelector<HTMLDialogElement>('#ajustes')!;
@@ -47,9 +48,10 @@ function montar() {
       escolha('Traçado dos fios novos', 'tracado', { reto: 'Reto, com cantos', livre: 'À mão livre' }),
       escolha('Cor dos fios novos', 'corFio', { auto: 'Automática', padrao: 'Sem cor própria', ...Object.fromEntries(Object.keys(CORES_FIO).map((c) => [c, c[0].toUpperCase() + c.slice(1)])) }),
       escolha('Mostrar a tensão nos fios ao rodar', 'tensao', SIM)),
+    bloco('Tamanho das áreas da tela', Object.assign(document.createElement('p'), { textContent: 'Arraste as alças entre o circuito, o código, os sinais e a análise. Dois toques numa alça voltam aquela área ao padrão.' }), botao('Restaurar todas', restaurarTelas)),
     bloco('Movimento', escolha('Animação na tela inicial', 'animar', SIM)),
   );
 }
 d.querySelector<HTMLButtonElement>('.fechar')!.onclick = () => d.close();
-d.querySelector<HTMLButtonElement>('.padrao')!.onclick = () => { ajustar(Object.fromEntries(Object.entries(OPCOES).map(([k, v]) => [k, v[0]]))); montar(); };
+d.querySelector<HTMLButtonElement>('.padrao')!.onclick = () => { ajustar(Object.fromEntries(Object.entries(OPCOES).map(([k, v]) => [k, v[0]]))); restaurarTelas(); montar(); };
 for (const b of document.querySelectorAll<HTMLButtonElement>('.abreAjustes')) b.onclick = () => { montar(); d.showModal(); d.querySelector('.itens')!.scrollTop = 0; };

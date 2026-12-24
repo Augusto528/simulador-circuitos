@@ -136,29 +136,52 @@ input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4
 
 /* ---- editor */
 main { flex: 1; min-height: 0; display: flex; background: var(--papel); }
-#painelCircuito { position: relative; flex: 3; min-width: 0; min-height: 0; overflow: hidden; }
-#lado { flex: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--painel); border-left: 2px solid var(--borda); }
+#painelCircuito { position: relative; flex: var(--circuito, 3); min-width: 0; min-height: 0; overflow: hidden; }
+#lado { position: relative; flex: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--painel); border-left: 2px solid var(--borda); }
 #painelCodigo { flex: 3; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-#painelSerial { flex: 1; min-height: 150px; min-width: 0; display: flex; flex-direction: column; border-top: 2px solid var(--borda); }
+#painelSerial { position: relative; flex: var(--serial, 1); min-height: min(150px, 40%, var(--serial-p, 150px)); min-width: 0; display: flex; flex-direction: column; border-top: 2px solid var(--borda); }
 [data-modo=abas] main > :is(#painelCircuito, #lado), [data-modo=abas] #lado > * { display: none; }
 [data-modo=abas] main[data-aba=circuito] #painelCircuito { display: block; }
 [data-modo=abas] main:not([data-aba=circuito]) #lado { display: flex; flex: 1; border: 0; }
 [data-modo=abas] :is(main[data-aba=codigo] #painelCodigo, main[data-aba=serial] #painelSerial, main[data-aba=cpu] #painelCpu, main[data-aba=osc] #painelOsc, main[data-aba=analise] #painelAnalise) { display: flex; flex: 1; border: 0; }
-[data-modo=abas] nav button { padding: 0 10px; }
+[data-modo=abas] nav { min-width: 0; overflow-x: auto; scrollbar-width: none; } [data-modo=abas] nav button { flex: 1 0 auto; padding: 0 10px; font-size: calc(16px * var(--txt)); }
+[data-modo=abas] #analisar[aria-pressed=false], [data-modo=abas] body:has(main:not([data-uno])) nav :is([data-aba=codigo], [data-aba=serial]) { display: none; }
+/* Ferramentas da Análise numa linha só, que rola; a ponta esmaecida mostra que há mais. */
+[data-modo=abas] #painelAnalise .modos { display: flex; overflow-x: auto; scrollbar-width: none; padding-right: 28px; mask: linear-gradient(to left, #0000, #000 32px); background: none; }
+[data-modo=abas] #painelAnalise .modos button { flex: 1 0 auto; padding: 0 14px; font-size: calc(15px * var(--txt)); }
+[data-modo=abas] #painelAnalise canvas { height: min(320px, 72vh); }
+/* Alças de redimensionar: ficam em cima da borda, com área de toque maior que o desenho. */
+.divisor { position: absolute; z-index: 2; inset: -13px 0 auto; height: 24px; touch-action: none; cursor: row-resize; }
+.divisor.deLado { inset: 0 auto 0 -13px; width: 24px; height: auto; cursor: col-resize; }
+.divisor::after { content: ''; position: absolute; inset: 0; margin: auto; width: 52px; height: 8px; border-radius: 4px; background: var(--suave); border: 1.5px solid var(--painel); }
+.divisor.deLado::after { width: 8px; height: 52px; }
+.divisor:is(.puxando, :focus-visible)::after { background: var(--amarelo); } .divisor:focus-visible { outline: none; }
+#painelOsc > .divisor { inset: auto 0 -13px; } #painelOsc > .divisor.deLado { inset: 0 -13px 0 auto; }
+main:not([data-uno]) #painelOsc > .divisor, [data-modo=abas] :is(#painelOsc, #painelSerial) > .divisor { display: none; }
+html:not([data-modo=abas]) main[data-uno] #painelOsc { flex: var(--osc, 4); } html:not([data-modo=abas]) #painelCodigo { min-height: min(90px, 30%); overflow: hidden; } [data-modo=retrato] main[data-canais] #lado > * { min-height: 0; }
+/* Celular: uma área por vez, e a alça puxa o circuito para junto dela. */
+[data-modo=abas] main:not([data-aba=circuito]) { flex-direction: column; } [data-modo=abas] main:not([data-aba=circuito]) #lado { padding-top: 20px; } [data-modo=abas] #lado > .divisor { display: block; inset: 0 0 auto; height: 20px; }
+[data-modo=abas] main[data-dividida]:not([data-aba=circuito]) #painelCircuito { display: block; } [data-modo=abas] main:not([data-aba=circuito]) #ferramentas { display: none; }
+[data-modo=abas][data-deitado] main:not([data-aba=circuito]) { flex-direction: row; } [data-modo=abas][data-deitado] main:not([data-aba=circuito]) #lado { padding: 0 0 0 20px; } [data-modo=abas] #lado > .divisor.deLado { inset: 0 auto 0 0; width: 20px; height: auto; }
+@media (max-height: 560px) { [data-modo=abas]:not([data-deitado]) main:not([data-aba=circuito]):has(.cm-focused) #painelCircuito { display: none; } }
 /* Tela larga: o lado mostra só o que o projeto usa. */
 html:not([data-modo=abas]) nav { display: none; } html:not([data-modo=abas]) #ritmo { margin-left: auto; }
 html:not([data-modo=abas]) :is(main:not([data-canais]) #painelOsc, main:not([data-uno]) :is(#painelCodigo, #painelSerial), main:not([data-asm], [data-depurar]) #painelCpu, main:not([data-analise]) #painelAnalise, main[data-analise] #lado > :not(#painelAnalise), main:not([data-canais], [data-uno], [data-analise]) #lado) { display: none; }
 /* Tablet em pé: circuito em cima, painéis embaixo. */
 [data-modo=retrato] main { flex-direction: column; }
 [data-modo=retrato] #lado { flex: 2.4; border-left: 0; border-top: 2px solid var(--borda); }
-[data-modo=retrato] main[data-canais][data-uno]:not([data-analise]) #lado { display: grid; grid-template: minmax(0, 1fr) 220px / minmax(0, 1fr) minmax(0, 1fr); }
+[data-modo=retrato] main[data-canais][data-uno]:not([data-analise]) #lado { display: grid; grid-template: minmax(0, 1fr) var(--serial-p, min(220px, 45%)) / var(--osc-p, minmax(0, 1fr)) minmax(0, 1fr); }
 [data-modo=retrato] main[data-canais][data-uno] #painelOsc { grid-row: 1 / 3; border-right: 2px solid var(--borda); }
-[data-modo=retrato] main:is([data-asm], [data-depurar]):not([data-analise]) #lado { display: grid; grid-template: minmax(0, 1fr) 210px / minmax(0, 1.15fr) minmax(0, 1fr); }
-[data-modo=retrato] main:is([data-asm], [data-depurar])[data-canais]:not([data-analise]) #lado { grid-template-rows: 300px minmax(0, 1fr) 180px; }
+[data-modo=retrato] main:is([data-asm], [data-depurar]):not([data-analise]) #lado { display: grid; grid-template: minmax(0, 1fr) var(--serial-p, min(210px, 45%)) / minmax(0, 1.15fr) minmax(0, 1fr); }
+[data-modo=retrato] main:is([data-asm], [data-depurar])[data-canais]:not([data-analise]) #lado { grid-template-rows: var(--osc-p, min(300px, 45%)) minmax(0, 1fr) var(--serial-p, min(180px, 30%)); }
 [data-modo=retrato] main:is([data-asm], [data-depurar]) #painelOsc { grid-area: 1 / 1 / 2 / 3; border-right: 0; } [data-modo=retrato] main:is([data-asm], [data-depurar]) #painelCpu { grid-row: span 2; border-left: 2px solid var(--borda); }
 @media (max-height: 760px) { [data-modo=retrato] main:has(.cm-focused) #painelCircuito { display: none; } }
 @media (max-width: 560px) {
-  header { flex-wrap: wrap; } nav { order: 9; width: 100%; } nav button { flex: 1; } #ritmo { margin-left: auto; } .nome span { max-width: 34vw; font-size: calc(17px * var(--txt)); }
+  header:not([hidden]) { display: grid; grid-template: 'casa nome ajuste rodar' 'casa sub ajuste rodar' 'abas abas abas abas' / auto minmax(0, 1fr) auto auto; gap: 0 8px; padding: 6px 8px 0; }
+  #irInicio { grid-area: casa; } header .abreAjustes { grid-area: ajuste; padding: 0 10px; } #rodar { grid-area: rodar; } header > button { align-self: center; }
+  .nome { display: contents; } .nome span { grid-area: nome; align-self: end; max-width: none; font-size: calc(17px * var(--txt)); }
+  #salvo, #ritmo { grid-area: sub; align-self: start; font-size: calc(13px * var(--txt)) !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } header:has(#ritmo:not(:empty)) #salvo { visibility: hidden; }
+  nav { grid-area: abas; } #estado { padding: 3px 12px; min-height: 34px; font-size: calc(15px * var(--txt)); }
   #irInicio span { display: none; } #rodar { min-width: 88px; }
   #ferramentas { gap: 5px; } #ferramentas button { padding: 0 8px; font-size: calc(14px * var(--txt)); } #ferramentas svg { display: none; }
 }
@@ -229,14 +252,14 @@ label { display: grid; font-size: calc(15px * var(--txt)); color: var(--suave); 
 #ficha input[aria-invalid=true] { border-color: var(--vermelho); background: var(--erro-fundo); }
 
 /* ---- osciloscópio */
-#painelOsc { flex: 4; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #0b1622; color: #eef5fc; border-bottom: 2px solid var(--borda); }
+#painelOsc { position: relative; flex: 4; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: #0b1622; color: #eef5fc; border-bottom: 2px solid var(--borda); }
 #painelOsc .tela { flex: 1; min-height: 120px; position: relative; }
 #painelOsc canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 #painelOsc .vazio { position: absolute; inset: 0; margin: auto; height: fit-content; padding: 0 24px; text-align: center; }
 #painelOsc pre { margin: 0; padding: 8px 12px 0; font: calc(15px * var(--txt))/1.45 var(--letra); white-space: pre-wrap; font-variant-numeric: tabular-nums; }
 #painelOsc .medidas { padding: 8px 12px; display: grid; gap: 5px; font-size: calc(15px * var(--txt)); font-variant-numeric: tabular-nums; white-space: pre-wrap; }
 #painelOsc .medidas b { color: #0b1622; border-radius: 4px; padding: 1px 6px; }
-#painelOsc .ajustes { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; padding: 0 10px 10px; }
+#painelOsc .ajustes { min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; padding: 0 10px 10px; }
 #painelOsc .ajustes > * { font-size: calc(15px * var(--txt)); font-weight: 700; padding: 0 8px; background: #1b3248; color: #fff; border-color: #6f8dab; }
 #painelOsc .ajustes [aria-pressed=true] { background: var(--amarelo); color: #1c1500; }
 
@@ -323,3 +346,9 @@ main[data-asm] #saida:empty::before { content: "O que o programa escrever com IN
 .unifilar.escuro { background: #0b1520; border-radius: 8px; } .unifilar.escuro path, .unifilar.escuro circle.malha, .unifilar.escuro .swr { fill: none; } .unifilar.escuro text { fill: #e8f1fa; stroke: #0b1520; }
 .unifilar .linhaCampo { stroke: #ffd23f; stroke-width: 1.6; } .unifilar .equipotencial { stroke: #4cc9f0; stroke-width: 1.2; stroke-dasharray: 5 4; opacity: 0.8; } .unifilar.escuro .seta { fill: #ffd23f; } .unifilar .ponto { stroke: #fff; stroke-width: 2.5; } .unifilar.escuro .sinalCarga { stroke: none; font-weight: 700; font-size: calc(17px * var(--txt)); }
 .unifilar .malha { stroke: #35597a; stroke-width: 1; } .unifilar .swr { stroke: #ff7aa2; stroke-width: 2; stroke-dasharray: 6 5; } .unifilar .nota { font-size: calc(11px * var(--txt)); }
+/* Celular: no fim do arquivo para valer sobre as regras de cada painel. */
+@media (max-height: 480px) {
+  header { padding-block: 2px; } #estado { min-height: 28px; padding-block: 1px; font-size: calc(15px * var(--txt)); } #ferramentas { top: 6px; } #paleta { max-width: none; top: 60px; max-height: calc(100% - 66px); }
+  #painelOsc .ajustes { display: flex; overflow-x: auto; scrollbar-width: none; } #painelOsc .ajustes > * { flex: 1 0 130px; }
+}
+@media (max-width: 380px) { [data-modo=abas] nav button { padding: 0 6px; font-size: calc(15px * var(--txt)); } #ferramentas button { padding: 0 6px; } }

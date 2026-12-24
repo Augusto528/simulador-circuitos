@@ -18,6 +18,7 @@ import { abrirUsb } from './telaUsb.ts';
 import { TelaAnalise } from './telaAnalise.ts';
 import { compilar, NOME_ABA, type ErroLinha } from './compilador.ts';
 import { Depuracao } from './depurar.ts';
+import { ligarDivisores } from './divisores.ts';
 import { Esquema } from './esquema.ts';
 import { abrirComponentes, biblioteca, miniatura } from './telaComponente.ts';
 import { abrirCurva, TEM_CURVA, TRANSISTOR } from './telaCurva.ts';
@@ -247,17 +248,19 @@ function mostrarErros(erros: ErroLinha[], bruto: string) {
 function aba(a: string) {
   $('main').dataset.aba = a;
   document.querySelectorAll<HTMLElement>('#abas button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.aba === a)));
+  document.querySelector(`#abas [data-aba=${a}]`)?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
-$('#abas').onclick = (e) => { const a = (e.target as HTMLElement).dataset.aba; if (a) aba(a); };
+ligarDivisores(() => esquema.enquadrar());
+$('#abas').onclick = (e) => { const a = (e.target as HTMLElement).dataset.aba; if (a === 'analise' && !analise.aberta) analisar(true); else if (a) aba(a); };
 aba('circuito');
-$('#analisar').onclick = () => {
-  const abre = !analise.aberta;
+function analisar(abre: boolean) {
   analise.aberta = abre;
   $('main').toggleAttribute('data-analise', abre);
   $('#analisar').setAttribute('aria-pressed', String(abre));
   analise.mostrar(projeto);
   if (abre && document.documentElement.dataset.modo === 'abas') aba('analise');
-};
+}
+$('#analisar').onclick = () => analisar(!analise.aberta);
 
 // ---- simulação
 const fonte = () => JSON.stringify([projeto.codigo, projeto.abas ?? []]);
@@ -577,7 +580,7 @@ function usar(novoId: string, p: Projeto) {
   editor.setState(novoEstado(p.codigo));
   depurando(false);
   mostrarErros([], ''); avisar(''); serial = ''; $('#saida').textContent = '';
-  if (analise.aberta) $('#analisar').click();
+  if (analise.aberta) analisar(false);
   $('#paleta').hidden = true;
   for (const e of ['header', '#estado', 'main']) $(e).hidden = false;
   $('#inicio').hidden = true;
