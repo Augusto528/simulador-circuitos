@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **2.6** (24/12/2026): Estudos com 500 exercícios novos, em quatro níveis por disciplina: Iniciante, Mediano, Difícil e Desafio. Vários trazem um segundo caminho de solução, e alguns abrem direto no simulador ou numa calculadora.
 - **2.5** (24/12/2026): Configurações no lugar do botão de tema: dez temas (com Dracula, Monokai, One Dark, Nord, Solarized e GitHub), letras do app e do código, tamanhos, grade e fios à mão livre. As letras novas têm licença SIL OFL 1.1.
 - **2.4** (24/12/2026): Fios coloridos: toque num fio para escolher a cor ou colorir todos. Nos projetos com placa, o terra fica preto, a alimentação vermelha e cada ligação ganha uma cor. As cores do Wokwi vêm junto. Na importação, o código é reconhecido pela extensão (.ino, .cpp ou .py), com qualquer nome e também em subpastas.
 - **2.3** (24/12/2026): Uma faixa embaixo do cabeçalho diz o que está acontecendo: parado, compilando, rodando ou com erro. Se o código muda com a simulação rodando, aparece o botão Rodar o novo. A faixa mostra os pinos que o programa aciona e avisa quando o pino está sem fio. O osciloscópio com base de tempo curta ficou até umas quatro vezes mais rápido em circuitos sem capacitor nem indutor. O termômetro do ATtiny85 mede a faixa inteira do LM35, até 150 °C.
@@ -79,6 +80,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/versao.ts` | pergunta ao GitHub se há versão nova; sem internet, segue calado |
 | `src/esquema.ts` | desenho por toque |
 | `src/importar.ts`, `src/wokwi.ts` | arquivos de fora (`.ino`, `.py`, `.zip`); conversão do diagram.json do Wokwi: para aceitar mais uma peça, acrescente uma entrada em `TROCAS` |
+| `src/licoesNiveis*.ts`, `src/licoesTreino.ts` | exercícios por nível; os novos entram no fim da lista do nível, com a conferência em `NIVEL` ou `NIVEL2`, em `teste/licoes.test.ts` |
 | `src/projeto.ts`, `src/guardar.ts` | formato do arquivo, validação, gravação |
 
 A chave de assinatura (`debug.keystore`, em `~/.android/`) não fica no repositório; está nos arquivos do projeto, em `simulador/chaves/`, e no segredo `CHAVE_ASSINATURA` do GitHub. Assine sempre com ela: com outra, o Android exige desinstalar, e os projetos do app se perdem.
