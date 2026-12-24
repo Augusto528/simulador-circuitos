@@ -407,6 +407,11 @@ export const TIPOS: Record<string, Tipo> = {
     desenho: (v) => pernas(20) + `<circle cx="-18" cy="0" r="3"/><circle cx="18" cy="0" r="3"/><path d="M-16-2L${v.on ? '16-2' : '12-20'}"/>`,
     elementos: (v, no) => [{ t: 'R', a: no('a'), b: no('b'), r: v.on ? 0.05 : 1e9 }],
   },
+  comutadora: {
+    nome: 'Chave de 3 pinos', grupo: 'Básicos', sigla: 'S3', alterna: true, partes: ['1', '2'], pinos: [{ n: 'comum', x: -40, y: 0 }, { n: '1', x: 40, y: -20 }, { n: '2', x: 40, y: 20 }], caixa: [-28, -30, 56, 60], campos: [],
+    desenho: (v) => `<path d="M-40 0H-20M20-20H40M20 20H40"/><circle cx="-18" cy="0" r="3"/><circle cx="18" cy="-20" r="3"/><circle cx="18" cy="20" r="3"/><path d="M-16 ${v.on ? '1L15 18' : '-1L15-18'}"/><text class="letra peq" x="34" y="-26">1</text><text class="letra peq" x="34" y="36">2</text>`,
+    elementos: (v, no) => [{ t: 'R', a: no('comum'), b: no('1'), r: v.on ? 1e9 : 0.05 }, { t: 'R', a: no('comum'), b: no('2'), r: v.on ? 0.05 : 1e9 }],
+  },
   led: {
     nome: 'LED', grupo: 'Semicondutores', sigla: 'LED', partes: ['junção', 'série'], pinos: dois, caixa: [-28, -28, 56, 46],
     campos: [{ id: 'cor', rotulo: 'Cor', padrao: 'vermelho', opcoes: Object.entries(CORES).map(([k, c]) => [k, c.nome]) }],
