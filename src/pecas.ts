@@ -4,7 +4,7 @@ import { bessel } from './espectro.ts';
 import { CircuitoLogico, elementosLogicos, LOGICOS, Relogio, type Logico } from './logica.ts';
 import type { Dados } from './maquina.ts';
 import { ErroPolinomio, lerRacional } from './polinomio.ts';
-import { Dht, Encoder, LcdI2C, LcdParalelo, Oled, Servo, Ultrassom, type Hd44780, type Ligacao, type Modulo } from './modulos.ts';
+import { Dht, Encoder, LcdI2C, LcdParalelo, Oled, Servo, Ultrassom, type Hd44780, type Ligacao, type Modulo, Max7219, Mcp3008 } from './modulos.ts';
 
 export interface Peca { id: string; tipo: string; x: number; y: number; rot: number; v: Record<string, number | string> }
 export interface Pino { n: string; x: number; y: number }
@@ -339,6 +339,8 @@ const pinosOled = fila(['GND', 'VCC', 'SCL', 'SDA'], -40, -80);
 const pinosSr = fila(['VCC', 'TRIG', 'ECHO', 'GND'], -40, 60);
 const pinosTecla = fila(['L1', 'L2', 'L3', 'L4', 'C1', 'C2', 'C3', 'C4'], -80, 120);
 const pinosEnc = ['GND', '+', 'SW', 'DT', 'CLK'].map((n, i) => `<rect class="furo" x="${-47 + 20 * i}" y="53" width="14" height="14" rx="2"/><text class="serigrafia" style="font-size:8.5px" x="${-40 + 20 * i}" y="47">${n}</text>`).join('');
+const pinosMatriz: Pino[] = [...['VCC', 'GND', 'DIN', 'CS', 'CLK'].map((n, i) => ({ n, x: -120, y: -40 + 20 * i })), { n: 'DOUT', x: 120, y: 0 }];
+const CI_ADC = integrado('Conversor analógico MCP3008 (SPI)', 'ADC ', 'MCP3008', { entradas: Array.from({ length: 8 }, (_, i) => `CH${i}`), saidas: ['VDD', 'VREF', 'AGND', 'CLK', 'DOUT', 'DIN', "CS'", 'DGND'], calc: () => [] });
 const TECLAS = ['123A', '456B', '789C', '*0#D'];
 const placaAzul = (x: number, y: number, w: number, h: number) => `<rect class="placa" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`;
 
@@ -769,6 +771,30 @@ export const TIPOS: Record<string, Tipo> = {
     // O resistor para VCC já vem no módulo de três pinos.
     elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('DADO'), r: 1e4 }, { t: 'P', a: no('DADO'), b: no('GND'), v: 0, r: ABERTO }, { t: 'R', a: no('VCC'), b: no('GND'), r: 5000 }],
     modulo: (l) => new Dht(l), rotulo: (v) => `${v.temp} °C, ${v.umid} %`,
+  },
+  matriz: {
+    nome: 'Matriz de LEDs MAX7219 (SPI)', grupo: 'Módulos do Arduino', sigla: 'MX', pinos: pinosMatriz, caixa: [-104, -84, 208, 168],
+    campos: [{ id: 'cor', rotulo: 'Cor', padrao: 'vermelho', opcoes: Object.entries(CORES).map(([k, c]) => [k, c.nome]) }],
+    desenho: (v, l) => {
+      const m = l?.modulo as Max7219 | undefined, c = (CORES[v.cor] ?? CORES.vermelho).rgb, b = m?.brilho ? 0.35 + 0.65 * Math.sqrt(m.brilho) : 0;
+      return pinosMatriz.map((p) => `<path d="M${p.x} ${p.y}H${p.x < 0 ? -104 : 104}"/>`).join('') + placaAzul(-104, -84, 208, 168) + '<rect class="visor" x="-68" y="-72" width="136" height="144" rx="4"/>' +
+        Array.from({ length: 64 }, (_, i) => `<circle cx="${-59.5 + 17 * (i % 8)}" cy="${-59.5 + 17 * (i >> 3)}" r="6.5" style="stroke:none;fill:${c};opacity:${m?.aceso(i >> 3, i % 8) ? b.toFixed(2) : 0.13}"/>`).join('') +
+        pinosMatriz.map((p) => `<text class="serigrafia" style="font-size:8.5px;text-anchor:${p.x < 0 ? 'start' : 'end'}" x="${p.x < 0 ? -101 : 102}" y="${p.y + 3}">${p.n}</text>`).join('');
+    },
+    // shortcut: o consumo é fixo e não acompanha quantos LEDs acendem (na bancada chega a uns 330 mA); trocar quando houver conta de bateria com a matriz.
+    elementos: (_, no) => [{ t: 'P', a: no('DOUT'), b: no('GND'), v: 0, r: 100 }, { t: 'R', a: no('VCC'), b: no('GND'), r: 600 }],
+    modulo: (l) => new Max7219(l), rotulo: () => '',
+  },
+  mcp3008: {
+    ...CI_ADC, grupo: 'Módulos do Arduino',
+    elementos: (_, no) => [{ t: 'P', a: no('DOUT'), b: no('AGND'), v: 0, r: ABERTO }, { t: 'R', a: no('VDD'), b: no('AGND'), r: 1e4 }, { t: 'R', a: no('VREF'), b: no('AGND'), r: 33e3 }, { t: 'R', a: no('AGND'), b: no('DGND'), r: 1 }],
+    modulo: (l) => new Mcp3008(l),
+  },
+  toque: {
+    nome: 'Sensor de toque do ESP32', grupo: 'Módulos do Arduino', sigla: 'TQ', aperta: () => 1, pinos: [{ n: 'pad', x: 0, y: 60 }], caixa: [-36, -44, 72, 84], campos: [],
+    desenho: (v) => `<path d="M0 40V60"/><rect x="-36" y="-44" width="72" height="84" rx="10" fill="#c98b3a" fill-opacity="${v.on ? 1 : 0.45}"/><path d="M-9 18V-14a9 9 0 0 1 18 0V18M-18 2V-14a18 18 0 0 1 36 0V2"/>`,
+    // O dedo é uma capacitância de uns 100 pF, pequena demais para o circuito sentir; quem lê é o próprio chip.
+    elementos: (_, no) => [{ t: 'R', a: no('pad'), b: 0, r: 1e9 }], rotulo: () => '',
   },
   teclado: {
     nome: 'Teclado 4x4', grupo: 'Módulos do Arduino', sigla: 'TC', caixa: [-90, -100, 180, 190], pinos: pinosTecla, campos: [],

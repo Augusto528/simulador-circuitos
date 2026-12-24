@@ -8,6 +8,8 @@ export interface Logico {
   /** Entradas que, soltas, valem 1 (controles ativos em 0). As outras soltas valem 0. */
   sobe?: string[];
   /** Saídas a partir das entradas de agora, das de um instante antes e da memória. */
+  /** Entrada, relógio e saída de um registrador de 8 bits em `mem.s`, para o SPI do chip escrever um byte de uma vez. */
+  serie?: [string, string, string];
   calc: (e: Niveis, a: Niveis, m: Record<string, number>, campos: Ligacao['campos']) => (boolean | number)[];
 }
 
@@ -20,10 +22,12 @@ export const elementosLogicos = (d: Logico, no: (p: string) => number): Elemento
 // shortcut: toda porta responde em 1 µs (a real, em uns 10 ns); acima de uns 100 kHz o atraso aparece na forma de onda.
 export class CircuitoLogico implements Modulo {
   private antes: Niveis | null = null; private mem: Record<string, number> = {};
-  private l: Ligacao; private d: Logico;
+  private l: Ligacao; private d: Logico; spi?: Modulo['spi'];
   // Ao ligar, cada peça acorda 1 µs depois da outra: com todas juntas, um latch de portas oscilaria para sempre.
   proximo?: number;
-  constructor(l: Ligacao, d: Logico) { this.l = l; this.d = d; this.proximo = (l.ordem + 1) * 1e-6; }
+  constructor(l: Ligacao, d: Logico) { this.l = l; this.d = d; this.proximo = (l.ordem + 1) * 1e-6;
+    if (d.serie) { const [din, clk, dout] = d.serie, m = this.mem; this.spi = { din, clk, dout, byte: (b) => { const s = m.s ?? 0; m.s = b; return s; } }; }
+  }
   passo(t: number) {
     if (this.proximo !== undefined) { if (t < this.proximo - 1e-9) return; this.proximo = undefined; }
     const { l, d } = this, e: Niveis = {};
@@ -78,6 +82,7 @@ export const LOGICOS = {
     },
   },
   ci74595: {
+    serie: ['SER', 'SRCLK', "QH'"],
     entradas: ['SER', 'SRCLK', 'RCLK', "OE'", "SRCLR'"], saidas: ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', "QH'"], sobe: ["SRCLR'"],
     calc: (e, a, m) => {
       m.s ??= 0; m.q ??= 0;

@@ -37,6 +37,7 @@ pub fn puxar(bus: &mut SocBus) -> (u64, u64) {
     }
     (todos, 0)
 }
+pub fn toque(bus: &mut SocBus, pino: u8, sim: bool) { bus.set_touch_input(pino, sim); }
 /// Roda até o ciclo `ate`.
 pub fn correr(m: &mut Machine, ate: u64) -> esp_soc::Stop {
     m.max_cycles = ate;

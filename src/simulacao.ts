@@ -120,6 +120,8 @@ export class Simulacao {
       for (const { pino } of this.pinosUno) pico.ligados.add(pino);
       for (const [id, m] of this.modulos) if (m.i2c) for (const sda of no2(id, 'SDA')) for (const scl of no2(id, 'SCL')) pico.ligarPeca(sda, scl, m.i2c);
     }
+    if (uno && (this.uno instanceof Uno || this.uno instanceof MicroPython)) this.ligarSpi(uno, this.uno);
+    for (const q of p.pecas) if (q.tipo === 'toque') this.tocar(q);
     if (this.uno) {
       this.uno.aoMudar = () => {
         // O circuito chega até agora com os níveis antigos; só então os novos entram.
@@ -131,6 +133,38 @@ export class Simulacao {
       };
       this.acionarPinos();
     }
+  }
+
+  /** Entrega cada byte do SPI às peças no mesmo relógio, da que está no fio do chip até a última da fila. */
+  private ligarSpi(uno: Projeto['pecas'][number], chip: Uno | MicroPython) {
+    const no = (id: string, pino: string) => this.no.get(chave(id, pino))!, pecas = [...this.modulos].flatMap(([id, m]) => (m.spi ? [{ spi: m.spi, clk: no(id, m.spi.clk), din: no(id, m.spi.din), dout: no(id, m.spi.dout) }] : []));
+    if (!pecas.length) return;
+    chip.aoSpi = (sck, mosi, miso, b) => {
+      const { circ } = this, nos = (e: (pino: string) => boolean) => new Set(this.pinosUno.filter((k) => e(k.pino)).map((k) => k.no)), relogio = nos(sck), volta = nos(miso);
+      // O chip pode ter baixado o CS há um instante: o circuito precisa sentir isso antes do byte.
+      circ.avancar(Math.max(circ.t, chip.tempo) + 1e-8, this.passoMax);
+      const fios = new Map([...nos(mosi)].map((n) => [n, b])), falta = new Set(pecas.filter((k) => relogio.has(k.clk)));
+      let r = 0xff;
+      for (let achou = true; achou;) {
+        achou = false;
+        for (const k of falta) if (fios.has(k.din)) {
+          falta.delete(k); achou = true;
+          const sai = k.spi.byte(fios.get(k.din)!);
+          if (sai === undefined) continue;
+          fios.set(k.dout, sai);
+          if (volta.has(k.dout)) r = sai;
+        }
+      }
+      return r;
+    };
+  }
+
+  /** Leva o dedo da peça de toque ao chip, que mede isso sozinho. */
+  private tocar(q: Projeto['pecas'][number]) {
+    const { uno } = this, n = this.no.get(chave(q.id, 'pad'));
+    if (!uno) return;
+    if (!(uno instanceof Esp32) || !uno.modelo.toque.length) { this.avisos.add(`${nomeCurto(q)}: esta placa não tem entrada de toque. Use o ESP32 ou o ESP32-S3.`); return; }
+    for (const { pino, no } of this.pinosUno) if (no === n && !uno.tocar(pino, !!q.v.on)) this.avisos.add(`${nomeCurto(q)}: o ${pino} não sente toque. No ${uno.modelo.nome}, use ${uno.modelo.toque.map((k) => `IO${k}`).join(', ')}.`);
   }
 
   private ligar(q: Projeto['pecas'][number]): Modulo {
@@ -272,6 +306,7 @@ export class Simulacao {
       const vivo = this.circ.els[ini + i];
       Object.assign(vivo, e, e.t === 'R' && e.bob && vivo.t === 'R' ? { r: vivo.r } : {}); // contato de relé fica como está
     });
+    if (q.tipo === 'toque') this.tocar(q);
     this.modulos.get(id)?.passo?.(this.circ.t, 0); // as saídas do módulo continuam como estavam
     this.passoMax = this.calcularPasso();
     this.circ.degrau();

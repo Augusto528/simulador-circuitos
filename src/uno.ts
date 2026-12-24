@@ -3,6 +3,7 @@ import { ADCReference, CPU, AVRTimer, AVRIOPort, AVRADC, AVRUSART, AVRTWI, AVRSP
 import { CHIPS, timer1Tiny, type Chip } from './chips.ts';
 import { bytesDoHex } from './gravador.ts';
 import { BarraI2C, type EscravoI2C } from './i2cPinos.ts';
+import type { MicroPython } from './micropython.ts';
 import type { Depuracao, LinhaCod } from './depurar.ts';
 
 export function lerHex(hex: string, tamanho = 32768): Uint16Array {
@@ -24,6 +25,8 @@ export class Uno {
   private entrada: number[] = [];
   /** Peças no barramento I2C agora; quem monta o circuito diz quais. */
   i2c: () => EscravoI2C[] = () => [];
+  /** Leva um byte do SPI às peças; ver MicroPython. */
+  aoSpi: MicroPython['aoSpi'] = () => 0xff;
   private fim = 0;
 
   // Depuração
@@ -45,7 +48,10 @@ export class Uno {
     // shortcut: Serial1 a Serial3 do Mega transmitem no tempo certo, mas não saem nos pinos; ligar quando houver peça serial.
     const usarts = c.usarts.map((u) => new AVRUSART(cpu, u, c.clock));
     this.usart = usarts[0];
-    if (c.spi) new AVRSPI(cpu, c.spi, c.clock);
+    if (c.spi) {
+      const spi = new AVRSPI(cpu, c.spi, c.clock), [mosi, miso, sck] = placa === 'mega' ? ['51', '50', '52'] : ['11', '12', '13'], vira = (b: number) => { let r = 0; for (let i = 0; i < 8; i++) r |= ((b >> i) & 1) << (7 - i); return r; };
+      spi.onByte = (b) => { const lsb = spi.dataOrder === 'lsbFirst', r = this.aoSpi((p) => p === sck, (p) => p === mosi, (p) => p === miso, lsb ? vira(b) : b); cpu.addClockEvent(() => spi.completeTransfer(lsb ? vira(r) : r), spi.transferCycles); };
+    }
     new AVREEPROM(cpu, eeprom ?? new EEPROMMemoryBackend(c.eeprom), c.ee);
     if (c.twi) this.ligarI2C();
     if (this.usart) { this.usart.onByteTransmit = (x) => this.aoEnviar(x); this.usart.onRxComplete = () => this.proximo(); }

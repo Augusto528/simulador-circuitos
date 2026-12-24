@@ -116,15 +116,15 @@ void loop() {
   servo.write(map(t, 0, 50, 0, 180));
   delay(200);
 }`, p = monta('t', [['esp32', 0, 0], ['dht', 0, -200], ['lcdi2c', 0, 300], ['servo', 300, 0], ['botao', 0, 400]],
-    ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND', 'esp321.3V3 dht1.VCC', 'esp321.IO21 lcdi2c1.SDA', 'esp321.IO22 lcdi2c1.SCL', 'esp321.GND lcdi2c1.GND', 'esp321.3V3 lcdi2c1.VCC', 'esp321.IO18 servo1.sinal', 'esp321.GND servo1.−', 'esp321.VIN servo1.+', 'esp321.IO4 botao1.a', 'botao1.b esp321.GND2'], { codigo });
-  Object.assign(p.pecas[1].v, { modelo: 'DHT22', temp: 25, umid: 60 });
+    ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND', 'esp321.3V3 dht1.VCC', 'esp321.IO21 lcdi2c1.SDA', 'esp321.IO22 lcdi2c1.SCL', 'esp321.GND lcdi2c1.GND', 'esp321.3V3 lcdi2c1.VCC', 'esp321.IO18 servo1.sinal', 'esp321.GND servo1.−', 'esp321.5V servo1.+', 'esp321.IO4 botao1.a', 'botao1.b esp321.GND2'], { codigo });
+  Object.assign(p.pecas[1].v, { modelo: 'DHT22', temp: 10, umid: 60 });
   const { s, u } = await noEsp(p), linha = (l: number) => { const { lcd } = s.modulo('lcdi2c1') as LcdI2C; return Array.from({ length: 16 }, (_, c) => String.fromCharCode(lcd.ram[lcd.posicao(l, c, 16)])).join('').trimEnd(); };
   s.rodar(1);
   for (let k = 0; k < 2; k++) for (const on of [1, 0]) { p.pecas[4].v.on = on; s.atualizar('botao1'); s.rodar(s.circ.t + 0.05); }
   s.rodar(s.circ.t + 0.5);
   assert.equal(u.erro, undefined);
-  assert.deepEqual([linha(0), linha(1)], ['T: 25.0 C', 'Apertos: 2']);
-  assert.ok(Math.abs((s.modulo('servo1') as Servo).angulo - 90) < 1.5, `${(s.modulo('servo1') as Servo).angulo}`);
+  assert.deepEqual([linha(0), linha(1)], ['T: 10.0 C', 'Apertos: 2']);
+  assert.ok(Math.abs((s.modulo('servo1') as Servo).angulo - 36) < 1.5, `${(s.modulo('servo1') as Servo).angulo}`);
 });
 
 test('tradutor: o exemplo do potenciômetro', async () => {

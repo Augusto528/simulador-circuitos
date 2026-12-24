@@ -17,6 +17,8 @@ export interface Modulo {
   /** Quando o módulo vai mudar uma saída sozinho: a simulação para exatamente ali. */
   proximo?: number;
   i2c?: EscravoI2C;
+  /** Pinos do SPI e a troca de um byte com o controlador do chip, o bit mais alto primeiro. Devolve o que saiu em `dout`, ou nada se a peça não está selecionada. */
+  spi?: { clk: string; din: string; dout: string; byte: (b: number) => number | undefined };
 }
 const ALTO = 2, LIGADO = 3;
 
@@ -168,6 +170,66 @@ export class Oled implements Modulo {
     if (this.tudo) return true;
     const c = this.espelhoX ? 127 - x : x, l = this.espelhoY ? 63 - y : y;
     return !!((this.ram[(l >> 3) * 128 + c] >> (l & 7)) & 1) !== this.inverso;
+  }
+}
+
+// ---- matriz de LEDs 8 x 8 com MAX7219, no SPI
+// shortcut: sem o modo que decodifica números, feito para displays de 7 segmentos; ligar quando houver um com este chip.
+export class Max7219 implements Modulo {
+  /** Uma linha por posição, o bit 7 à esquerda. */
+  linhas = new Uint8Array(8);
+  /** De 0 a 1; 0 com o chip desligado. */
+  brilho = 0;
+  private s = 0; private ligado = false; private teste = false; private forca = 0; private ate = 0;
+  private clk = false; private cs = true; private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  spi = { clk: 'CLK', din: 'DIN', dout: 'DOUT', byte: (b: number) => { const sai = this.s >> 8; this.s = ((this.s << 8) | b) & 0xffff; return sai; } };
+  passo() {
+    const v = this.l.v, on = v('VCC') - v('GND') > LIGADO, clk = v('CLK') > ALTO, cs = v('CS') > ALTO;
+    if (!on) { this.linhas.fill(0); this.ligado = this.teste = false; this.forca = this.ate = 0; }
+    if (on && clk && !this.clk) this.s = ((this.s << 1) | Number(v('DIN') > ALTO)) & 0xffff;
+    if (on && cs && !this.cs) this.guardar((this.s >> 8) & 15, this.s & 255);
+    // DOUT muda na descida do relógio, para o próximo da fila ler na subida.
+    if (!clk) this.l.aciona(0, { v: this.s >> 15 ? 5 : 0 });
+    this.clk = clk; this.cs = cs;
+  }
+  private guardar(r: number, x: number) {
+    if (r >= 1 && r <= 8) this.linhas[r - 1] = x;
+    else if (r === 10) this.forca = x & 15;
+    else if (r === 11) this.ate = x & 7;
+    else if (r === 12) this.ligado = !!(x & 1);
+    else if (r === 15) this.teste = !!(x & 1);
+    this.brilho = this.teste ? 1 : this.ligado ? (2 * this.forca + 1) / 32 : 0;
+  }
+  aceso(l: number, c: number) { return this.teste || (this.ligado && l <= this.ate && !!((this.linhas[l] >> (7 - c)) & 1)); }
+}
+
+// ---- conversor analógico-digital de 8 canais e 10 bits MCP3008, no SPI
+export class Mcp3008 implements Modulo {
+  /** Bits desde que CS desceu: -1 espera o bit de partida; depois conta os do pedido e os da resposta. */
+  private n = -1; private pedido = 0; private valor = 0; private sai = 0;
+  private clk = false; private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  spi = { clk: 'CLK', din: 'DIN', dout: 'DOUT', byte: (b: number) => { if (!this.vivo()) return undefined; let r = 0; for (let i = 7; i >= 0; i--) { r = (r << 1) | this.sai; this.bit((b >> i) & 1); } return r; } };
+  private vivo() { const v = this.l.v; return v('VDD') - v('AGND') > 2.6 && v("CS'") < 1; }
+  /** Subida do relógio com `d` na entrada; `sai` já é o que o mestre lê na próxima. */
+  private bit(d: number) {
+    if (this.n < 0) { if (d) { this.n = 0; this.pedido = 0; } return; }
+    if (++this.n <= 4) this.pedido = (this.pedido << 1) | d;
+    if (this.n === 4) {
+      const v = this.l.v, k = this.pedido & 7, ch = (c: number) => v(`CH${c}`) - v('AGND'), tensao = this.pedido & 8 ? ch(k) : ch(k) - ch(k ^ 1);
+      this.valor = Math.max(0, Math.min(1023, Math.floor((1024 * tensao) / Math.max(1e-3, v('VREF') - v('AGND')))));
+    }
+    // Um pulso de espera, um zero, os 10 bits do maior para o menor e de novo do segundo menor para o maior.
+    const k = this.n - 6;
+    this.sai = k < 0 ? 0 : k < 10 ? (this.valor >> (9 - k)) & 1 : k < 19 ? (this.valor >> (k - 9)) & 1 : 0;
+  }
+  passo() {
+    const on = this.vivo(), clk = this.l.v('CLK') > ALTO;
+    if (!on) { this.n = -1; this.sai = 0; }
+    else if (clk && !this.clk) this.bit(Number(this.l.v('DIN') > ALTO));
+    if (!on || !clk) this.l.aciona(0, { v: this.sai ? this.l.v('VDD') : 0, r: on ? 100 : ABERTO });
+    this.clk = clk;
   }
 }
 

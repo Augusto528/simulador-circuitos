@@ -15,6 +15,8 @@ pub fn puxa(bus: &mut SocBus, pino: u8) -> (bool, bool) {
 }
 /// Situação dos resistores de todos os pinos, para notar quando muda.
 pub fn puxar(bus: &mut SocBus) -> (u64, u64) { matriz(bus).pulls() }
+/// O C3 não tem sensor de toque.
+pub fn toque(_: &mut SocBus, _: u8, _: bool) {}
 /// Roda até o ciclo `ate`. Com um só núcleo, o emulador pula de uma vez o tempo em que ele dorme.
 pub fn correr(m: &mut Machine, ate: u64) -> esp_soc::Stop {
     match m.run_until_cycle(ate) { esp_soc::soc::RunUntil::Stop(s) => s, _ => esp_soc::Stop::MaxInsns }

@@ -58,6 +58,11 @@ const TROCAS: Record<string, (a: Attrs, avisa: Avisa) => Troca> = {
   dht11: (a) => um('dht', 'VCC SDA=DADO GND', { modelo: 'DHT11', temp: numero(a.temperature, 24), umid: numero(a.humidity, 40) }),
   'membrane-keypad': () => um('teclado', 'R1=L1 R2=L2 R3=L3 R4=L4 C1 C2 C3 C4'),
   '74hc595': () => um('ci74595', "DS=SER SHCP=SRCLK STCP=RCLK OE=OE' MR=SRCLR' Q0=QA Q1=QB Q2=QC Q3=QD Q4=QE Q5=QF Q6=QG Q7=QH Q7S=QH'"),
+  'max7219-matrix': (a, avisa) => {
+    const n = Math.min(8, Math.max(1, Math.round(numero(a.chain, 1)))), todos = Array.from({ length: n }, (_, i) => i), em = (p: string) => todos.map((i) => `${i}.${p}`).join(' ');
+    avisa('A matriz de LEDs daqui tem o bit 7 à esquerda e a linha 1 em cima. Se o desenho sair espelhado, mude a orientação no código.');
+    return { subs: todos.map((i) => ({ tipo: 'matriz', x: 240 * i, v: { cor: cor(a.color) } })), pinos: { VCC: em('VCC'), GND: em('GND'), CS: em('CS'), CLK: em('CLK'), DIN: '0.DIN', DOUT: `${n - 1}.DOUT`, ...Object.fromEntries(todos.slice(1).map((i) => [`_${i}`, `${i - 1}.DOUT ${i}.DIN`])) } };
+  },
   lcd1602: lcd('16x2'), lcd2004: lcd('20x4'),
   ssd1306: (a, avisa) => um('oled', 'GND VIN=VCC CLK=SCL DATA=SDA', { end: endereco(a, 0x3c, [0x3c, 0x3d], avisa) }),
   'board-ssd1306': (a, avisa) => um('oled', 'GND VCC SCL SDA', { end: endereco(a, 0x3c, [0x3c, 0x3d], avisa) }),

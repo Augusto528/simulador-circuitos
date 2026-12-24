@@ -7,7 +7,7 @@ import { MicroPython } from './micropython.ts';
 
 const NS = 8; // um ciclo a 125 MHz
 const VCC = 3.3;
-const F_I2C = 3;
+const F_I2C = 3, F_SPI = 1;
 
 let firmware: Promise<Uint8Array> | undefined;
 export const carregarFirmware = () => (firmware ??= fetch(new URL('/pico/micropython.bin', location.href)).then(async (r) => {
@@ -42,6 +42,10 @@ export class Pico extends MicroPython {
     this.cdc.onDeviceConnected = () => this.mandar('\r');
     m.adc.channelValues[4] = Math.round((0.706 / VCC) * 4095); // 27 °C no sensor interno
     m.i2c.forEach((c, k) => this.ligarI2C(c, k));
+    m.spi.forEach((c, k) => {
+      const em = (papel: number) => (pino: string) => { const n = gp(pino); return m.gpio[n].functionSelect === F_SPI && n % 4 === papel && (n >> 3) % 2 === k; };
+      c.onTransmit = (b) => { const r = this.aoSpi(em(2), em(3), em(0), b); this.clock.createAlarm(() => c.completeTransmit(r)).schedule((c.dataBits * 1e9) / c.clockFrequency); };
+    });
     this.iniciar(p.codigo, p.abas);
     this.zero = this.clock.nanos;
     m.gpio.forEach((g, k) => g.addListener(() => { 

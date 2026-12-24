@@ -4,13 +4,14 @@
 //! Dentro das funções importadas ele não pode chamar nenhuma função daqui: só mexer nas tabelas.
 use emu_core::Core;
 use esp_periph::{i2c::I2cDevice, AnalogSource};
-use esp_soc::{board::{BoardEdge, BoardModel}, SocBus, Stop};
+use esp_soc::{board::{BoardEdge, BoardModel, SpiPins}, SocBus, Stop};
 use std::ptr::{addr_of, addr_of_mut};
 
 #[cfg_attr(feature = "classico", path = "classico.rs")]
 #[cfg_attr(feature = "s3", path = "s3.rs")]
 #[cfg_attr(feature = "c3", path = "c3.rs")]
 mod chip;
+mod rede;
 use chip::{matriz, puxa, puxar, Machine};
 
 const N: usize = 49;
@@ -26,6 +27,8 @@ extern "C" {
     fn i2c_inicio(barra: u32, endereco: u32, leitura: u32) -> u32;
     fn i2c_escrever(barra: u32, b: u32) -> u32;
     fn i2c_ler(barra: u32) -> u32;
+    /// Uma troca inteira do SPI: `n` bytes que saíram em `p` e lugar para os `m` que entram em `r`. Pinos como máscaras de 64 bits partidas em duas; `miso` -1 sem pino.
+    fn spi(sclk0: u32, sclk1: u32, mosi0: u32, mosi1: u32, miso: i32, p: *const u8, n: usize, r: *mut u8, m: usize);
 }
 
 /// 0 solto, 1 saída digital, 2 saída de dreno aberto, 3 PWM, 4 DAC; bit 3 pull-up, bit 4 pull-down, bit 5 nível da saída.
@@ -70,6 +73,13 @@ impl BoardModel for Placa {
         for (pin, x) in mudancas() {
             if x == SOLTO { self.soltos.push(pin) } else { self.bordas.push(BoardEdge { cycle: ciclo, pin, level: x == 1 }) }
         }
+    }
+    fn uses_spi_pins(&self) -> bool { true }
+    fn spi_transfer_pins(&mut self, _: u8, q: SpiPins, tx: &[u8], m: usize) -> Vec<u8> {
+        let mut rx = vec![0xff; m];
+        // SAFETY: função importada; lê `tx` e escreve só dentro de `rx`.
+        unsafe { spi(q.sclk as u32, (q.sclk >> 32) as u32, q.mosi as u32, (q.mosi >> 32) as u32, q.miso.map_or(-1, i32::from), tx.as_ptr(), tx.len(), rx.as_mut_ptr(), m); }
+        rx
     }
     fn take_edges(&mut self) -> Vec<BoardEdge> { std::mem::take(&mut self.bordas) }
     fn released_inputs(&mut self) -> Vec<u8> { std::mem::take(&mut self.soltos) }
@@ -143,6 +153,24 @@ fn dizer(s: &str) { unsafe { aviso(s.as_ptr(), s.len()) } }
 /// Como `carregar_rom`.
 #[no_mangle] pub unsafe extern "C" fn ligar_i2c(c: *mut Chip, n: u32, sda: u8, scl: u8) {
     for i2c in chip::i2c(&mut (*c).m.bus) { i2c.attach(0, Box::new(Barra { n, sda, scl })); }
+}
+/// Um dedo encostou em `pino` ou saiu dele. Só vale em pino com sensor de toque.
+/// # Safety
+/// Como `carregar_rom`.
+#[no_mangle] pub unsafe extern "C" fn toque(c: *mut Chip, pino: u8, sim: u32) { chip::toque(&mut (*c).m.bus, pino, sim != 0); }
+/// Põe no ar os pontos de acesso descritos em `p`, um por linha (ssid=…,psk=…; o primeiro leva epoch=…), com o JavaScript no lugar da internet. Devolve 0 se deu certo.
+/// # Safety
+/// Como `carregar_rom`.
+#[no_mangle] pub unsafe extern "C" fn wifi(c: *mut Chip, p: *const u8, n: usize) -> u32 {
+    let bus = &mut (*c).m.bus;
+    let mut por = || -> Result<(), String> {
+        let texto = std::str::from_utf8(std::slice::from_raw_parts(p, n)).map_err(|e| e.to_string())?;
+        let mut redes = esp_soc::wifi::ApConfig::parse_all(&texto.lines().map(String::from).collect::<Vec<_>>())?.into_iter();
+        bus.attach_wifi(redes.next().ok_or("nenhuma rede")?, None)?;
+        for r in redes { bus.add_wifi_ap(r)?; }
+        bus.attach_nat(Some(esp_soc::nat::Nat::with_transport(false, Box::<rede::Rede>::default())), true)
+    };
+    match por() { Ok(()) => 0, Err(e) => { dizer(&e); 1 } }
 }
 /// Roda até o ciclo `ate`, ou para antes se um resistor interno ou um dreno aberto mudou ou se `PARE` pediu. Devolve 0 se está tudo bem.
 /// # Safety

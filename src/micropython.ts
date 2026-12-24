@@ -16,6 +16,8 @@ export abstract class MicroPython {
   erro?: { linha: number; aba?: string; texto: string };
   protected fila: number[] = [];
   protected barras: { sda: number; scl: number; barra: BarraI2C }[] = [];
+  /** Leva um byte do SPI às peças: quais pinos são o relógio e a saída, e qual é a entrada. */
+  aoSpi: (sck: (pino: string) => boolean, mosi: (pino: string) => boolean, miso: (pino: string) => boolean, b: number) => number = () => 0xff;
   private fase: 'partida' | 'programa' | 'erro' | 'saindo' | 'livre' = 'partida';
   private lido = '';
 

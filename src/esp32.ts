@@ -10,10 +10,10 @@ const SOLTO = 2;
 const LOTE = { n: 8, s: 1e-3 };
 
 /** Cada chip tem três arquivos em public/esp32: o emulador (.wasm), a ROM de fábrica (.elf) e o MicroPython (.bin), que mora em `em` na flash. */
-export const MODELOS: Record<string, { nome: string; em: number; clock: number; pinos: Record<string, number> }> = {
-  esp32: { nome: 'ESP32', em: 0x1000, clock: 240e6, pinos: { VP: 36, VN: 39, TX: 1, RX: 3 } },
-  esp32s3: { nome: 'ESP32-S3', em: 0, clock: 240e6, pinos: { TX: 43, RX: 44 } },
-  esp32c3: { nome: 'ESP32-C3', em: 0, clock: 160e6, pinos: { TX: 21, RX: 20 } },
+export const MODELOS: Record<string, { nome: string; em: number; clock: number; /** GPIOs com sensor de toque. */ toque: number[]; pinos: Record<string, number> }> = {
+  esp32: { nome: 'ESP32', em: 0x1000, clock: 240e6, toque: [0, 2, 4, 12, 13, 14, 15, 27, 32, 33], pinos: { VP: 36, VN: 39, TX: 1, RX: 3 } },
+  esp32s3: { nome: 'ESP32-S3', em: 0, clock: 240e6, toque: Array.from({ length: 14 }, (_, i) => i + 1), pinos: { TX: 43, RX: 44 } },
+  esp32c3: { nome: 'ESP32-C3', em: 0, clock: 160e6, toque: [], pinos: { TX: 21, RX: 20 } },
 };
 
 interface Modulo extends WebAssembly.Exports {
@@ -134,10 +134,17 @@ export class Esp32 extends MicroPython {
     const pecaEm: (ReturnType<Esp32['achar']>)[] = [];
     avisos.inicio = (b, end, leitura) => Number(!!(pecaEm[b] = this.achar(b, end, !leitura)));
     avisos.escrever = (b, x) => Number(pecaEm[b]?.escrever(x) ?? false);
+    avisos.spi = (sck, mosi, miso, sai, entra) => {
+      const em = (m: number[]) => (pino: string) => { const n = this.gpio(pino); return !!((m[n >> 5] >>> (n & 31)) & 1); };
+      for (let k = 0; k < Math.max(sai.length, entra.length); k++) { const r = this.aoSpi(em(sck), em(mosi), (p) => this.gpio(p) === miso, sai[k] ?? 0); if (k < entra.length) entra[k] = r; }
+    };
+    if (tipo === 'esp32s3') for (const n of this.modelo.toque) w.toque(this.c, n, 0); // a contagem de um pino sem dedo não é zero
     avisos.ler = (b) => pecaEm[b]?.ler() ?? 0xff;
   }
   private achar(b: number, end: number, escrita: boolean) { return this.barras[b].barra.pecas.find((q) => q.inicio(end, escrita)); }
 
+  /** Um dedo encostou no fio deste pino, ou saiu. Falso se o pino não sente toque. */
+  tocar(pino: string, sim: boolean) { const n = this.gpio(pino), tem = this.modelo.toque.includes(n); if (tem) this.w.toque(this.c, n, Number(sim)); return tem; }
   private dar<T>(b: Uint8Array, f: (p: number, n: number) => T): T {
     const p = this.w.reservar(b.length);
     new Uint8Array(this.w.memory.buffer, p, b.length).set(b);
