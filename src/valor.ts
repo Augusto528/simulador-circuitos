@@ -7,7 +7,7 @@ export function lerValor(texto: string): number | null {
   if (meio) return Number(`${meio[1]}.${meio[3]}`) * (meio[2] === 'R' ? 1 : MULT[meio[2]]);
   const m = /^(-?\d*\.?\d+(?:e-?\d+)?)([pnuµmkKMG]?)$/.exec(s);
   const v = m ? Number(m[1]) * (m[2] ? MULT[m[2]] : 1) : NaN;
-  return Number.isFinite(v) ? v : null; // infinito não cabe no arquivo do projeto, e ele deixaria de abrir
+  return Number.isFinite(v) ? v : null; // infinito não cabe no arquivo do projeto: ao reabrir, viraria o valor padrão
 }
 
 export function mostrarValor(v: number, unidade = '', digitos = 3): string {
