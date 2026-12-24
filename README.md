@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **3.0** (24/12/2026): Wi-Fi simulado no ESP32, S3 e C3: a placa entra na rede, pede páginas a um servidor de testes e serve a página dela, que abre dentro do app, em Página da placa. Peças novas: matriz de LEDs MAX7219 e conversor MCP3008, por SPI no Arduino, no Pico e no ESP32, e sensor de toque do ESP32. O tradutor de sketches ganhou `WiFi.h`, `WebServer.h`, `HTTPClient.h`, `SPI.h`, funções sem nome e textos `R"(...)"`. Três exemplos novos.
 - **2.10** (24/12/2026): Estudos com 59 lições novas nas 19 disciplinas que só tinham ementa (cálculos, álgebra linear, estatística, métodos numéricos, programação, físicas, química, desenho, introdução à engenharia, economia), 7 lições extras em cinco disciplinas e 284 exercícios, todos com conferência; ementas das obrigatórias que faltavam.
 - **2.9** (24/12/2026): código do Arduino nas placas ESP32 e no Pico: o app traduz o sketch para MicroPython ao rodar ou gravar, mostra o Python e aponta a linha do que não tem tradução.
 - **2.8** (24/12/2026): toque num fio e veja tensão, corrente, sentido, potência e resistência num cartão no canto; tema próprio com amostra ao vivo, exportar e importar; sete circuitos sorteados na tela inicial; exemplos Semáforo, Theremin de luz e Luz de poste automática.
@@ -59,6 +60,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/pico.ts`, `src/romPico.ts`, `public/pico/` | Raspberry Pi Pico (rp2040js), a memória de partida escrita aqui e o firmware MicroPython 1.26.1, compilado sem mudanças de github.com/micropython/micropython (`make BOARD=RPI_PICO`) |
 | `src/cpu8086.ts`, `src/montador.ts` | processador 8086 e montador; referências do QEMU e do NASM em `teste/ref/` |
 | `src/gravador.ts`, `src/gravadorEsp.ts`, `src/usb.ts`, `src/telaUsb.ts` | gravação da placa real pela USB; o plugin nativo é `PortaUsb.java`, e os testes usam os bootloaders do [ArduinoCore-avr](https://github.com/arduino/ArduinoCore-avr) (GPL) guardados em `teste/ref/` |
+| `src/wifi.ts`, `src/telaPagina.ts` | O que está do outro lado do Wi-Fi do ESP32 e o navegador que abre a página da placa |
 | `src/esp32.ts`, `esp32/` | ESP32, S3 e C3: ligação com o circuito e o módulo em Rust que gera os `.wasm` de `public/esp32/` (`bash esp32/gerar.sh`) |
 | `src/kit8086.ts`, `src/tela8086.ts` | 8086 com 8255 e INT do DOS e da BIOS; painel da CPU |
 | `src/modulos.ts` | parte digital dos módulos: LCD, OLED, servo, encoder, ultrassom, DHT |

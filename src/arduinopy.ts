@@ -414,7 +414,7 @@ class WiFiServer:
     def __init__(self, porta=80, *a): self._porta = porta; self._l = None
     def begin(self, *a):
         self._l = socket.socket(); self._l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self._l.bind(('', self._porta)); self._l.listen(4); self._l.setblocking(False)
+        self._l.bind(('', self._porta)); self._l.listen(4); self._l.settimeout(0.01) # esperar aqui deixa o chip descansar entre um pedido e outro
     def available(self):
         try: return WiFiClient(self._l.accept()[0])
         except (OSError, AttributeError): return WiFiClient()
