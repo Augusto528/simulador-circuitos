@@ -342,9 +342,10 @@ const posDe = (pecas: Peca[], p: Ponta) => { const q = pecas.find((k) => k.id ==
 export function miniatura(p: Projeto): string {
   const xs: number[] = [], ys: number[] = [];
   for (const q of p.pecas) for (const k of TIPOS[q.tipo].pinos) { const m = pinoNoMundo(q, k); xs.push(m.x); ys.push(m.y); }
+  for (const q of p.pecas) { const [cx, cy, l, a] = TIPOS[q.tipo].caixa; for (const x of [cx, cx + l]) for (const y of [cy, cy + a]) { const m = pinoNoMundo(q, { n: '', x, y }); xs.push(m.x); ys.push(m.y); } }
   for (const f of p.fios) for (const [x, y] of f.dobras) { xs.push(x); ys.push(y); }
-  const x = Math.min(...xs) - 34, y = Math.min(...ys) - 34;
-  return `<svg viewBox="${x} ${y} ${Math.max(...xs) + 34 - x} ${Math.max(...ys) + 34 - y}" aria-hidden="true">${
+  const x = Math.min(...xs) - 14, y = Math.min(...ys) - 14;
+  return `<svg viewBox="${x} ${y} ${Math.max(...xs) + 14 - x} ${Math.max(...ys) + 14 - y}" aria-hidden="true">${
     p.fios.map((f) => `<path class="fio" d="${caminho(p.pecas, { a: posDe(p.pecas, f.a), b: posDe(p.pecas, f.b), dobras: f.dobras })}"/>`).join('')}${
     p.pecas.map((q) => `<g class="peca giro" style="--giro:${q.rot}" transform="translate(${q.x} ${q.y}) rotate(${q.rot * 90})">${TIPOS[q.tipo].desenho(q.v)}</g>`).join('')}</svg>`;
 }

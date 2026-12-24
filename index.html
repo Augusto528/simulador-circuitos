@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f3057">
+<meta name="theme-color" content="#0a3f47">
 <title>Simulador</title>
 <link rel="stylesheet" href="/src/estilo.css">
 </head>
@@ -11,23 +11,30 @@
 <p id="aviso" role="status" hidden></p>
 <p id="versao" hidden><a target="_blank" rel="noopener"></a><button>Agora não</button></p>
 <section id="inicio">
-  <div class="topo"><div>
+  <div class="topo">
     <h1>Simulador de circuitos</h1>
-    <label>Tema <select id="tema"><option value="auto">Do aparelho</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
     <div id="partes"><button data-parte="bancada">Bancada</button><button data-parte="estudos">Estudos</button></div>
+    <label>Tema <select id="tema"><option value="auto">Do aparelho</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
   </div>
-  <div id="comecar" class="bancada">
-    <button id="emBranco">Circuito em branco<small>Monte do zero, peça por peça</small></button>
-    <button data-placa="uno" data-nome="Projeto Uno">Arduino Uno<small>Placa, código e serial</small></button>
-    <button data-placa="nano" data-nome="Projeto Nano">Arduino Nano<small>Placa, código e serial</small></button>
-    <button data-placa="m8086" data-nome="Projeto 8086">Assembly 8086<small>Montador, passo a passo e 8255</small></button>
-    <button id="abrirArquivo">Abrir arquivo<small>Projeto exportado, do Drive ou do aparelho</small></button>
+  <div class="manta bancada"><div class="abertura">
+    <div id="comecar">
+      <h2>O que você vai montar hoje?</h2>
+      <button id="emBranco"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg><span>Circuito em branco<small>Monte do zero, peça por peça</small></span></button>
+      <button data-placa="uno" data-nome="Projeto Uno"><span>Arduino Uno<small>Placa, código e serial</small></span></button>
+      <button data-placa="nano" data-nome="Projeto Nano"><span>Arduino Nano<small>Placa, código e serial</small></span></button>
+      <button data-placa="m8086" data-nome="Projeto 8086"><span>Assembly 8086<small>Montador e passo a passo</small></span></button>
+      <button id="abrirArquivo"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h6l2 3h10v11z"/></svg><span>Abrir arquivo<small>Do Drive ou do aparelho</small></span></button>
+    </div>
+    <div id="vitrine">
+      <canvas role="img" aria-label="Tensão no capacitor de um circuito RLC depois de cada degrau"></canvas>
+      <div class="painel"><label>Resistor do RLC <output></output><input type="range" min="10" max="300" step="10" value="30"></label>
+      <button type="button">Abrir este circuito</button></div><p aria-live="polite"></p>
+    </div>
   </div></div>
   <div class="bancada"><h2>Meus projetos</h2>
   <p id="semProjetos" hidden>O que você criar fica guardado neste aparelho e aparece aqui.</p>
   <ul id="lista" class="grade"></ul>
-  <h2>Exemplos para abrir e mudar</h2>
-  <div id="exemplos" class="grade"></div></div>
+  <div id="exemplos"></div></div>
   <div id="estudos"></div>
   <input id="arquivo" type="file" hidden>
 </section>

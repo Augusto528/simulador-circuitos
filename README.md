@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e Arduino Uno co
 
 ## Versões
 
+- **1.6** (24/12/2026): visual novo. Tela inicial com um osciloscópio vivo (mexa no resistor e abra o circuito), exemplos em três grupos, trilha do curso por período com o progresso, calculadoras por área, miniaturas das lições com o resultado de verdade, tema claro e escuro refeitos e ícone novo.
 - **1.5** (24/12/2026): eletromagnetismo, comunicações e Laboratório de Controle: quinze calculadoras (linhas de campo, método numérico, bobinas, circuito magnético, ondas planas, refração, carta de Smith, reflexões em cabos, guias, fibra, rádio, AM e FM, modulação digital, códigos de linha, tráfego); gerador com ondas AM e FM; 34 lições e 85 exercícios de seis disciplinas.
 - **1.4** (24/12/2026): instalações e eficiência energética: dez calculadoras (condutores e disjuntor pela NBR 5410, curto-circuito, luminotécnica, fator de potência, partida de motores, relés, hastes de aterramento, proteção contra raios, conta de energia e viabilidade); 17 lições e 48 exercícios de Instalações Prediais, Instalações Industriais e Eficiência Energética.
 - **1.3** (24/12/2026): máquinas elétricas e sistemas de potência: motor de indução e máquina síncrona trifásicos no tempo, com partida, torque e velocidade; calculadoras de fluxo de potência CA e CC, curtos-circuitos, linhas de transmissão, curva do motor, máquina síncrona e componentes simétricas; 18 lições e 45 exercícios de Máquinas Elétricas, Geração, Transmissão e Distribuição, e Análise de Sistemas de Potência I.
@@ -51,7 +52,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/registro.ts`, `src/osciloscopio.ts` | memória e medidas do osciloscópio; tela dele |
 | `src/curva.ts`, `src/telaCurva.ts` | curva I×V |
 | `src/analise.ts`, `src/bode.ts`, `src/telaAnalise.ts` | fasores, Bode, Thévenin, equações; tela deles |
-| `src/inicio.ts`, `src/exemplos.ts`, `src/tema.ts` | tela inicial, circuitos prontos, tema e disposição |
+| `src/inicio.ts`, `src/vitrine.ts`, `src/exemplos.ts`, `src/tema.ts` | tela inicial e o osciloscópio dela, circuitos prontos, tema e disposição |
 | `src/componente.ts`, `src/expressao.ts`, `src/pedido.ts`, `src/testeComponente.ts`, `src/telaComponente.ts` | componentes em JSON: conferência, contas, pedido para o chat, circuito de teste, janela |
 | `src/licoesPotencia.ts`, `src/licoesEletronica2.ts` | lições de Conversão de Energia, Eletrônica de Potência I e Eletrônica Básica II |
 | `src/maquina.ts` | máquinas de indução e síncrona, no tempo e em regime |

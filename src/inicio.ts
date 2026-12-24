@@ -3,6 +3,7 @@ import { miniatura } from './esquema.ts';
 import { EXEMPLOS, VAZIO_8086, VAZIO_ARDUINO } from './exemplos.ts';
 import * as guardar from './guardar.ts';
 import { novaPeca, novoProjeto, type Projeto } from './projeto.ts';
+import { ligarVitrine } from './vitrine.ts';
 
 export interface AcoesInicio {
   criar: (p: Projeto) => Promise<unknown>;
@@ -15,6 +16,8 @@ export interface AcoesInicio {
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const botao = (texto: string, f: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = texto; b.onclick = f; return b; };
 
+const GRUPOS = [['arduino', 'Exemplos com Arduino'], ['circuitos', 'Exemplos de circuitos e eletrônica'], ['digital', 'Exemplos de lógica digital e 8086']] as const;
+
 /** Nome livre: "Circuito 3". */
 async function proximo(base: string) {
   const nomes = new Set((await guardar.listar()).map((i) => i.nome));
@@ -26,6 +29,7 @@ async function proximo(base: string) {
 export function ligarInicio(a: AcoesInicio) {
   $('#emBranco').onclick = () => void a.tentar(async () => a.criar(novoProjeto(await proximo('Circuito'))));
   document.querySelectorAll<HTMLButtonElement>('[data-placa]').forEach((b) => {
+    b.insertAdjacentHTML('afterbegin', miniatura({ ...novoProjeto(''), pecas: [novaPeca(b.dataset.placa!, 0, 0, [])] }));
     b.onclick = () => void a.tentar(async () => {
       const p = novoProjeto(await proximo(b.dataset.nome!));
       p.codigo = b.dataset.placa === 'm8086' ? VAZIO_8086 : VAZIO_ARDUINO;
@@ -33,12 +37,18 @@ export function ligarInicio(a: AcoesInicio) {
       return a.criar(p);
     });
   });
-  $('#exemplos').replaceChildren(...EXEMPLOS.map((e) => {
-    const p = e.projeto(), b = botao('', () => void a.tentar(() => a.criar(e.projeto())));
-    b.className = 'cartao';
-    b.append(cena(p), texto(p.nome, e.sobre));
-    return b;
+  $('#exemplos').replaceChildren(...GRUPOS.flatMap(([grupo, titulo]) => {
+    const t = document.createElement('h2'), grade = document.createElement('div');
+    t.textContent = titulo; grade.className = 'grade';
+    grade.append(...EXEMPLOS.filter((e) => e.grupo === grupo).map((e) => {
+      const p = e.projeto(), b = botao('', () => void a.tentar(() => a.criar(e.projeto())));
+      b.className = 'cartao';
+      b.append(cena(p), texto(p.nome, e.sobre));
+      return b;
+    }));
+    return [t, grade];
   }));
+  ligarVitrine(a);
 }
 
 export function cena(p: Projeto | null) {

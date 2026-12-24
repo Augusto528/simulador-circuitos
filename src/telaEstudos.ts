@@ -1,9 +1,14 @@
 // Área de estudos: disciplinas do PPC, lições, exemplo que abre no simulador e exercícios.
 import { corrigir, escrever } from './corrigir.ts';
 import { EMENTAS } from './ementas.ts';
+import { CORES_CANAL } from './grafico.ts';
 import * as guardar from './guardar.ts';
 import { cena, type AcoesInicio } from './inicio.ts';
-import { FERRAMENTAS } from './ferramentas.ts';
+import { calcular, FERRAMENTAS, type Ferramenta, type Valores } from './ferramentas.ts';
+import { ENERGIA } from './ferramentasEnergia.ts';
+import { INSTALACOES } from './ferramentasInstalacoes.ts';
+import { ONDAS } from './ferramentasOndas.ts';
+import { SINAL } from './ferramentasSinal.ts';
 import { telaFerramenta } from './telaFerramenta.ts';
 import { LICOES, type Exercicio, type Licao } from './licoes.ts';
 
@@ -19,7 +24,18 @@ const rico = (tag: 'p' | 'div', texto: string, classe = '') => { const e = h(tag
 
 const feitos = new Set<string>(JSON.parse(localStorage.getItem('exercicios') ?? '[]'));
 const chaves = (cod: string, l: Licao) => l.exercicios.map((_, i) => `${cod}/${l.id}/${i}`);
-const conta = (cod: string, ls: Licao[]) => { const c = ls.flatMap((l) => chaves(cod, l)); return `${c.filter((k) => feitos.has(k)).length} de ${c.length} exercícios`; };
+/** Barra de progresso com o texto embaixo. */
+function conta(cod: string, ls: Licao[]) {
+  const c = ls.flatMap((l) => chaves(cod, l)), n = c.filter((k) => feitos.has(k)).length, barra = h('i', 'barra');
+  barra.style.setProperty('--feito', `${(100 * n) / c.length}%`);
+  return h('small', n === c.length ? 'andamento completo' : 'andamento', barra, `${n} de ${c.length} exercícios`);
+}
+/** Cor do assunto, a mesma dos canais do osciloscópio. */
+const CANAL: Record<string, string> = {
+  ...Object.fromEntries(['24', '34', '40', '43', '49'].map((c) => [c, 'circuitos'])), 35: 'digital', 42: 'digital',
+  ...Object.fromEntries(['46', '50', '55', '60', '61', '62', '65', '67'].map((c) => [c, 'energia'])),
+};
+const assunto = (cod: string) => CANAL[cod.slice(-2)] ?? 'sinais';
 
 let acoes: AcoesInicio;
 let volta: (() => void) | null = null;
@@ -53,27 +69,61 @@ function trocar(anterior: (() => void) | null, ...filhos: Node[]) {
 
 function disciplinas() {
   const com = EMENTAS.filter((e) => LICOES[e.codigo]), sem = EMENTAS.filter((e) => !LICOES[e.codigo]);
-  const grade = h('div', 'grade', ...com.map((e) => botao('', () => disciplina(e.codigo), 'cartao disciplina')));
-  [...grade.children].forEach((b, i) => { const e = com[i], ls = LICOES[e.codigo]; b.append(h('b', '', e.nome), h('small', '', `${e.periodo}º período, ${ls.length} lições`), h('small', '', conta(e.codigo, ls))); });
-  const calculos = h('div', 'grade', ...FERRAMENTAS.map((f) => { const b = botao('', () => ferramenta(f.id), 'cartao disciplina'); b.append(h('b', '', f.nome), h('small', '', f.sobre)); return b; }));
-  trocar(null, h('h2', '', 'Disciplinas com lições'), grade, h('h2', '', 'Calculadoras'), calculos, h('h2', '', 'Ainda sem lições'),
-    h('p', 'suave', 'Ementas das outras disciplinas obrigatórias de Elétrica no PPC de 2022. As lições chegam nas próximas versões.'),
-    ...sem.map((e) => h('details', 'ler', h('summary', '', `${e.nome} (${e.periodo}º período)`), h('p', 'suave', e.ementa))));
+  const vista = localStorage.getItem('estudo') ?? 'trilha';
+  const todos = com.flatMap((e) => LICOES[e.codigo].flatMap((l) => chaves(e.codigo, l))), certos = todos.filter((k) => feitos.has(k)).length;
+  const [cod, n] = (localStorage.getItem('ultimaLicao') ?? 'ELE15924/0').split('/'), ultima = LICOES[cod]?.[+n];
+  const seguir = botao('', () => licao(cod, +n), 'seguir');
+  if (ultima) seguir.append(h('small', '', localStorage.getItem('ultimaLicao') ? 'Continue de onde parou' : 'Comece pela primeira lição'), h('b', '', ultima.titulo), h('small', '', com.find((e) => e.codigo === cod)!.nome));
+  const vistas = h('div', 'vistas', ...([['trilha', 'Trilha do curso'], ['contas', 'Calculadoras']] as const).map(([id, nome]) => {
+    const b = botao(nome, () => { localStorage.setItem('estudo', id); disciplinas(); }); b.setAttribute('aria-pressed', String(vista === id)); return b;
+  }));
+  const placar = h('p', 'placar', h('b', '', String(certos)), ` de ${todos.length} exercícios certos em ${com.length} disciplinas`);
+  trocar(null, h('div', 'manta', h('div', 'abertura', h('div', '', placar, vistas), ...(ultima ? [seguir] : []))),
+    ...(vista === 'contas' ? calculadoras() : [trilha(com), h('h2', '', 'Sem lições no app'),
+      ...sem.map((e) => h('details', 'ler', h('summary', '', `${e.nome} (${e.periodo}º período)`), h('p', 'suave', e.ementa)))]));
 }
+
+function trilha(com: typeof EMENTAS) {
+  return h('div', 'trilha', ...[...new Set(com.map((e) => e.periodo))].map((p) => h('section', 'periodo', h('h2', '', `${p}º`, h('small', '', 'período')),
+    h('div', 'fileira', ...com.filter((e) => e.periodo === p).map((e) => {
+      const ls = LICOES[e.codigo], b = botao('', () => disciplina(e.codigo), 'cartao disciplina');
+      b.dataset.assunto = assunto(e.codigo);
+      b.append(h('b', '', e.nome), h('small', '', `${ls.length} lições`), conta(e.codigo, ls));
+      return b;
+    })))));
+}
+
+const CONTAS: [string, string, Ferramenta[]][] = [['Máquinas e sistemas de potência', 'energia', ENERGIA], ['Instalações e conta de energia', 'energia', INSTALACOES], ['Campos, ondas e linhas', 'sinais', ONDAS], ['Comunicações', 'sinais', SINAL]];
+const calculadoras = () => CONTAS.flatMap(([titulo, cor, fs]) => [h('h2', '', titulo), h('div', 'grade contas', ...fs.map((f) => {
+  const b = botao('', () => ferramenta(f.id), 'cartao disciplina'); b.dataset.assunto = cor; b.append(h('b', '', f.nome), h('small', '', f.sobre)); return b;
+}))]);
 
 function ferramenta(id: string) {
   const f = FERRAMENTAS.find((k) => k.id === id)!, caixa = h('div', 'ferramenta');
-  trocar(disciplinas, botao('‹ Estudos', disciplinas, 'volta'), h('h2', '', f.nome), h('p', 'suave', f.sobre), caixa);
+  trocar(disciplinas, botao('‹ Calculadoras', disciplinas, 'volta'), h('h2', '', f.nome), h('p', 'suave', f.sobre), caixa);
   telaFerramenta(caixa, f);
 }
 
 function disciplina(cod: string) {
   const e = EMENTAS.find((k) => k.codigo === cod)!, ls = LICOES[cod];
-  const grade = h('div', 'grade', ...ls.map((l, i) => { const b = botao('', () => licao(cod, i), 'cartao'); b.append(...('projeto' in l.pratica ? [cena(l.pratica.projeto())] : []), h('span', 'legenda', h('b', '', `${i + 1}. ${l.titulo}`), h('small', '', conta(cod, [l])))); return b; }));
+  const grade = h('div', 'grade', ...ls.map((l, i) => { const b = botao('', () => licao(cod, i), 'cartao'); b.append('projeto' in l.pratica ? cena(l.pratica.projeto()) : figura(l.pratica.ferramenta, l.pratica.v), h('span', 'legenda', h('b', '', `${i + 1}. ${l.titulo}`), conta(cod, [l]))); return b; }));
   trocar(disciplinas, botao('‹ Disciplinas', disciplinas, 'volta'), h('h2', '', e.nome), h('details', 'ler', h('summary', '', 'Ementa no PPC'), h('p', 'suave', e.ementa)), h('h3', '', 'Lições'), grade);
 }
 
+/** Figura das lições que usam uma calculadora: o próprio resultado dela, em miniatura. */
+function figura(id: string, v?: Valores) {
+  const s = calcular(id, v), g = s.graficos?.[0], e = h('span', 'cena');
+  if (s.desenho) { e.innerHTML = s.desenho; return e; }
+  if (!g) { const t = s.tabelas?.at(-1), [nome, valor] = s.numeros?.[0] ?? [t!.titulo, t!.linhas[0].find((x) => x.length > 2)!]; e.classList.add('numero'); e.append(h('span', '', h('b', '', valor), nome)); return e; }
+  const pts = g.series.flatMap((k) => k.pts).filter((p) => Number.isFinite(p[1])), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), lx = Math.max(...xs) - x0 || 1, y0 = Math.min(0, ...ys), ly = Math.max(0, ...ys) - y0 || 1;
+  e.classList.add('curva');
+  e.innerHTML = `<svg viewBox="0 0 250 154" preserveAspectRatio="none" aria-hidden="true">${g.series.slice(0, 4).map((k, i) => `<polyline style="stroke:${CORES_CANAL[i]}" points="${k.pts.filter((p) => Number.isFinite(p[1])).map(([x, y]) => `${(((x - x0) / lx) * 250).toFixed(1)},${(138 - ((y - y0) / ly) * 122).toFixed(1)}`).join(' ')}"/>`).join('')}</svg>`;
+  return e;
+}
+
 function licao(cod: string, i: number) {
+  localStorage.setItem('ultimaLicao', `${cod}/${i}`);
   const ls = LICOES[cod], l = ls[i], nome = EMENTAS.find((k) => k.codigo === cod)!.nome, deVolta = () => disciplina(cod);
   const calc = 'ferramenta' in l.pratica ? l.pratica : null;
   let caixa = calc ? h('div', 'ferramenta') : pratica(l);
