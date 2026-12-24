@@ -316,4 +316,181 @@ class LiquidCrystal(_Lcd):
         digitalWrite(self._rs, rs)
         for i in range(4): digitalWrite(self._d[i], n >> i & 1)
         digitalWrite(self._e, 1); time.sleep_us(2); digitalWrite(self._e, 0); time.sleep_us(50)
+
+class SPISettings:
+    def __init__(self, hz=1000000, ordem=0, modo=0): self.hz = int(hz); self.lsb = ordem; self.modo = modo
+SPI_MODE0, SPI_MODE1, SPI_MODE2, SPI_MODE3 = 0, 1, 2, 3
+class _SPI:
+    def __init__(self): self._s = None; self._c = SPISettings(); self._p = {'pico': (18, 16, 19), 'S3': (12, 13, 11), 'C3': (4, 5, 6)}.get(CHIP, (18, 19, 23))
+    def begin(self, *p):
+        if len(p) >= 3: self._p = p[:3]
+        self._liga()
+    def _liga(self):
+        c = self._c; sck, miso, mosi = self._p
+        self._s = machine.SPI({'pico': 0, 'S3': 1, 'C3': 1}.get(CHIP, 2), baudrate=c.hz, polarity=c.modo >> 1, phase=c.modo & 1, sck=Pin(sck), mosi=Pin(mosi), miso=Pin(miso))
+    def beginTransaction(self, c):
+        o = self._c
+        if (c.hz, c.modo) != (o.hz, o.modo): self._c = c; self._liga()
+        self._c = c
+    def endTransaction(self): pass
+    def end(self): self._s.deinit()
+    def setFrequency(self, hz): self._c = SPISettings(hz, self._c.lsb, self._c.modo); self._liga()
+    def setBitOrder(self, o): self._c.lsb = o
+    def setDataMode(self, m): self._c = SPISettings(self._c.hz, self._c.lsb, m); self._liga()
+    def transfer(self, x):
+        b = bytearray(((_vira(x) if self._c.lsb else x) & 255,)); self._s.write_readinto(b, b)
+        return _vira(b[0]) if self._c.lsb else b[0]
+    def transfer16(self, x): a = self.transfer(x >> 8); return a << 8 | self.transfer(x)
+def _vira(x): return sum((x >> i & 1) << (7 - i) for i in range(8))
+SPI = _SPI()
+
+# Wi-Fi do ESP32
+import network, socket
+WL_IDLE_STATUS, WL_NO_SSID_AVAIL, WL_CONNECTED, WL_CONNECT_FAILED, WL_CONNECTION_LOST, WL_DISCONNECTED = 0, 1, 3, 4, 5, 6
+WIFI_STA, HTTP_ANY, HTTP_GET, HTTP_POST, HTTP_PUT, HTTP_DELETE = 1, 0, 1, 2, 3, 4
+_METODOS = {'GET': 1, 'POST': 2, 'PUT': 3, 'DELETE': 4}
+class _WiFi:
+    def __init__(self): self._w = network.WLAN(network.STA_IF); self._r = []
+    def mode(self, m): self._w.active(True)
+    def begin(self, ssid, senha='', *a):
+        self._w.active(True)
+        if self._w.isconnected(): self._w.disconnect()
+        if senha: self._w.connect(ssid, senha)
+        else: self._w.connect(ssid)
+        return self.status()
+    def status(self): return WL_CONNECTED if self._w.isconnected() else WL_DISCONNECTED
+    def isConnected(self): return self._w.isconnected()
+    def waitForConnectResult(self, ms=60000):
+        t = time.ticks_ms()
+        while not self._w.isconnected() and time.ticks_diff(time.ticks_ms(), t) < ms: time.sleep_ms(50)
+        return self.status()
+    def disconnect(self, *a): self._w.disconnect(); return True
+    def reconnect(self): return True
+    def setSleep(self, *a): return True
+    setAutoReconnect = setHostname = setSleep
+    def localIP(self): return self._w.ifconfig()[0]
+    def subnetMask(self): return self._w.ifconfig()[1]
+    def gatewayIP(self): return self._w.ifconfig()[2]
+    def dnsIP(self): return self._w.ifconfig()[3]
+    def macAddress(self): return ':'.join('%02X' % b for b in self._w.config('mac'))
+    def scanNetworks(self, *a): self._w.active(True); self._r = self._w.scan(); return len(self._r)
+    def SSID(self, i=None): return self._w.config('ssid') if i is None else self._r[i][0].decode()
+    def RSSI(self, i=None): return self._w.status('rssi') if i is None else self._r[i][3]
+WiFi = _WiFi()
+
+class WiFiClient(_Serial):
+    def __init__(self, s=None):
+        self._s = s; self._b = b''; self._ms = 1000; self._fim = s is None
+        if s: s.setblocking(False)
+    def __bool__(self): return self.connected()
+    def _enche(self):
+        if self._fim or len(self._b) > 1024: return
+        try: d = self._s.recv(512)
+        except OSError as e:
+            if e.errno != 11: self._fim = True
+            return
+        if d: self._b += d
+        else: self._fim = True
+    def connect(self, host, porta):
+        self.__init__(); s = socket.socket()
+        try: s.connect(socket.getaddrinfo(host, porta)[0][-1])
+        except OSError: s.close(); return 0
+        self.__init__(s); return 1
+    def connected(self): self._enche(); return self._s is not None and (not self._fim or len(self._b) > 0)
+    def _manda(self, d):
+        if self._s is None: return 0
+        try: self._s.setblocking(True); self._s.sendall(d); self._s.setblocking(False)
+        except OSError: self._fim = True; return 0
+        return len(d)
+    def print(self, s): return self._manda(s.encode())
+    def println(self, s=''): return self._manda((s + '\r\n').encode())
+    def write(self, b): return self._manda(bytes((b & 255,)) if isinstance(b, int) else b)
+    def flush(self): pass
+    def stop(self):
+        if self._s: self._s.close()
+        self._s = None; self._fim = True
+
+class WiFiServer:
+    def __init__(self, porta=80, *a): self._porta = porta; self._l = None
+    def begin(self, *a):
+        self._l = socket.socket(); self._l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._l.bind(('', self._porta)); self._l.listen(4); self._l.setblocking(False)
+    def available(self):
+        try: return WiFiClient(self._l.accept()[0])
+        except (OSError, AttributeError): return WiFiClient()
+    accept = available
+    def setNoDelay(self, x): pass
+    def close(self): self._l.close(); self._l = None
+    stop = end = close
+
+def _decifra(s):
+    p = s.replace('+', ' ').split('%'); r = p[0].encode()
+    for k in p[1:]:
+        try: r += bytes((int(k[:2], 16),)) + k[2:].encode()
+        except ValueError: r += b'%' + k.encode()
+    return r.decode()
+class WebServer(WiFiServer):
+    def __init__(self, porta=80, *a): super().__init__(porta); self._r = []; self._nada = None; self._c = None; self._cab = ''
+    def on(self, caminho, m, f=None): self._r.append((caminho, m if f else 0, f or m))
+    def onNotFound(self, f): self._nada = f
+    def enableCORS(self, *a): pass
+    def handleClient(self):
+        c = self.available()
+        if c._s is None: return
+        c._ms = 3000; self._c = c; self._cab = ''; self._args = []; self._h = {}
+        linha = c.readStringUntil(10).split(' ')
+        while len(linha) > 1:
+            l = c.readStringUntil(10).strip()
+            if not l: break
+            k = l.find(':'); self._h[l[:k].lower()] = l[k + 1:].strip()
+        if len(linha) > 1:
+            self._m = _METODOS.get(linha[0], 0); u = linha[1].split('?', 1); self._u = _decifra(u[0]); n = int(self._h.get('content-length', 0)); d = b''
+            while len(d) < n and c._espera() >= 0: k = n - len(d); d += c._b[:k]; c._b = c._b[k:]
+            q = u[1:]
+            if n:
+                if 'urlencoded' in self._h.get('content-type', ''): q.append(d.decode())
+                else: self._args.append(('plain', d.decode()))
+            for k in '&'.join(q).split('&'):
+                if k: k = k.split('=', 1); self._args.append((_decifra(k[0]), _decifra(k[1]) if len(k) > 1 else ''))
+            for p, m, f in self._r:
+                if p == self._u and m in (0, self._m): f(); break
+            else:
+                if self._nada: self._nada()
+                else: self.send(404, 'text/plain', 'Not found: ' + self._u)
+        c.stop()
+    def sendHeader(self, k, v, *a): self._cab += k + ': ' + v + '\r\n'
+    def send(self, codigo, tipo='text/plain', corpo=''):
+        b = corpo.encode(); c = self._c
+        c._manda(('HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n%s\r\n' % (codigo, {200: 'OK', 302: 'Found', 303: 'See Other', 404: 'Not Found'}.get(codigo, ''), tipo or 'text/html', len(b), self._cab)).encode())
+        c._manda(b); self._cab = ''
+    send_P = send
+    def uri(self): return self._u
+    def method(self): return self._m
+    def args(self): return len(self._args)
+    def hasArg(self, n): return any(k == n for k, _ in self._args)
+    def arg(self, n):
+        if isinstance(n, int): return self._args[n][1]
+        for k, v in self._args:
+            if k == n: return v
+        return ''
+    def argName(self, i): return self._args[i][0]
+
+class HTTPClient:
+    def __init__(self): self._h = {}; self._t = ''; self._ms = 5000
+    def begin(self, *a): self._u = a[-1]; self._h = {}; return True
+    def addHeader(self, k, v): self._h[k] = v
+    def setTimeout(self, ms): self._ms = ms
+    def _pede(self, m, d=None):
+        import requests
+        try: r = requests.request(m, self._u, data=d.encode() if d is not None else None, headers=self._h, timeout=self._ms / 1000)
+        except (OSError, ValueError): self._t = ''; return -1
+        self._t = r.text; c = r.status_code; r.close()
+        return c
+    def GET(self): return self._pede('GET')
+    def POST(self, d): return self._pede('POST', d)
+    def PUT(self, d): return self._pede('PUT', d)
+    def getString(self): return self._t
+    def getSize(self): return len(self._t)
+    def errorToString(self, c): return 'connection refused' if c < 0 else ''
+    def end(self): pass
 `;

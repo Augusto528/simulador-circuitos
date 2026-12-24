@@ -95,16 +95,16 @@ export const usaWifi = (codigo: string, abas: Aba[] = []) => [codigo, ...abas.ma
 
 /** Redes no ar: a do simulador e as que o programa procura, com a senha que ele usa. Uma por linha, como o emulador lê. */
 export function redesDoPrograma(codigo: string, abas: Aba[] = [], agora = Date.now()): { texto: string; avisos: string[] } {
-  const tudo = [codigo, ...abas.map((a) => a.codigo)].join('\n'), avisos: string[] = [];
+  const tudo = [codigo, ...abas.filter((a) => a.nome !== 'arduino.py').map((a) => a.codigo)].join('\n'), avisos: string[] = [];
   const valor = (x = ''): string | undefined => {
     const t = x.trim().replace(/^\w+\s*=\s*/, ''), s = /^b?(["'])(.*?)\1$/.exec(t);
     if (s) return s[2];
     return /^[A-Za-z_]\w*$/.test(t) ? new RegExp(`^\\s*${t}\\s*=\\s*(?:const\\()?b?(["'])(.*?)\\1`, 'm').exec(tudo)?.[2] : undefined;
   };
   const redes = new Map<string, string>([['Simulador', ''], ['Wokwi-GUEST', '']]);
-  for (const m of tudo.matchAll(/\.connect\(\s*((?:"[^"\n]*"|'[^'\n]*'|[^,()\n"'])+)(?:,\s*((?:"[^"\n]*"|'[^'\n]*'|[^,()\n"'])*))?/g)) {
+  for (const m of tudo.matchAll(/\.(?:connect|begin)\(\s*((?:"[^"\n]*"|'[^'\n]*'|[^,()\n"'])+)(?:,\s*((?:"[^"\n]*"|'[^'\n]*'|[^,()\n"'])*))?/g)) {
     const nome = valor(m[1]), senha = valor(m[2]) ?? '';
-    if (!nome) continue;
+    if (!nome || nome.includes('://') || /^\s*\d+\s*$/.test(m[2] ?? '')) continue; // com um número é uma porta, não uma rede
     if (/[,\r\n]/.test(nome + senha)) { avisos.push(`A rede ${nome} tem vírgula no nome ou na senha, e o simulador não aceita. Troque no programa.`); continue; }
     if (senha && (senha.length < 8 || senha.length > 63)) { avisos.push(`A senha da rede ${nome} precisa ter de 8 a 63 letras.`); continue; }
     if (redes.size < 8 || redes.has(nome)) redes.set(nome, senha);

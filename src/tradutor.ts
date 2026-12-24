@@ -13,13 +13,13 @@ const int = (bits: number, u = false): T => ({ k: 'int', bits, u }), I32 = int(3
 const BOOL: T = { k: 'bool' }, FLOAT: T = { k: 'float' }, VOID: T = { k: 'void' }, STR: T = { k: 'str' }, CSTR: T = { k: 'str', c: true };
 const TIPOS_C: Record<string, T> = {
   void: VOID, bool: BOOL, boolean: BOOL, char: CHAR, byte: U8, word: int(16, true), int: I32, short: int(16), long: I32, float: FLOAT, double: FLOAT, String: STR, auto: { k: 'auto' },
-  int8_t: int(8), uint8_t: U8, int16_t: int(16), uint16_t: int(16, true), int32_t: I32, uint32_t: U32, int64_t: int(64), uint64_t: int(64, true), size_t: U32, time_t: int(64), gpio_num_t: I32,
+  int8_t: int(8), uint8_t: U8, int16_t: int(16), uint16_t: int(16, true), int32_t: I32, uint32_t: U32, int64_t: int(64), uint64_t: int(64, true), size_t: U32, time_t: int(64), gpio_num_t: I32, IPAddress: STR, wl_status_t: I32,
 };
 const QUALIFICA = new Set(['const', 'static', 'volatile', 'constexpr', 'inline', 'unsigned', 'signed', 'IRAM_ATTR', 'ICACHE_RAM_ATTR', 'PROGMEM', 'register', 'extern', 'mutable']);
 const ehTexto = (t: T): t is T & { k: 'str' } => t.k === 'str', numero = (t: T) => t.k === 'int' || t.k === 'float' || t.k === 'bool';
 
 // ---- o que o Arduino oferece: tipos dos argumentos e do resultado, com o nome em Python quando muda
-interface F { r?: T; /** Nunca negativo. */ nn?: boolean; py?: string; n?: [number, number] }
+interface F { r?: T; /** Tipo em que cada argumento entra; 'fn' é o nome de uma função. */ a?: (T | 'fn')[]; /** Nunca negativo. */ nn?: boolean; py?: string; n?: [number, number] }
 const f = (n: number | [number, number], r: T = VOID, o: Partial<F> = {}): F => ({ n: typeof n === 'number' ? [n, n] : n, r, ...o });
 const FUNCOES: Record<string, F> = {
   pinMode: f(2), digitalWrite: f(2), digitalRead: f(1, I32, { nn: true }), analogRead: f(1, I32, { nn: true }), analogWrite: f(2), analogReadMilliVolts: f(1, U32, { nn: true }), analogReadResolution: f(1), dacWrite: f(2), touchRead: f(1, I32, { nn: true }),
@@ -39,16 +39,33 @@ const METODOS: Record<string, Record<string, F>> = {
   Wire: { begin: f([0, 3]), setClock: f(1) },
   LiquidCrystal_I2C: { init: f([0, 2]), backlight: f(0), noBacklight: f(0), setBacklight: f(1) },
   LiquidCrystal: {},
+  SPISettings: {},
+  SPI: { begin: f([0, 4]), end: f(0), beginTransaction: f(1), endTransaction: f(0), transfer: f(1, U8, { nn: true }), transfer16: f(1, int(16, true), { nn: true }), setFrequency: f(1), setBitOrder: f(1), setDataMode: f(1) },
+  WiFi: {
+    begin: f([1, 5], I32, { nn: true, a: [STR, STR] }), mode: f(1, BOOL), status: f(0, I32, { nn: true }), isConnected: f(0, BOOL), waitForConnectResult: f([0, 1], I32, { nn: true }), disconnect: f([0, 2], BOOL), reconnect: f(0, BOOL), setSleep: f(1, BOOL), setAutoReconnect: f(1, BOOL), setHostname: f(1, BOOL),
+    localIP: f(0, STR), subnetMask: f(0, STR), gatewayIP: f(0, STR), dnsIP: f(0, STR), macAddress: f(0, STR), scanNetworks: f([0, 2], I32), SSID: f([0, 1], STR), RSSI: f([0, 1], I32),
+  },
+  WiFiServer: { begin: f([0, 1]), setNoDelay: f(1), close: f(0), stop: f(0), end: f(0) },
+  WiFiClient: { connect: f(2, I32, { a: [STR, I32] }), connected: f(0, BOOL), stop: f(0) },
+  WebServer: {
+    on: f([2, 3]), onNotFound: f(1, VOID, { a: ['fn'] }), begin: f([0, 1]), handleClient: f(0), close: f(0), stop: f(0), enableCORS: f([0, 1]), send: f([1, 3], VOID, { a: [I32, STR, STR] }), send_P: f(3, VOID, { a: [I32, STR, STR] }), sendHeader: f([2, 3], VOID, { a: [STR, STR] }),
+    uri: f(0, STR), method: f(0, I32, { nn: true }), args: f(0, I32, { nn: true }), hasArg: f(1, BOOL, { a: [STR] }), arg: f(1, STR), argName: f(1, STR),
+  },
+  HTTPClient: { begin: f([1, 2], BOOL), addHeader: f([2, 4], VOID, { a: [STR, STR] }), setTimeout: f(1), GET: f(0, I32), POST: f(1, I32, { a: [STR] }), PUT: f(1, I32, { a: [STR] }), getString: f(0, STR), getSize: f(0, I32), errorToString: f(1, STR), end: f(0) },
 };
+Object.assign(METODOS.WiFiClient, METODOS.Serial);
+METODOS.WiFiServer.available = METODOS.WiFiServer.accept = f(0, { k: 'obj', classe: 'WiFiClient' });
+/** Objetos que se criam sem argumentos. */
+const SOZINHOS = new Set(['Servo', 'WiFiClient', 'HTTPClient', 'WebServer', 'SPISettings']);
 const LCD: Record<string, F> = { begin: f([0, 3]), clear: f(0), home: f(0), setCursor: f(2), write: f(1, I32), createChar: f(2), display: f(0), noDisplay: f(0), cursor: f(0), noCursor: f(0), blink: f(0), noBlink: f(0), scrollDisplayLeft: f(0), scrollDisplayRight: f(0) };
 for (const c of ['LiquidCrystal_I2C', 'LiquidCrystal']) METODOS[c] = { ...LCD, ...METODOS[c] };
-const IMPRIME = new Set(['Serial', 'LiquidCrystal_I2C', 'LiquidCrystal']), PRONTOS = new Set(['Serial', 'Wire']);
-const BIBLIOTECAS = new Set(['Arduino.h', 'Servo.h', 'ESP32Servo.h', 'DHT.h', 'DHT_U.h', 'Adafruit_Sensor.h', 'Wire.h', 'LiquidCrystal_I2C.h', 'LiquidCrystal.h', 'math.h', 'stdint.h', 'stdio.h', 'stdlib.h', 'string.h', 'cmath', 'avr/pgmspace.h', 'pgmspace.h']);
+const IMPRIME = new Set(['Serial', 'LiquidCrystal_I2C', 'LiquidCrystal', 'WiFiClient']), PRONTOS = new Set(['Serial', 'Wire', 'SPI', 'WiFi']);
+const BIBLIOTECAS = new Set(['Arduino.h', 'Servo.h', 'ESP32Servo.h', 'DHT.h', 'DHT_U.h', 'Adafruit_Sensor.h', 'Wire.h', 'SPI.h', 'WiFi.h', 'WiFiClient.h', 'WiFiServer.h', 'WebServer.h', 'HTTPClient.h', 'LiquidCrystal_I2C.h', 'LiquidCrystal.h', 'math.h', 'stdint.h', 'stdio.h', 'stdlib.h', 'string.h', 'cmath', 'avr/pgmspace.h', 'pgmspace.h']);
 const CONSTANTES: Record<string, { c?: string; t: T; v?: number }> = {
   true: { c: 'True', t: BOOL }, false: { c: 'False', t: BOOL }, HIGH: { t: I32, v: 1 }, LOW: { t: I32, v: 0 }, HEX: { c: '16', t: I32, v: 16 }, DEC: { c: '10', t: I32, v: 10 }, OCT: { c: '8', t: I32, v: 8 }, BIN: { c: '2', t: I32, v: 2 },
-  NULL: { c: 'None', t: CSTR }, nullptr: { c: 'None', t: CSTR }, PI: { t: FLOAT }, M_PI: { c: 'PI', t: FLOAT }, TWO_PI: { c: '(2 * PI)', t: FLOAT }, HALF_PI: { c: '(PI / 2)', t: FLOAT }, DEG_TO_RAD: { c: '(PI / 180)', t: FLOAT }, RAD_TO_DEG: { c: '(180 / PI)', t: FLOAT }, NAN: { c: "float('nan')", t: FLOAT },
+  HTTP_CODE_OK: { t: I32, v: 200, c: '200' }, NULL: { c: 'None', t: CSTR }, nullptr: { c: 'None', t: CSTR }, PI: { t: FLOAT }, M_PI: { c: 'PI', t: FLOAT }, TWO_PI: { c: '(2 * PI)', t: FLOAT }, HALF_PI: { c: '(PI / 2)', t: FLOAT }, DEG_TO_RAD: { c: '(PI / 180)', t: FLOAT }, RAD_TO_DEG: { c: '(180 / PI)', t: FLOAT }, NAN: { c: "float('nan')", t: FLOAT },
   INT_MAX: { c: '0x7fffffff', t: I32 }, LONG_MAX: { c: '0x7fffffff', t: I32 }, ULONG_MAX: { c: '0xffffffff', t: U32 }, UINT32_MAX: { c: '0xffffffff', t: U32 },
-  ...Object.fromEntries(['INPUT', 'OUTPUT', 'INPUT_PULLUP', 'INPUT_PULLDOWN', 'RISING', 'FALLING', 'CHANGE', 'LSBFIRST', 'MSBFIRST', 'LED_BUILTIN', 'DHT11', 'DHT22', 'DHT21', 'AM2302', ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `A${i}`), ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `T${i}`)].map((n) => [n, { t: I32 }])),
+  ...Object.fromEntries(['INPUT', 'OUTPUT', 'INPUT_PULLUP', 'INPUT_PULLDOWN', 'RISING', 'FALLING', 'CHANGE', 'LSBFIRST', 'MSBFIRST', 'LED_BUILTIN', 'DHT11', 'DHT22', 'DHT21', 'AM2302', ...[0, 1, 2, 3].map((i) => `SPI_MODE${i}`), 'WL_IDLE_STATUS', 'WL_NO_SSID_AVAIL', 'WL_CONNECTED', 'WL_CONNECT_FAILED', 'WL_CONNECTION_LOST', 'WL_DISCONNECTED', 'WIFI_STA', 'HTTP_ANY', 'HTTP_GET', 'HTTP_POST', 'HTTP_PUT', 'HTTP_DELETE', ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `A${i}`), ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `T${i}`)].map((n) => [n, { t: I32 }])),
 };
 /** Nomes que o programa em Python precisa livres: as palavras da linguagem, o que o tradutor escreve e as contas de arduino.py. */
 const RESERVADOS = new Set([...'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield None True False abs bool chr float int len list max min ord print range round str time math machine sys select'.split(' '),
@@ -122,6 +139,8 @@ function palavras(codigo: string, abas: Aba[], erros: Falha[]): { toks: Tok[]; c
     try { return !!Function(`return (${s.replace(/([=!])=/g, '$1==')})`)(); } catch { return falha(o, 'Não sei resolver este #if.'); }
   };
   const ler = (texto: string, aba?: string) => {
+    // R"(…)" vira um texto comum, com as mesmas linhas. # e /* são trocados para não parecerem do C.
+    texto = texto.replace(/\r\n?/g, '\n').replace(/\bR"([^()\\\s]{0,16})\(([\s\S]*?)\)\1"/g, (_, _d, s: string) => `"${s.replace(/["\\]/g, '\\$&').replace(/#/g, '\\x23').replace(/\/(?=[*/])/g, '\\x2f').replace(/\n/g, '\\n\\\n')}"`);
     const linhas = texto.replace(/\r\n?/g, '\n').split('\n'), pilha: { on: boolean; ja: boolean }[] = [];
     let trecho = '', de = 1, comentario = false;
     const soltar = () => { if (trecho.trim()) saida.push(...expandir(cortar(trecho, aba, de))); trecho = ''; };
@@ -419,6 +438,16 @@ class Leitor {
       else if (this.eh('++') || this.eh('--')) { this.i++; x = { e: 'pos', op: o.v, x, l: o }; } else return x;
     }
   }
+  /** [] () { … }: em Python, uma função comum com um nome qualquer. */
+  private semNome(l: Tok): E {
+    while (!this.tira(']')) this.i++;
+    if (this.tira('(')) { this.tira('void'); if (!this.tira(')')) falha(l, 'Só sei traduzir função sem nome, com [], quando ela não recebe nada.'); }
+    this.exige('{');
+    const nome = `acao${this.funcoes.filter((x) => /^acao\d+$/.test(x.nome)).length + 1}`, fn: Funcao = { nome, t: VOID, params: [], corpo: [], l };
+    this.funcoes.push(fn); this.globais.push(fn);
+    fn.corpo = this.ate('}'); fn.fim = this.ver().antes; this.exige('}');
+    return { e: 'id', v: nome, l };
+  }
   private primario(): E {
     const l = this.ver();
     this.i++;
@@ -426,7 +455,7 @@ class Leitor {
     if (l.t === 'str') { let v = abrirTexto(l.v.slice(1, -1)); while (this.ver().t === 'str') v += abrirTexto(this.k[this.i++].v.slice(1, -1)); return { e: 'str', v, l }; }
     if (l.t === 'chr') return { e: 'chr', v: new TextEncoder().encode(abrirTexto(l.v.slice(1, -1)))[0] ?? 0, l };
     if (l.v === '(') { const x = this.expr(); this.exige(')'); return x; }
-    if (l.v === '[') falha(l, 'Funções sem nome, com [], não têm tradução aqui. Escreva uma função comum.');
+    if (l.v === '[') return this.semNome(l);
     if (l.t === 'id') {
       const t = this.tipos[l.v];
       if (t && t.k !== 'obj' && this.eh('(')) { this.i++; const a = this.args(')'); return a.length > 1 || t.k === 'str' ? { e: 'cham', f: { e: 'id', v: l.v, l }, args: a, l } : { e: 'cast', t, x: a[0] ?? { e: 'num', t: I32, c: '0', v: 0, l }, l }; }
@@ -532,8 +561,8 @@ class Escritor {
   private zero(t: T): string { return t.k === 'float' ? '0.0' : t.k === 'bool' ? 'False' : t.k === 'str' ? "''" : t.k === 'lista' ? '[]' : t.k === 'obj' ? `${t.classe}()` : '0'; }
   private inicial(v: Var, t: T): P {
     if (t.k === 'obj') {
-      if (v.ini) falha(v.l, `Não sei iniciar ${v.nome} com =.`);
-      if (t.classe !== 'Servo' && !v.args) falha(v.l, `Faltam os argumentos de ${v.nome}, como ${t.classe} ${v.nome}(…).`);
+      if (v.ini) { const p = this.ex(v.ini); return p.t.k === 'obj' && p.t.classe === t.classe ? p : falha(v.l, `Não sei iniciar ${v.nome} com =.`); }
+      if (!SOZINHOS.has(t.classe) && !v.args) falha(v.l, `Faltam os argumentos de ${v.nome}, como ${t.classe} ${v.nome}(…).`);
       return at(`${t.classe}(${(v.args ?? []).map((a) => this.ex(a).c).join(', ')})`, t);
     }
     if (v.args) { if (v.args.length !== 1) falha(v.l, `Não sei iniciar ${v.nome} assim.`); return this.conv(this.ex(v.args[0]), t, v.l); }
@@ -841,7 +870,7 @@ class Escritor {
   private un(x: E & { e: 'un' }): P {
     if (x.op === '++' || x.op === '--') return this.dentroDaConta(x);
     const a = x.op === '!' ? this.cru(x.x) : this.ex(x.x);
-    if (!numero(a.t)) falha(x.l, `O operador ${x.op} só vale para números.`);
+    if (!numero(a.t) && !(x.op === '!' && a.t.k === 'obj' && a.t.classe === 'WiFiClient')) falha(x.l, `O operador ${x.op} só vale para números.`);
     if (x.op === '!') return { c: `not ${par(a, 4)}`, p: 4, t: BOOL };
     if (x.op === '+') return a.t.k === 'bool' ? this.conv(a, I32, x.l) : a;
     const t = a.t.k === 'float' ? FLOAT : maior(a.t, I32), sem = t.k === 'int' && t.u;
@@ -933,6 +962,7 @@ class Escritor {
     }
     const a = () => x.args.map((k) => this.ex(k)), quer = (n: number) => { if (x.args.length !== n) falha(x.l, `${nome} precisa de ${n} valor${n === 1 ? '' : 'es'}.`); return a(); };
     if (IDENTIDADE.has(nome)) return quer(1)[0];
+    if (nome === 'SPISettings') return at(`SPISettings(${quer(3).map((p) => p.c).join(', ')})`, { k: 'obj', classe: nome });
     if (nome === 'min' || nome === 'max') { const [p, q] = quer(2), t = maior(p.t, q.t); return at(`${nome}(${this.conv(p, t, x.l).c}, ${this.conv(q, t, x.l).c})`, t, { nn: p.nn && q.nn }); }
     if (nome === 'abs') { const [p] = quer(1); return at(`abs(${p.c})`, p.t.k === 'float' ? FLOAT : maior(p.t, I32), { nn: true }); }
     if (nome === 'constrain') { const [p, q, r] = quer(3); return at(`limita(${p.c}, ${q.c}, ${r.c})`, maior(p.t, maior(q.t, r.t)), { nn: q.nn && (p.nn || (q.v ?? -1) >= 0) }); }
@@ -968,12 +998,21 @@ class Escritor {
       }
       if (m.v === 'printf') return at(`${s}.print(${this.formatar(x.args, x.l)})`, I32, { nn: true });
     }
-    const g = METODOS[classe][m.v] ?? falha(x.l, `Não sei traduzir ${classe}.${m.v}.`), a = this.args(x, g, `${classe}.${m.v}`);
+    if (classe === 'WiFi' && /^softAP/.test(m.v)) return falha(x.l, 'O simulador não tem o modo em que a placa cria a própria rede. Entre numa rede com WiFi.begin.');
+    const g = METODOS[classe][m.v] ?? falha(x.l, `Não sei traduzir ${classe}.${m.v}.`), quais = classe === 'WebServer' && m.v === 'on' ? (x.args.length === 3 ? [STR, I32, 'fn'] : [STR, 'fn']) as F['a'] : g.a;
+    if (quais) {
+      const [min, max] = g.n!;
+      if (x.args.length < min || x.args.length > max) this.args(x, g, `${classe}.${m.v}`);
+      const c = x.args.map((k, i) => { const t = quais[i]; if (t !== 'fn') return t ? this.conv(this.ex(k), t, k.l).c : this.ex(k).c; const u = k.e === 'id' && this.funcoes.get(k.v); return u ? sao(u.nome) : falha(k.l, `${classe}.${m.v} precisa do nome de uma função.`); });
+      return at(`${s}.${m.v}(${c.join(', ')})`, g.r!, { nn: g.nn });
+    }
+    const a = this.args(x, g, `${classe}.${m.v}`);
     return at(`${s}.${m.v}(${(classe === 'DHT' ? a : this.inteiros(a, x.l)).map((p) => p.c).join(', ')})`, g.r!, { nn: g.nn });
   }
   private metodoTexto(x: E & { e: 'cham' }, m: E & { e: 'membro' }, o: P, s: string): P {
     const a = x.args.map((k) => this.ex(k)), t = (p: P) => this.conv(p, STR, x.l).c, quer = (min: number, max = min) => { if (a.length < min || a.length > max) falha(x.l, `.${m.v}() recebeu ${a.length} valor${a.length === 1 ? '' : 'es'}.`); };
     switch (m.v) {
+      case 'toString': quer(0); return o;
       case 'length': quer(0); return at(`len(${o.c})`, I32, { nn: true });
       case 'c_str': quer(0); return { ...o, t: CSTR };
       case 'charAt': quer(1); return at(`letra(${o.c}, ${a[0].c})`, CHAR, { nn: true });
@@ -1015,8 +1054,8 @@ const acaba = (s: S): boolean => s.s === 'volta' || s.s === 'siga' || (s.s === '
 
 /** Só as partes de arduino.py que o programa usa, para a placa ligar mais depressa. */
 function arduinoPara(codigo: string): string {
-  const partes = ARDUINO_PY.split(/\n(?=# ?PWM do ESP32|class Servo|DHT11, DHT22|class Wire|def tone)/), usa = (re: RegExp) => re.test(codigo);
-  return partes.filter((p) => !(p.startsWith('# PWM do') && !usa(/\bledc/)) && !(p.startsWith('class Servo') && !usa(/\bServo\(/)) && !(p.startsWith('DHT11') && !usa(/\bDHT/)) && !(p.startsWith('class Wire') && !usa(/\b(Wire|LiquidCrystal)/))).join('\n');
+  const partes = ARDUINO_PY.split(/\n(?=# ?PWM do ESP32|class Servo|DHT11, DHT22|class Wire|def tone|class SPISettings|# Wi-Fi do)/), usa = (re: RegExp) => re.test(codigo);
+  return partes.filter((p) => !(p.startsWith('# PWM do') && !usa(/\bledc/)) && !(p.startsWith('class Servo') && !usa(/\bServo\(/)) && !(p.startsWith('DHT11') && !usa(/\bDHT/)) && !(p.startsWith('class Wire') && !usa(/\b(Wire|LiquidCrystal)/)) && !(p.startsWith('class SPIS') && !usa(/\bSPI/)) && !(p.startsWith('# Wi-Fi') && !usa(/\b(?:WiFi|WebServer|HTTPClient)/))).join('\n');
 }
 
 export function traduzir(codigo: string, abas: Aba[] = []): Traduzido {
