@@ -1,10 +1,12 @@
 // Lições da área de estudos. As ementas vêm do PPC; a teoria é resumo próprio. Todo número é conferido em teste/licoes.test.ts.
 // Escrita das contas: V_2 é índice, x^2 ou x^{…} é expoente, [a//b] é fração. Parágrafo que começa com "=" é fórmula.
 import { EXEMPLOS, monta, type P } from './exemplos.ts';
+import { CIENCIAS, COMPLEMENTOS } from './licoesCiencias.ts';
 import { CONTROLE } from './licoesControle.ts';
 import { ELETRONICA2 } from './licoesEletronica2.ts';
 import { ENERGIA } from './licoesEnergia.ts';
 import { ONDULATORIO } from './licoesOndas.ts';
+import { EXATAS } from './licoesExatas.ts';
 import { INSTALACAO } from './licoesInstalacoes.ts';
 import { POTENCIA } from './licoesPotencia.ts';
 import { SINAIS } from './licoesSinais.ts';
@@ -476,6 +478,8 @@ export const LICOES: Record<string, Licao[]> = {
   ...POTENCIA,
   ...ELETRONICA2,
   ...ENERGIA, ...INSTALACAO, ...ONDULATORIO,
+  ...EXATAS, ...CIENCIAS,
 };
+for (const [cod, ls] of Object.entries(COMPLEMENTOS)) LICOES[cod].push(...ls);
 
 function exemploBlinkLicao(): Projeto { return EXEMPLOS[0].projeto(); }

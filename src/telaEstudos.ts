@@ -36,10 +36,11 @@ function conta(c: string[]) {
 }
 /** Cor do assunto, a mesma dos canais do osciloscópio. */
 const CANAL: Record<string, string> = {
-  ...Object.fromEntries(['24', '34', '40', '43', '49'].map((c) => [c, 'circuitos'])), 35: 'digital', 42: 'digital',
+  ...Object.fromEntries(['23', '24', '29', '34', '40', '43', '49'].map((c) => [c, 'circuitos'])), 35: 'digital', 42: 'digital',
   ...Object.fromEntries(['46', '50', '55', '60', '61', '62', '65', '67'].map((c) => [c, 'energia'])),
 };
-const assunto = (cod: string) => CANAL[cod.slice(-2)] ?? 'sinais';
+const AREA: Record<string, string> = { INF: 'digital', FIS: 'energia', QUI: 'energia', EPR: 'circuitos' };
+const assunto = (cod: string) => (cod.startsWith('ELE') ? CANAL[cod.slice(-2)] : AREA[cod.slice(0, 3)]) ?? 'sinais';
 
 let acoes: AcoesInicio;
 let volta: (() => void) | null = null;
