@@ -1,0 +1,319 @@
+// O que um sketch traduzido usa do Arduino, escrito em MicroPython. Vai para a placa como arduino.py, ao lado do programa.
+export const ARDUINO_PY = String.raw`# Funções do Arduino em MicroPython, para os sketches traduzidos pelo app.
+import sys, time, math, random as _r, select, machine
+from machine import Pin, PWM, ADC
+
+HIGH = LSBFIRST = CHANGE = 1
+LOW = INPUT = MSBFIRST = 0
+OUTPUT, INPUT_PULLUP, INPUT_PULLDOWN, RISING, FALLING = 1, 2, 3, 2, 3
+PI = math.pi
+CHIP = sys.platform == 'rp2' and 'pico' or sys.implementation._machine.split('ESP32')[-1].replace('-', '') or 'esp32'
+LED_BUILTIN = {'pico': 25, 'S3': 48, 'C3': 8}.get(CHIP, 2)
+A0, A1, A2, A3, A4, A5, A6, A7 = {'pico': (26, 27, 28, 29, 26, 27, 28, 29), 'S3': (1, 2, 3, 4, 5, 6, 7, 8), 'C3': (0, 1, 2, 3, 4, 5, 0, 1)}.get(CHIP, (36, 37, 38, 39, 32, 33, 34, 35))
+T0, T1, T2, T3, T4, T5, T6, T7, T8, T9 = (4, 0, 2, 15, 13, 12, 14, 27, 33, 32) if CHIP != 'S3' else (0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+
+_pinos, _pwm, _adc = {}, {}, {}
+_bits = 10 if CHIP == 'pico' else 12
+
+def _pino(n):
+    p = _pinos.get(n)
+    if p is None: p = _pinos[n] = Pin(n)
+    return p
+def pinMode(n, m):
+    _solta(n)
+    if m == 1: _pinos[n] = Pin(n, Pin.OUT)
+    else: _pinos[n] = Pin(n, Pin.IN, {2: Pin.PULL_UP, 3: Pin.PULL_DOWN}.get(m))
+def _solta(n):
+    p = _pwm.pop(n, None)
+    if p: p.deinit(); _pinos[n] = Pin(n, Pin.OUT)
+def digitalWrite(n, v):
+    if n in _pwm: _solta(n)
+    (_pinos.get(n) or _pino(n)).value(1 if v else 0)
+def digitalRead(n):
+    return (_pinos.get(n) or _pino(n)).value()
+def _liga(n, hz):
+    p = _pwm.get(n)
+    if p is None: p = _pwm[n] = PWM(Pin(n), freq=hz, duty_u16=0)
+    return p
+def analogWrite(n, v):
+    _liga(n, 1000).duty_u16(max(0, min(255, v)) * 65535 // 255)
+def analogRead(n):
+    a = _adc.get(n)
+    if a is None:
+        a = _adc[n] = ADC(Pin(n))
+        if CHIP != 'pico': a.atten(ADC.ATTN_11DB)
+    return a.read_u16() >> (16 - _bits)
+def analogReadMilliVolts(n):
+    analogRead(n)
+    return _adc[n].read_uv() // 1000 if CHIP != 'pico' else _adc[n].read_u16() * 3300 // 65535
+def analogReadResolution(b):
+    global _bits
+    _bits = b
+def dacWrite(n, v):
+    from machine import DAC
+    DAC(Pin(n)).write(v)
+def touchRead(n):
+    from machine import TouchPad
+    t = _adc.get(('t', n))
+    if t is None: t = _adc['t', n] = TouchPad(Pin(n))
+    return t.read()
+
+# PWM do ESP32: na versão 3 da biblioteca o número é o pino; na 2, um canal ligado depois a um pino.
+_canais = {}
+def ledcSetup(c, hz, bits):
+    _canais[c] = [hz, bits, None]
+    return hz
+def ledcAttachPin(n, c):
+    _canais[c][2] = n
+    _liga(n, _canais[c][0]).freq(_canais[c][0])
+def ledcAttach(n, hz, bits):
+    _canais[n] = [hz, bits, n]
+    _liga(n, hz).freq(hz)
+    return True
+def ledcWrite(c, v):
+    hz, bits, n = _canais[c]
+    if n is not None: _liga(n, hz).duty_u16(min(65535, v * 65535 // ((1 << bits) - 1)))
+def ledcWriteTone(c, hz):
+    n = _canais[c][2]
+    if hz: tone(n, hz)
+    else: noTone(n)
+    return hz
+def ledcDetach(n): _solta(n)
+ledcDetachPin = ledcDetach
+
+def tone(n, hz, ms=0):
+    p = _liga(n, hz)
+    p.freq(hz); p.duty_u16(32768)
+    if ms: machine.Timer(0 if CHIP != 'pico' else -1).init(mode=machine.Timer.ONE_SHOT, period=ms, callback=lambda t: noTone(n))
+def noTone(n):
+    if n in _pwm: _pwm[n].duty_u16(0)
+
+_t0, _u0 = time.ticks_ms(), time.ticks_us()
+def millis(): return time.ticks_diff(time.ticks_ms(), _t0) & 0xffffffff
+_us = 0
+def micros():
+    global _u0, _us
+    agora = time.ticks_us()
+    _us = (_us + time.ticks_diff(agora, _u0)) & 0xffffffff
+    _u0 = agora
+    return _us
+def delay(ms): time.sleep_ms(ms)
+def delayMicroseconds(us): time.sleep_us(us)
+def pulseIn(n, v, limite=1000000):
+    t = machine.time_pulse_us(_pino(n), 1 if v else 0, limite)
+    return t if t > 0 else 0
+def attachInterrupt(n, f, m):
+    _pino(n).irq(handler=lambda p: f(), trigger={1: Pin.IRQ_RISING | Pin.IRQ_FALLING, 2: Pin.IRQ_RISING, 3: Pin.IRQ_FALLING}[m])
+def detachInterrupt(n): _pino(n).irq(handler=None)
+def shiftOut(d, c, ordem, v):
+    for i in range(8):
+        digitalWrite(d, (v >> (i if ordem else 7 - i)) & 1)
+        digitalWrite(c, 1); digitalWrite(c, 0)
+def shiftIn(d, c, ordem):
+    v = 0
+    for i in range(8):
+        digitalWrite(c, 1)
+        v |= digitalRead(d) << (i if ordem else 7 - i)
+        digitalWrite(c, 0)
+    return v
+
+# Contas com o arredondamento e os tamanhos do C.
+def divide(a, b):
+    q = abs(a) // abs(b)
+    return q if (a < 0) == (b < 0) else -q
+def resto(a, b): return a - b * divide(a, b)
+def i8(x): return ((x + 128) & 255) - 128
+def i16(x): return ((x + 32768) & 65535) - 32768
+def i32(x): return ((x + 0x80000000) & 0xffffffff) - 0x80000000
+def i64(x): return ((x + (1 << 63)) & ((1 << 64) - 1)) - (1 << 63)
+def mapa(x, a, b, c, d): return divide((x - a) * (d - c), b - a) + c
+def arredonda(x): return int(x + 0.5) if x >= 0 else int(x - 0.5)
+def limita(x, a, b): return a if x < a else b if x > b else x
+def aleatorio(a, b=None):
+    if b is None: a, b = 0, a
+    return _r.randrange(a, b) if b > a else a
+def randomSeed(s): _r.seed(s)
+def poe(lista, i, v):
+    lista[i] = v
+    return v
+def poeLetra(s, i, c):
+    s = s + '\0' * (i - len(s))
+    return s[:i] + chr(c) + s[i + 1:] if c else s[:i]
+def letra(s, i): return ord(s[i]) if 0 <= i < len(s) else 0
+def compara(a, b): return (a > b) - (a < b)
+def ache(s, t, de=0): return s.find(chr(t) if isinstance(t, int) else t, de)
+def numero(s, real=False):
+    s = s.strip(); n = 0
+    while n < len(s) and (s[n].isdigit() or (n == 0 and s[n] in '+-') or (real and s[n] == '.' and '.' not in s[:n])): n += 1
+    try: return float(s[:n]) if real else int(s[:n])
+    except ValueError: return 0
+def texto(x, d=None):
+    if isinstance(x, float): return '%.*f' % (2 if d is None else d, x)
+    if d is None or d == 10: return str(int(x))
+    if x < 0: x &= 0xffffffff
+    r = ''
+    while True:
+        r = '0123456789ABCDEF'[x % d] + r
+        x //= d
+        if not x: return r
+
+class _Serial:
+    def __init__(self):
+        self._p = select.poll(); self._p.register(sys.stdin, select.POLLIN)
+        self._b = b''; self._ms = 1000
+    def begin(self, *a): pass
+    end = flush = begin
+    def setTimeout(self, ms): self._ms = ms
+    def print(self, s): sys.stdout.write(s); return len(s)
+    def println(self, s=''): sys.stdout.write(s + '\n'); return len(s) + 2
+    def write(self, b): sys.stdout.buffer.write(bytes((b & 255,)) if isinstance(b, int) else b); return 1
+    def _enche(self):
+        while len(self._b) < 256 and self._p.poll(0):
+            c = sys.stdin.buffer.read(1)
+            self._b += b'\n' if c == b'\r' else c
+    def available(self): self._enche(); return len(self._b)
+    def peek(self): self._enche(); return self._b[0] if self._b else -1
+    def read(self):
+        c = self.peek()
+        if c >= 0: self._b = self._b[1:]
+        return c
+    def _espera(self):
+        t = time.ticks_ms()
+        while not self.available():
+            if time.ticks_diff(time.ticks_ms(), t) > self._ms: return -1
+            time.sleep_ms(1)
+        return self._b[0]
+    def readStringUntil(self, fim=-1):
+        r = ''
+        while True:
+            c = self._espera()
+            if c < 0: return r
+            self.read()
+            if c == fim: return r
+            r += chr(c)
+    def readString(self): return self.readStringUntil()
+    def _num(self, real):
+        while True:
+            c = self._espera()
+            if c < 0: return 0
+            if chr(c) in '-0123456789': break
+            self.read()
+        s = ''
+        while True:
+            c = self._espera()
+            if c < 0 or not (chr(c) in '0123456789' or (c == 45 and not s) or (real and c == 46)): return numero(s, real)
+            s += chr(c); self.read()
+    def parseInt(self): return self._num(False)
+    def parseFloat(self): return self._num(True)
+Serial = _Serial()
+
+class Servo:
+    def __init__(self): self._n = None; self._a = 90; self._min = 544; self._max = 2400
+    def attach(self, n, a=544, b=2400):
+        self._n = n; self._min = a; self._max = b
+        self._p = PWM(Pin(n), freq=50); self.write(self._a)
+        return 1
+    def detach(self):
+        if self._n is not None: self._p.deinit(); self._n = None
+    def attached(self): return self._n is not None
+    def write(self, a):
+        if a >= 200: return self.writeMicroseconds(a)
+        self._a = max(0, min(180, a)); self._us(self._min + (self._max - self._min) * self._a // 180)
+    def writeMicroseconds(self, u):
+        self._a = max(0, min(180, (u - self._min) * 180 // (self._max - self._min))); self._us(u)
+    def _us(self, u):
+        if self._n is not None: self._p.duty_ns(int(u) * 1000)
+    def read(self): return self._a
+    def setPeriodHertz(self, hz): pass
+
+DHT11, DHT22, DHT21, AM2302 = 11, 22, 21, 22
+class DHT:
+    def __init__(self, n, tipo, *a): self._n = n; self._tipo = tipo; self._t = None; self._ok = False
+    def begin(self, *a):
+        import dht
+        self._d = (dht.DHT11 if self._tipo == 11 else dht.DHT22)(Pin(self._n, Pin.IN, Pin.PULL_UP))
+    def read(self, *a):
+        agora = time.ticks_ms()
+        if self._t is None or time.ticks_diff(agora, self._t) >= 2000:
+            self._t = agora
+            try: self._d.measure(); self._ok = True
+            except OSError: self._ok = False
+        return self._ok
+    def readTemperature(self, f=False, *a):
+        if not self.read(): return float('nan')
+        t = float(self._d.temperature())
+        return t * 1.8 + 32 if f else t
+    def readHumidity(self, *a): return float(self._d.humidity()) if self.read() else float('nan')
+    def computeHeatIndex(self, t, h, f=True):
+        if not f: t = t * 1.8 + 32
+        i = 0.5 * (t + 61 + (t - 68) * 1.2 + h * 0.094)
+        if i > 79:
+            i = -42.379 + 2.04901523 * t + 10.14333127 * h - 0.22475541 * t * h - 0.00683783 * t * t - 0.05481717 * h * h + 0.00122874 * t * t * h + 0.00085282 * t * h * h - 0.00000199 * t * t * h * h
+            if h < 13 and 80 <= t <= 112: i -= (13 - h) * 0.25 * math.sqrt((17 - abs(t - 95)) * 0.05882)
+            elif h > 85 and 80 <= t <= 87: i += (h - 85) * 0.1 * (87 - t) * 0.2
+        return i if f else (i - 32) / 1.8
+
+class Wire:
+    _i = None; _sda = {'pico': 4, 'S3': 8, 'C3': 8}.get(CHIP, 21); _scl = {'pico': 5, 'S3': 9, 'C3': 9}.get(CHIP, 22)
+    @staticmethod
+    def begin(sda=None, scl=None, *a):
+        if sda is not None and scl is not None: Wire._sda, Wire._scl, Wire._i = sda, scl, None
+    @staticmethod
+    def setClock(hz): pass
+    @staticmethod
+    def barra():
+        if Wire._i is None: Wire._i = machine.I2C(0, sda=Pin(Wire._sda), scl=Pin(Wire._scl), freq=100000)
+        return Wire._i
+
+class _Lcd:
+    def _manda(self, b, rs): self._meio(b >> 4, rs); self._meio(b & 15, rs)
+    def _partida(self, cols, linhas):
+        self._linhas = linhas; self._cols = cols; self._vis = 4
+        time.sleep_ms(50)
+        for b in (3, 3, 3, 2): self._meio(b, 0); time.sleep_ms(5)
+        for b in (0x28 if linhas > 1 else 0x20, 0x0c, 0x06): self._manda(b, 0)
+        self.clear()
+    def clear(self): self._manda(1, 0); time.sleep_ms(2)
+    def home(self): self._manda(2, 0); time.sleep_ms(2)
+    def setCursor(self, c, l): self._manda(0x80 | (c + (0, 0x40, self._cols, 0x40 + self._cols)[min(l, self._linhas - 1)]), 0)
+    def write(self, b): self._manda(b, 1) if isinstance(b, int) else self.print(b); return 1
+    def print(self, s):
+        for c in s: self._manda(0xdf if c == '°' else ord(c), 1)
+        return len(s)
+    println = print
+    def createChar(self, n, d):
+        self._manda(0x40 | (n & 7) << 3, 0)
+        for x in d[:8]: self._manda(x, 1)
+        self._manda(0x80, 0)
+    def _ver(self, bit, on): self._vis = self._vis | bit if on else self._vis & ~bit; self._manda(8 | self._vis, 0)
+    def display(self): self._ver(4, 1)
+    def noDisplay(self): self._ver(4, 0)
+    def cursor(self): self._ver(2, 1)
+    def noCursor(self): self._ver(2, 0)
+    def blink(self): self._ver(1, 1)
+    def noBlink(self): self._ver(1, 0)
+    def scrollDisplayLeft(self): self._manda(0x18, 0)
+    def scrollDisplayRight(self): self._manda(0x1c, 0)
+
+class LiquidCrystal_I2C(_Lcd):
+    def __init__(self, end, cols, linhas, *a): self._end = end; self._cl = (cols, linhas); self._luz = 8
+    def init(self, *a): Wire.barra(); self._partida(*self._cl)
+    begin = init
+    def _meio(self, n, rs):
+        b = n << 4 | self._luz | rs
+        Wire.barra().writeto(self._end, bytes((b | 4, b)))
+    def _acende(self, x): self._luz = x; Wire.barra().writeto(self._end, bytes((x,)))
+    def backlight(self): self._acende(8)
+    def noBacklight(self): self._acende(0)
+    def setBacklight(self, x): self._acende(8 if x else 0)
+
+class LiquidCrystal(_Lcd):
+    def __init__(self, rs, *p): self._rs = rs; self._e = p[-5]; self._d = p[-4:]
+    def begin(self, cols, linhas=1, *a):
+        for n in (self._rs, self._e) + tuple(self._d): pinMode(n, 1)
+        self._partida(cols, linhas)
+    def _meio(self, n, rs):
+        digitalWrite(self._rs, rs)
+        for i in range(4): digitalWrite(self._d[i], n >> i & 1)
+        digitalWrite(self._e, 1); time.sleep_us(2); digitalWrite(self._e, 0); time.sleep_us(50)
+`;

@@ -102,7 +102,8 @@ test('tudo que tem troca vira projeto válido, com fios fora das peças e avisos
 test('.ino, .py, projeto do app e arquivos ruins', async () => {
   const ino = await importar([{ nome: 'Farol.ino', dados: new Uint8Array(Buffer.from('// Sem\xe1foro\r\nvoid setup() {}\r\nvoid loop() {}\r\n', 'latin1')) }]);
   assert.deepEqual([ino.projeto.nome, ino.projeto.pecas.map((q) => q.tipo), ino.projeto.codigo], ['Farol', ['uno'], '// Semáforo\nvoid setup() {}\nvoid loop() {}\n']);
-  assert.match((await importar([arq('a.ino', '#include <WiFi.h>\nvoid setup(){}')])).avisos[0], /ESP32/);
+  const doEsp = await importar([arq('a.ino', 'void setup(){ ledcAttach(4, 5000, 8); }\nvoid loop(){}')]);
+  assert.equal(doEsp.projeto.pecas[0].tipo, 'esp32'); assert.match(doEsp.projeto.codigo, /^void setup/); assert.match(doEsp.avisos[0], /traduzido/);
   assert.deepEqual((await importar([arq('main.py', 'print(1)')])).projeto.pecas.map((q) => q.tipo), ['pico']);
   assert.deepEqual((await importar([arq('main.py', 'import network')])).projeto.pecas.map((q) => q.tipo), ['esp32']);
   const b = exemploBlink();

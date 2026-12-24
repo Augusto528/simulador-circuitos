@@ -357,6 +357,30 @@ while True:
     print("%d mV, brilho %d %%" % (mv, mv * 100 // 3300))
     time.sleep(0.2)
 `;
+const ESP_ARDUINO = `// O mesmo brilho por PWM, escrito como no Arduino.
+// O app traduz para Python ao rodar: veja em "Ver em Python".
+const int POT = 34;
+const int LED = 23;
+unsigned long antes = 0;
+
+void setup() {
+  Serial.begin(115200);
+}
+
+void loop() {
+  int lido = analogRead(POT);          // 0 a 4095: o ESP32 lê com 12 bits
+  int brilho = map(lido, 0, 4095, 0, 255);
+  analogWrite(LED, brilho);
+  if (millis() - antes >= 200) {
+    antes = millis();
+    Serial.print("Lido ");
+    Serial.print(lido);
+    Serial.print(", brilho ");
+    Serial.println(brilho);
+  }
+  delay(10);
+}
+`;
 const BARRA = `// Barra de LEDs no Mega: gire o potenciômetro. O A8 não existe no Uno.
 const int LEDS = 5;   // pinos 23, 29, 35, 41 e 47
 
@@ -513,6 +537,8 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'di
     ['esp32c31.IO7 resistor1.a', 'resistor1.b led1.a', 'led1.b esp32c31.GND8 120,320 120,110 20,110'], { codigo: ESP_PISCA.replaceAll('23', '7') }) },
   { grupo: 'esp32', sobre: 'Entrada analógica e PWM: gire o potenciômetro', projeto: () => monta('ESP32: brilho do LED', [['esp32', 0, 0], ['pot', 100, -210, 2], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1], ['canal', 300, 230, 1]],
     ['esp321.IO34 pot1.cursor', 'esp321.GND pot1.b -80,-210', 'esp321.3V3 pot1.a 180,-210', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130', 'esp321.IO23 canal1.+ 160,110 300,110', 'canal1.− led1.b 300,320'], { codigo: ESP_BRILHO, osc: { base: 5e-4 } }) },
+  { grupo: 'esp32', sobre: 'Código do Arduino, traduzido para Python ao rodar', projeto: () => monta('ESP32: sketch do Arduino', [['esp32', 0, 0], ['pot', 100, -210, 2], ['resistor', 160, 180, 1, { r: 220 }], ['led', 160, 280, 1]],
+    ['esp321.IO34 pot1.cursor', 'esp321.GND pot1.b -80,-210', 'esp321.3V3 pot1.a 180,-210', 'esp321.IO23 resistor1.a', 'resistor1.b led1.a', 'led1.b esp321.GND3 240,320 240,130 180,130'], { codigo: ESP_ARDUINO }) },
   { grupo: 'esp32', sobre: 'DHT22 e OLED por I2C: toque no sensor e mude a temperatura', projeto: () => monta('ESP32: temperatura no OLED', [['esp32', 0, 0], ['dht', -20, -210], ['oled', 100, 290]],
     ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND -80,-105 0,-105', 'esp321.3V3 dht1.VCC 180,-120 -40,-120', 'esp321.IO21 oled1.SDA 80,130 120,130', 'esp321.IO22 oled1.SCL 140,150 100,150', 'esp321.GND2 oled1.GND', 'esp321.3V3 oled1.VCC 180,-120 290,-120 290,170 80,170'],
     { codigo: ESP_TEMPERATURA, abas: [{ nome: 'ssd1306.py', codigo: SSD1306_PY }] }) },

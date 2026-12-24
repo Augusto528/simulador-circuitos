@@ -58,7 +58,7 @@ export abstract class MicroPython {
     if (x !== 4) { if (this.fase === 'erro') this.lido += String.fromCharCode(x); if (x !== 13) this.aoEnviar(x); return; }
     if (this.fase === 'programa') { this.fase = 'erro'; this.lido = ''; return; }
     this.fase = 'saindo';
-    const onde = [...this.lido.matchAll(/File "([^"]+)", line (\d+)/g)].at(-1), texto = this.lido.trim().split(/\r?\n/).at(-1);
+    const pilha = [...this.lido.matchAll(/File "([^"]+)", line (\d+)/g)], fim = pilha.at(-1), onde = fim?.[1] === 'arduino.py' ? pilha.findLast((k) => k[1] !== 'arduino.py') ?? fim : fim, texto = this.lido.trim().split(/\r?\n/).at(-1);
     if (onde && texto) this.erro = { linha: Number(onde[2]), texto, ...(onde[1] !== '<stdin>' && { aba: onde[1] }) };
     this.mandar(CTRL_B); // o programa acabou: deixa a linha de comando do Python aberta
   }

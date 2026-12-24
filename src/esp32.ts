@@ -28,6 +28,8 @@ interface Modulo extends WebAssembly.Exports {
   reiniciar(c: number, estrapes: number): void;
   flash(c: number): number;
   ligar_i2c(c: number, n: number, sda: number, scl: number): void;
+  toque(c: number, pino: number, sim: number): void;
+  wifi(c: number, p: number, n: number): number;
   rodar(c: number, ate: number): number;
   ciclos(c: number): number;
   serial_saiu(c: number): number; serial_onde(): number; serial_cabe(c: number): number; serial_entra(c: number, p: number, n: number): void;
@@ -35,14 +37,25 @@ interface Modulo extends WebAssembly.Exports {
   olhar(c: number, m0: number, m1: number): void;
 }
 /** O que o módulo chama do lado de cá; a placa preenche ao ser criada. */
-interface Avisos { mudou(ciclo: number, en0: number, en1: number, out0: number, out1: number): void; inicio(barra: number, end: number, leitura: number): number; escrever(barra: number, b: number): number; ler(barra: number): number }
+interface Avisos { mudou(ciclo: number, en0: number, en1: number, out0: number, out1: number): void; inicio(barra: number, end: number, leitura: number): number; escrever(barra: number, b: number): number; ler(barra: number): number; spi(sck: number[], mosi: number[], miso: number, sai: Uint8Array, entra: Uint8Array): void; rede?: Rede }
+/** Quem está do outro lado do Wi-Fi: servidores para a placa acessar e clientes que acessam a placa. */
+export interface Rede {
+  /** A placa quer falar com `ip`:`porta`: número da conexão, ou 0 para recusar. */
+  abrir(ip: number, porta: number): number;
+  escrever(id: number, b: Uint8Array): number;
+  /** Bytes para a placa em `b`: quantos, 0 se acabou, -1 se nada chegou. */
+  ler(id: number, b: Uint8Array): number;
+  fim(id: number): void; fechar(id: number): void;
+  /** Conexão nova para a placa, número | porta << 16; 0 se não há. */
+  aceitar(): number;
+}
 
 /** Um chip novo, ainda desligado. Cada simulação usa um. */
 export interface ChipEsp32 { tipo: string; w: Modulo; avisos: Avisos; rom: Uint8Array; firmware: Uint8Array }
 export interface ProgramaEsp32 { esp32: ChipEsp32; codigo: string; abas?: Aba[] }
 
 export async function criarChip(tipo: string, modulo: WebAssembly.Module, rom: Uint8Array, firmware: Uint8Array): Promise<ChipEsp32> {
-  const avisos: Avisos = { mudou() {}, inicio: () => 0, escrever: () => 0, ler: () => 0xff };
+  const avisos: Avisos = { mudou() {}, inicio: () => 0, escrever: () => 0, ler: () => 0xff, spi() {} };
   let w: Modulo;
   const livres: number[] = [];
   const env = {
@@ -61,6 +74,13 @@ export async function criarChip(tipo: string, modulo: WebAssembly.Module, rom: U
     i2c_inicio: (n: number, e: number, l: number) => avisos.inicio(n, e, l),
     i2c_escrever: (n: number, b: number) => avisos.escrever(n, b),
     i2c_ler: (n: number) => avisos.ler(n),
+    spi: (s0: number, s1: number, o0: number, o1: number, miso: number, p: number, n: number, r: number, k: number) => avisos.spi([s0, s1], [o0, o1], miso, new Uint8Array(w.memory.buffer, p, n), new Uint8Array(w.memory.buffer, r, k)),
+    rede_abrir: (ip: number, porta: number) => avisos.rede?.abrir(ip >>> 0, porta) ?? 0,
+    rede_escrever: (id: number, p: number, n: number) => avisos.rede?.escrever(id, new Uint8Array(w.memory.buffer, p, n)) ?? n,
+    rede_ler: (id: number, p: number, n: number) => avisos.rede?.ler(id, new Uint8Array(w.memory.buffer, p, n)) ?? 0,
+    rede_fim: (id: number) => avisos.rede?.fim(id),
+    rede_fechar: (id: number) => avisos.rede?.fechar(id),
+    rede_aceitar: () => avisos.rede?.aceitar() ?? 0,
   };
   w = (await WebAssembly.instantiate(modulo, { env })).exports as Modulo;
   return { tipo, w, avisos, rom, firmware };

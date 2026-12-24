@@ -16,7 +16,8 @@ import { MicroPython } from './micropython.ts';
 import { GRAVAVEIS } from './gravador.ts';
 import { abrirUsb } from './telaUsb.ts';
 import { TelaAnalise } from './telaAnalise.ts';
-import { compilar, NOME_ABA, type ErroLinha } from './compilador.ts';
+import { compilar, NOME_ABA, type Aba, type ErroLinha } from './compilador.ts';
+import { ehArduino, traduzir, type Traduzido } from './tradutor.ts';
 import { Depuracao } from './depurar.ts';
 import { fichaFio, lerFio } from './telaFio.ts';
 import { ligarDivisores } from './divisores.ts';
@@ -64,9 +65,9 @@ function painel() {
   const asm = projeto.pecas.some((q) => q.tipo === 'm8086');
   const uno = !asm && $('main').hasAttribute('data-uno');
   if (!uno && $('main').hasAttribute('data-depurar')) depurando(false);
-  const pico = projeto.pecas.some((q) => emPython(q.tipo));
-  if (asm !== $('main').hasAttribute('data-asm') || pico !== $('main').hasAttribute('data-pico')) {
-    for (const e of ['main', 'header']) { $(e).toggleAttribute('data-asm', asm); $(e).toggleAttribute('data-pico', pico); }
+  const pico = projeto.pecas.some((q) => emPython(q.tipo)), ino = pico && ehArduino(projeto.codigo);
+  if (asm !== $('main').hasAttribute('data-asm') || pico !== $('main').hasAttribute('data-pico') || ino !== $('main').hasAttribute('data-ino')) {
+    for (const e of ['main', 'header']) { $(e).toggleAttribute('data-asm', asm); $(e).toggleAttribute('data-pico', pico); $(e).toggleAttribute('data-ino', ino); }
     if (pico) depurando(false); else listarArquivos();
     editor.dispatch({ effects: lingua.reconfigure(linguagem()) });
     $('[data-aba=serial]').textContent = asm ? 'Saída' : 'Serial';
@@ -145,13 +146,15 @@ const cores = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.comment, color: 'var(--c-nota)' }, { tag: tags.function(tags.variableName), color: 'var(--c-nome)' },
 ]));
 const lingua = new Compartment(), quebra = new Compartment(), quebrar = () => (ajustes.quebra === 'sim' ? EditorView.lineWrapping : []);
-const linguagem = () => ($('main').hasAttribute('data-asm') ? assembly : $('main').hasAttribute('data-pico') ? python() : [cpp(), depuravel]);
+const linguagem = () => ($('main').hasAttribute('data-asm') ? assembly : $('main').hasAttribute('data-ino') ? cpp() : $('main').hasAttribute('data-pico') ? python() : [cpp(), depuravel]);
 const novoEstado = (texto: string) => EditorState.create({ doc: texto, extensions: [basicSetup, lingua.of(linguagem()), quebra.of(quebrar()), cores, EditorView.updateListener.of((u) => {
   levarParadas();
   if (!u.docChanged) return;
   const a = projeto.abas?.find((k) => k.nome === arquivo);
   if (a) a.codigo = u.state.doc.toString(); else projeto.codigo = u.state.doc.toString();
   falhou = ''; agendar();
+  // Um sketch do Arduino numa placa com Python troca as cores do editor; dentro do aviso de mudança isso não pode ser feito.
+  if (!a && $('main').hasAttribute('data-pico') && ehArduino(projeto.codigo) !== $('main').hasAttribute('data-ino')) setTimeout(painel);
 })] });
 const editor = new EditorView({ parent: $('#editor') });
 aoAjustar(() => { editor.dispatch({ effects: quebra.reconfigure(quebrar()) }); editor.requestMeasure(); if (projeto.pecas.length) esquema.ajustado(); });
@@ -170,10 +173,10 @@ function abrirArquivo(nome: string) {
 }
 function listarArquivos() {
   const c = $('#arquivos'), nomes = ['sketch', ...(projeto.abas ?? []).map((a) => a.nome)];
-  const abas = nomes.map((n) => { const b = botao(n === 'sketch' && $('main').hasAttribute('data-pico') ? 'main.py' : n, () => abrirArquivo(n)); b.setAttribute('aria-pressed', String(n === arquivo)); return b; });
+  const abas = nomes.map((n) => { const b = botao(n === 'sketch' && $('main').hasAttribute('data-pico') && !$('main').hasAttribute('data-ino') ? 'main.py' : n, () => abrirArquivo(n)); b.setAttribute('aria-pressed', String(n === arquivo)); return b; });
   const nova = botao('+ Aba', () => {
     const i = document.createElement('input');
-    const py = $('main').hasAttribute('data-pico'), fim = py ? '.py' : '.h ou .cpp';
+    const py = $('main').hasAttribute('data-pico') && !$('main').hasAttribute('data-ino'), fim = py ? '.py' : '.h ou .cpp';
     i.placeholder = py ? 'sensor.py' : 'sensor.h'; i.autocapitalize = 'none'; i.autocomplete = 'off'; i.setAttribute('aria-label', `Nome da aba, terminado em ${fim}`);
     nova.replaceWith(i); i.focus();
     i.onkeydown = (e) => { if (e.key === 'Enter') i.blur(); };
@@ -200,13 +203,32 @@ function listarArquivos() {
   dep.className = 'dep'; dep.setAttribute('aria-pressed', String($('main').hasAttribute('data-depurar')));
   const usb = botao('Gravar em placa real (USB)', () => void gravarNaPlaca());
   usb.className = 'paraPlaca';
-  c.replaceChildren(...abas, nova, ...(arquivo === 'sketch' ? [] : [apagar]), dep, usb);
+  const ver = $('main').hasAttribute('data-ino') ? [botao('Ver em Python', () => { const t = emPy(); if (t) verPython(t); })] : [];
+  c.replaceChildren(...abas, nova, ...(arquivo === 'sketch' ? [] : [apagar]), dep, ...ver, usb);
+}
+/** O que vai para uma placa com MicroPython: o próprio código, ou o sketch do Arduino traduzido. Sem tradução, mostra os erros. */
+function emPy(): { codigo: string; abas: Aba[]; linhas?: (Traduzido & { ok: true })['linhas'] } | undefined {
+  if (!ehArduino(projeto.codigo)) return { codigo: projeto.codigo, abas: projeto.abas ?? [] };
+  const t = traduzir(projeto.codigo, projeto.abas);
+  if (t.ok) return t;
+  mostrarErros(t.erros, ''); falhou = 'Esta placa roda Python, e uma parte do sketch não tem tradução. Toque num aviso para ir até a linha.'; estado(); aba('codigo');
+}
+function verPython(t: { codigo: string; abas: Aba[] }) {
+  const d = $<HTMLDialogElement>('#emPython');
+  d.querySelector('pre')!.textContent = t.codigo;
+  d.querySelector<HTMLButtonElement>('.copia')!.onclick = () => {
+    d.close();
+    void tentar(() => criar({ ...structuredClone(projeto), nome: `${projeto.nome} em Python`.slice(0, 80), codigo: t.codigo, abas: t.abas }));
+  };
+  d.showModal();
 }
 const gravavel = (placa: string) => !!GRAVAVEIS[placa] || emPython(placa);
 async function gravarNaPlaca() {
   const alvo = projeto, { tipo } = projeto.pecas.find((q) => gravavel(q.tipo))!;
   if (sim) parar();
-  await abrirUsb({ placa: tipo, codigo: projeto.codigo, abas: projeto.abas ?? [], compilar: async () => {
+  const py = emPython(tipo) ? emPy() : { codigo: projeto.codigo, abas: projeto.abas ?? [] };
+  if (!py) return;
+  await abrirUsb({ placa: tipo, codigo: py.codigo, abas: py.abas, compilar: async () => {
     mostrarErros([], '');
     const r = await compilar(alvo.codigo, alvo.abas, tipo);
     if (r.ok) return r.hex;
@@ -362,9 +384,12 @@ async function rodar(passoAPasso = false) {
     serial = ''; $('#saida').textContent = '';
     $('#salvo').title = `${r.prog.bytes} bytes, sintaxe ${r.prog.nasm ? 'NASM' : 'MASM'}`;
   } else if (projeto.pecas.some((q) => emPython(q.tipo))) {
+    const py = emPy();
+    if (!py) return;
+    linhasPy = py.linhas;
     compilando = true;
     $('#rodar').textContent = 'Ligando…'; estado();
-    const { codigo, abas } = projeto, esp = projeto.pecas.find((q) => q.tipo.startsWith('esp32'));
+    const { codigo, abas } = py, esp = projeto.pecas.find((q) => q.tipo.startsWith('esp32'));
     try { programa = esp ? { esp32: await carregarEsp32(esp.tipo), codigo, abas } : { firmware: await carregarFirmware(), codigo, abas }; } catch (e) { return avisar(erroDe(e)); } finally { compilando = false; $('#rodar').textContent = 'Rodar'; estado(); }
     if (alvo !== projeto) return;
     if ('esp32' in programa) { $('#rodar').textContent = 'Ligando…'; await new Promise((r) => setTimeout(r, 30)); if (alvo !== projeto) return; } // ligar prende a tela por um instante
@@ -405,6 +430,8 @@ async function rodar(passoAPasso = false) {
 }
 $('#rodar').onclick = () => void rodar();
 
+/** Linha do sketch de cada linha do Python que está na placa. */
+let linhasPy: (Traduzido & { ok: true })['linhas'] | undefined;
 let ultimo = 0, quadro = 0, janela = { real: 0, sim: 0 };
 let avisado = '';
 function tique(t: number) {
@@ -420,7 +447,7 @@ function tique(t: number) {
     s.rodar(s.circ.t + dt, () => (++n & 15) === 0 && performance.now() > fim);
   } catch (e) { parar(); return avisar(erroDe(e)); }
   if (placa && !parado && (placa.pausada || (quadro % 6 === 0 && $('#painelCpu').offsetParent))) mostrarCpu(placa.pausada);
-  if (placa instanceof MicroPython && placa.erro) { mostrarErros([placa.erro], ''); falhou = 'O programa parou com um erro. Toque nele para ir até a linha.'; placa.erro = undefined; }
+  if (placa instanceof MicroPython && placa.erro) { const e = placa.erro, de = e.aba ? undefined : linhasPy?.[e.linha - 1]; mostrarErros([de ? { ...de, texto: e.texto } : e], ''); falhou = 'O programa parou com um erro. Toque nele para ir até a linha.'; placa.erro = undefined; }
   if (++quadro % 3 === 0) {
     s.medir();
     esquema.atualizar();

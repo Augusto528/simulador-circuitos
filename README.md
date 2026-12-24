@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **2.9** (24/12/2026): código do Arduino nas placas ESP32 e no Pico: o app traduz o sketch para MicroPython ao rodar ou gravar, mostra o Python e aponta a linha do que não tem tradução.
 - **2.8** (24/12/2026): toque num fio e veja tensão, corrente, sentido, potência e resistência num cartão no canto; tema próprio com amostra ao vivo, exportar e importar; sete circuitos sorteados na tela inicial; exemplos Semáforo, Theremin de luz e Luz de poste automática.
 - **2.7** (24/12/2026): no celular, ferramentas da Análise numa linha que rola, cabeçalho mais baixo e aba Análise; alças para redimensionar circuito, código, sinais e serial; rótulos dos fasores sem sobreposição.
 - **2.6** (24/12/2026): Estudos com 500 exercícios novos, em quatro níveis por disciplina: Iniciante, Mediano, Difícil e Desafio. Vários trazem um segundo caminho de solução, e alguns abrem direto no simulador ou numa calculadora.

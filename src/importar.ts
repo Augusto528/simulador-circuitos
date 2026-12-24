@@ -86,15 +86,16 @@ export async function importar(arquivos: Arquivo[]): Promise<Importado> {
   const c = desenho ? converterWokwi(desenho) : undefined;
   if (c) avisos.push(...c.avisos);
   const p = novoProjeto((nome || (principal && !/^sketch\.ino$/i.test(principal.nome) ? semFim(principal.nome) : '') || 'Projeto importado').slice(0, 80));
-  const soPlaca = principal ? 'uno' : /\b(esp32|esp|network|espnow|ATTN_\w+|DAC|TouchPad)\b/.test(main?.texto ?? '') ? 'esp32' : 'pico';
+  const soPlaca = principal ? (/\b(?:ledc[A-Z]\w+|touchRead|dacWrite)\s*\(|#\s*include\s*[<"](?:WiFi|WebServer|HTTPClient|ESP32Servo)\.h/.test(principal.texto) ? 'esp32' : 'uno') : /\b(esp32|esp|network|espnow|ATTN_\w+|DAC|TouchPad)\b/.test(main?.texto ?? '') ? 'esp32' : 'pico';
   if (c) { p.pecas = c.pecas; p.fios = c.fios; } else p.pecas.push(novaPeca(soPlaca, 0, 0, []));
-  const placa = c ? c.placa : soPlaca, python = (placa && emPython(placa)) || (!placa && !principal && !!main);
+  const placa = c ? c.placa : soPlaca, ino = !!placa && emPython(placa) && !!principal && !main, python = !ino && ((placa && emPython(placa)) || (!placa && !principal && !!main));
   const abas: Aba[] = [], fora = python ? [] : inos.filter((f) => f !== principal && !abasIno.includes(f)).map((f) => f.nome);
   if (python) {
     p.codigo = main?.texto ?? codigoVazio('pico');
-    if (principal || (c && fontes.some((f) => /\.(c|cpp)$/i.test(f.nome)))) avisos.unshift('Esta placa roda MicroPython aqui. O código em C++ deste projeto não veio: reescreva em Python ou troque a placa por um Uno.');
+    if (principal || (c && fontes.some((f) => /\.(c|cpp)$/i.test(f.nome)))) avisos.unshift('Esta placa roda MicroPython aqui, e o projeto já traz um programa em Python. O código em C++ dele não veio.');
   } else {
     p.codigo = principal ? [principal, ...abasIno].map((f) => f.texto).join('\n') : codigoVazio(placa ?? 'uno');
+    if (ino) avisos.unshift('Esta placa roda MicroPython aqui. O sketch do Arduino é traduzido ao tocar em Rodar; o que não tiver tradução aparece com o número da linha.');
     if (!principal && c?.placa) avisos.push('O arquivo aberto só tem o desenho. Cole o código do sketch na aba Código.');
   }
   for (const f of fontes) {
@@ -104,7 +105,7 @@ export async function importar(arquivos: Arquivo[]): Promise<Importado> {
   }
   if (fora.length) avisos.push(`Arquivos de código que ficaram de fora, por não serem aceitos ou por serem outro sketch: ${fora.join(', ')}.`);
   if (abas.length) p.abas = abas;
-  if (!python && /#\s*include\s*[<"](?:WiFi|BluetoothSerial|esp_|ESP32|BLE)/.test(p.codigo)) avisos.push('O código usa recursos do ESP32, como Wi-Fi ou Bluetooth, e não compila para as placas do Arduino.');
+  if (!python && !ino && /#\s*include\s*[<"](?:WiFi|BluetoothSerial|esp_|ESP32|BLE)/.test(p.codigo)) avisos.push('O código usa recursos do ESP32, como Wi-Fi ou Bluetooth, e não compila para as placas do Arduino.');
   // Passa pela mesma conferência de um projeto do app.
   return { projeto: lerProjeto(JSON.stringify(p)), avisos };
 }
