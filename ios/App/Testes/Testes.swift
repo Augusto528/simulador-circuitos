@@ -95,6 +95,7 @@ final class Testes: XCTestCase {
         aba("Estudos")
         sleep(1)
         foto("estudos")
+        aba("Bancada") // o app reabre na última parte, e os outros testes partem da Bancada
     }
     func testAbrirArquivo() {
         tocar("Abrir arquivo")
