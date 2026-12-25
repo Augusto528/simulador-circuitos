@@ -1,0 +1,82 @@
+# Testa o app num iPad e num iPhone simulados, compila o .ipa e, na release, anexa ele.
+name: iOS
+on:
+  pull_request:
+    paths: [ios/**, src/**, public/**, index.html, package-lock.json, .github/workflows/ios.yml]
+  workflow_call:
+    inputs:
+      versao: { type: string, required: true }
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  # Um trabalho só: o GitHub às vezes não tem um segundo Mac livre, e o .ipa ficaria sem sair.
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 75
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ inputs.versao }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci && npm run build && npx cap sync ios
+      - name: Testar num iPad e num iPhone simulados
+        run: |
+          # Sem isto o teclado da tela não aparece, e é ele que cobre a página.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          set -o pipefail
+          testar() {
+            local nome=$1 id so=() t; id=$(xcrun simctl list devices available -j | jq -r --arg n "$2" '[.devices | to_entries | sort_by(.key)[] | .value[] | select(.name | startswith($n))][-1].udid'); shift 2
+            for t in "$@"; do so+=("-only-testing:Testes/Testes/$t"); done
+            xcrun simctl bootstatus "$id" -b
+            xcodebuild -project ios/App/App.xcodeproj -scheme App -destination "id=$id" -derivedDataPath build-teste -resultBundlePath "$nome.xcresult" \
+              -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 420 test "${so[@]}" 2>&1 \
+              | tee "$nome.txt" | grep -E "RITMO|error:|Test Case.*(passed|failed)|\*\* TEST"
+            local r=$?
+            xcrun simctl shutdown "$id"
+            return $r
+          }
+          falhou=0
+          testar ipad 'iPad Pro 13' || falhou=1
+          testar iphone iPhone testArduino testEsp32 testGuardarEEscrever testExportar || falhou=1
+          exit $falhou
+      - name: Guardar as telas
+        if: always()
+        run: for n in ipad iphone; do xcrun xcresulttool export attachments --path $n.xcresult --output-path telas/$n; done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: telas
+          path: |
+            telas
+            ipad.txt
+            iphone.txt
+      - name: Compilar o .ipa
+        run: |
+          v=$(sed -nE 's/^ *versionName "([0-9.]+)"$/\1/p' android/app/build.gradle)
+          n=$(sed -nE 's/^ *versionCode ([0-9]+)$/\1/p' android/app/build.gradle)
+          [ -n "$v" ] && [ -n "$n" ] || { echo "::error::versão não encontrada"; exit 1; }
+          # Sem assinatura: quem instala assina com a própria conta Apple.
+          xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build MARKETING_VERSION="$v" CURRENT_PROJECT_VERSION="$n" CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          lipo -archs Payload/App.app/App | grep -qx arm64
+          test -f Payload/App.app/public/esp32/esp32s3.wasm
+          test -d Payload/App.app/public/avr
+          zip -qry "simulador-$v.ipa" Payload
+          ls -l "simulador-$v.ipa"
+      - uses: actions/upload-artifact@v6
+        with: { name: ipa, path: simulador-*.ipa }
+      - name: Publicar
+        if: inputs.versao
+        run: |
+          # Uma versão já publicada fica como está.
+          gh release view "v$V" --json assets --jq '.assets[].name' > saiu.txt
+          grep -qxF "simulador-$V.ipa" saiu.txt || gh release upload "v$V" "simulador-$V.ipa"

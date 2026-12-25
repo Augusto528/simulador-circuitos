@@ -1,6 +1,6 @@
 # Simulador
 
-App Android offline, feito do zero: circuito analógico ao vivo e placas programadas no próprio aparelho (Arduino Uno, Nano e Mega, ATtiny85, Raspberry Pi Pico e 8086).
+App offline para Android, iPad e iPhone, feito do zero: circuito analógico ao vivo e placas programadas no próprio aparelho (Arduino Uno, Nano e Mega, ATtiny85, Raspberry Pi Pico e 8086).
 
 ![Tela inicial](docs/inicio.png)
 
@@ -10,6 +10,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 
 ## Versões
 
+- **4.1** (25/12/2026): versão para iPad e iPhone (iOS 16.4 ou mais novo), com as mesmas funções do Android, menos gravar na placa pela USB, que o iOS não permite. No lugar, o app exporta o programa pronto (.hex ou .py) para gravar num computador. Como instalar: [docs/instalar-ios.md](docs/instalar-ios.md).
 - **4.0** (24/12/2026): revisão completa do app. Circuitos com indutor, capacitor e fonte rodam até 1,7 vez mais rápido; curto-circuito tem aviso claro. O tradutor para ESP32 aceita struct, classe, referência e ponteiro para variável. A Matemática acha mais integrais e o encontro de superfícies com u e v. Salvar, rodar e parar seguidos não se atrapalham mais, sketch com Wi-Fi gasta menos memória no ESP32, e o APK sai em modo final, com a mesma assinatura.
 - **3.5** (24/12/2026): Estudos completos: 28 lições e 128 exercícios nas nove obrigatórias que só tinham ementa (Laboratório de Química, Engenharia Ambiental, Metodologia, os três Projetos Extensionistas, Higiene e Segurança, Gestão Empresarial, Aspectos Legais). As 53 disciplinas têm lições e os quatro níveis.
 - **3.4** (24/12/2026): https e MQTT simulados no ESP32, S3 e C3, em Python e nos sketches (PubSubClient, WiFiClientSecure e HTTPClient com https), com a janela MQTT para ver as mensagens e publicar. O https simulado não cifra nem confere certificado.
@@ -48,7 +49,7 @@ App Android offline, feito do zero: circuito analógico ao vivo e placas program
 - **0.2** (23/12/2026): osciloscópio de 4 canais com gatilho e cursores, voltímetro e amperímetro em média ou RMS, wattímetro, ondas triangular e dente de serra, fase e ciclo de trabalho no gerador, curva I×V de resistor, diodo e LED, e aviso de versão nova. Aberta num tablet Android.
 - **0.1** (23/12/2026): Arduino Uno, circuito básico ao vivo e projetos no aparelho. Ainda não testada num Android real.
 
-Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app/build.gradle` e `version` em `package.json`, acrescente a linha dela aqui em cima e envie para o `main`. O GitHub testa, compila, assina e põe o APK em [Releases](https://github.com/Augusto528/simulador-circuitos/releases).
+Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app/build.gradle` e `version` em `package.json`, acrescente a linha dela aqui em cima e envie para o `main`. O GitHub testa, compila, assina e põe o APK e o .ipa em [Releases](https://github.com/Augusto528/simulador-circuitos/releases).
 
 ## Desenvolver
 
@@ -56,6 +57,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
     npm test          # contas analíticas, Uno, projetos
     npm run dev       # abre no navegador
     npm run apk       # precisa de JDK 21, Android SDK 36 e a chave de assinatura
+    npm run ios       # precisa de um Mac com Xcode 26
 
 | Arquivo | O que faz |
 |---|---|
@@ -69,6 +71,7 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/wifi.ts`, `src/telaPagina.ts` | O que está do outro lado do Wi-Fi do ESP32 e o navegador que abre a página da placa |
 | `src/mqtt.ts`, `src/telaMqtt.ts` | Servidor de MQTT simulado e a janela que mostra as mensagens e publica |
 | `src/esp32.ts`, `esp32/` | ESP32, S3 e C3: ligação com o circuito e o módulo em Rust que gera os `.wasm` de `public/esp32/` (`bash esp32/gerar.sh`) |
+| `ios/`, `.github/workflows/ios.yml` | projeto do iPad e iPhone e os testes dele (`ios/App/Testes`), que rodam no GitHub; a versão vem de `android/app/build.gradle` |
 | `src/kit8086.ts`, `src/tela8086.ts` | 8086 com 8255 e INT do DOS e da BIOS; painel da CPU |
 | `src/modulos.ts` | parte digital dos módulos: LCD, OLED, servo, encoder, ultrassom, DHT |
 | `src/logica.ts`, `src/booleana.ts`, `src/tabela.ts` | portas e integrados; expressão, mintermos e simplificação; tabela-verdade do circuito |

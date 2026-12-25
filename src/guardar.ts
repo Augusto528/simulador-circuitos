@@ -44,17 +44,20 @@ export async function apagar(id: string) {
 }
 
 export const exportar = (p: Projeto) => compartilhar(p.nome, escreverProjeto(p, 1));
-export async function compartilhar(titulo: string, data: string) {
-  const nome = `${titulo.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'projeto'}.json`;
+const limpar = (nome: string) => nome.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'projeto';
+export const compartilhar = (titulo: string, dados: string, fim = 'json') => compartilharArquivos(titulo, [{ nome: `${limpar(titulo)}.${fim}`, dados }]);
+export async function compartilharArquivos(titulo: string, arquivos: { nome: string; dados: string }[]) {
   if (!Capacitor.isNativePlatform()) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-    a.download = nome;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    for (const { nome, dados } of arquivos) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([dados], { type: 'application/json' }));
+      a.download = nome;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
     return;
   }
   // O Android só compartilha arquivos do cache do app.
-  const { uri } = await Filesystem.writeFile({ path: nome, data, directory: Directory.Cache, encoding: Encoding.UTF8 });
-  await Share.share({ title: titulo, files: [uri] }).catch((e) => { if (!/cancel/i.test(String(e?.message))) throw e; });
+  const files = await Promise.all(arquivos.map(async ({ nome, dados }) => (await Filesystem.writeFile({ path: nome, data: dados, directory: Directory.Cache, encoding: Encoding.UTF8 })).uri));
+  await Share.share({ title: titulo, files }).catch((e) => { if (!/cancel/i.test(String(e?.message))) throw e; });
 }

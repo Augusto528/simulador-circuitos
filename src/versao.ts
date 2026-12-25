@@ -1,4 +1,5 @@
 // Pergunta ao GitHub se há versão nova. Sem internet, não faz nada.
+import { Capacitor } from '@capacitor/core';
 import pacote from '../package.json' with { type: 'json' };
 
 const REPO = 'Augusto528/simulador-circuitos';
@@ -14,7 +15,7 @@ export async function procurarVersao(): Promise<{ versao: string; url: string } 
     const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) return null;
     const d = await r.json();
-    const url = d.assets?.find((a: { name: string }) => a.name.endsWith('.apk'))?.browser_download_url;
+    const url = d.assets?.find((a: { name: string }) => a.name.endsWith(Capacitor.getPlatform() === 'ios' ? '.ipa' : '.apk'))?.browser_download_url;
     return typeof url === 'string' && url.startsWith(`https://github.com/${REPO}/releases/download/`) && maisNova(d.tag_name, pacote.version)
       ? { versao: d.tag_name.replace(/^v/, ''), url } : null;
   } catch { return null; }
