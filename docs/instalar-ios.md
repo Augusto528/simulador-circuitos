@@ -31,4 +31,4 @@ Ficam no app Arquivos, em No Meu iPad, Simulador, `projetos`. Dá para copiar de
 
 ## O que muda em relação ao Android
 
-O iOS não deixa apps conversarem com placas pela USB. No lugar de gravar na placa, a aba Código tem **Exportar para gravar no computador**, que entrega o `.hex` (Arduino e ATtiny85) ou os `.py` (Pico e ESP32). Outra saída é exportar o projeto e gravar pelo app do Android.
+O iOS não deixa apps conversarem com placas pela USB. No lugar de gravar na placa, a aba Código tem **Exportar para gravar no computador**, que entrega o `.hex` (Uno, Nano e Mega) ou os `.py` (Pico e ESP32). Outra saída é exportar o projeto e gravar pelo app do Android.

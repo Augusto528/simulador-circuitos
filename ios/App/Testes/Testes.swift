@@ -81,7 +81,7 @@ final class Testes: XCTestCase {
     }
     func testMatematica() {
         tocar("Matemática")
-        tocar("3D")
+        tocar("Espaço 3D")
         sleep(3)
         foto("3d")
         tocar("Estudos")
