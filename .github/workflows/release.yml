@@ -1,9 +1,9 @@
-# Publica o APK quando versionName muda em android/app/build.gradle.
+# Publica o APK e depois o .ipa quando versionName muda em android/app/build.gradle.
 name: Release
 on:
   push:
     branches: [main]
-    paths: [android/app/build.gradle, .github/workflows/release.yml]
+    paths: [android/app/build.gradle, .github/workflows/release.yml, .github/workflows/ios.yml]
   workflow_dispatch:
 concurrency: release
 permissions:
@@ -12,6 +12,8 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      versao: ${{ steps.v.outputs.versao }}
     env:
       GH_TOKEN: ${{ github.token }}
       # Certificado de todas as versões. Com outro, o Android exige desinstalar e os projetos se perdem.
@@ -67,3 +69,8 @@ jobs:
           # O texto da release é a linha da versão no README.
           grep -F -- "- **$V**" README.md > notas.md || echo "Versão $V" > notas.md
           gh release create "v$V" "$apk" --target "$GITHUB_SHA" --title "Versão $V" --notes-file notas.md
+  # Depois do APK: uma falha no iOS não segura a versão do Android.
+  ios:
+    needs: apk
+    uses: ./.github/workflows/ios.yml
+    with: { versao: "${{ needs.apk.outputs.versao }}" }

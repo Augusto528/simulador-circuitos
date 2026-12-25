@@ -1,0 +1,72 @@
+# Compila o app do iPad e do iPhone, testa nos dois simulados e, na release, anexa o .ipa.
+name: iOS
+on:
+  pull_request:
+    paths: [ios/**, src/**, public/**, index.html, package-lock.json, .github/workflows/ios.yml]
+  workflow_call:
+    inputs:
+      versao: { type: string, required: true }
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ inputs.versao }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ver se o .ipa já saiu
+        id: v
+        run: |
+          if [ -n "$V" ]; then
+            gh release view "v$V" --json assets --jq '.assets[].name' > saiu.txt
+            grep -qxF "simulador-$V.ipa" saiu.txt && { echo "::notice::o .ipa da v$V já foi publicado"; exit 0; }
+          fi
+          echo "nova=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        if: steps.v.outputs.nova
+        with: { node-version: 22, cache: npm }
+      - name: Compilar
+        if: steps.v.outputs.nova
+        run: |
+          npm ci
+          npm run build
+          npx cap sync ios
+          v=$(sed -nE 's/^ *versionName "([0-9.]+)"$/\1/p' android/app/build.gradle)
+          n=$(sed -nE 's/^ *versionCode ([0-9]+)$/\1/p' android/app/build.gradle)
+          [ -n "$v" ] && [ -n "$n" ] || { echo "::error::versão não encontrada"; exit 1; }
+          # Sem assinatura: quem instala assina com a própria conta Apple.
+          xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build MARKETING_VERSION="$v" CURRENT_PROJECT_VERSION="$n" CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          lipo -archs Payload/App.app/App | grep -qx arm64
+          test -f Payload/App.app/public/esp32/esp32s3.wasm
+          test -d Payload/App.app/public/avr
+          zip -qry "simulador-$v.ipa" Payload
+          ls -l "simulador-$v.ipa"
+      - name: Testar num iPad e num iPhone simulados
+        if: steps.v.outputs.nova
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          id() { xcrun simctl list devices available -j | jq -r --arg n "$1" '[.devices | to_entries | sort_by(.key)[] | .value[] | select(.name | startswith($n))][-1].udid'; }
+          teste() { d=$1; r=$2; shift 2; xcodebuild -project ios/App/App.xcodeproj -scheme App -destination "id=$d" -derivedDataPath build-teste -resultBundlePath "$r" -parallel-testing-enabled NO test "$@" 2>&1 | grep -E "RITMO|error:|Test Case.*(passed|failed)|TEST" ; return "${PIPESTATUS[0]}"; }
+          falhou=0
+          teste "$(id 'iPad Pro 13')" ipad.xcresult || falhou=1
+          teste "$(id 'iPhone')" iphone.xcresult -only-testing:Testes/Testes/testArduino -only-testing:Testes/Testes/testEsp32 -only-testing:Testes/Testes/testGuardarEEscrever -only-testing:Testes/Testes/testExportar || falhou=1
+          for r in ipad iphone; do xcrun xcresulttool export attachments --path $r.xcresult --output-path "telas/$r" || true; done
+          exit $falhou
+      - uses: actions/upload-artifact@v6
+        if: always() && steps.v.outputs.nova
+        with:
+          name: ios
+          path: |
+            simulador-*.ipa
+            telas
+      - name: Publicar
+        if: steps.v.outputs.nova && inputs.versao
+        run: gh release upload "v$V" "simulador-$V.ipa"

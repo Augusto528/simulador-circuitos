@@ -226,7 +226,7 @@ function listarArquivos() {
   });
   const dep = botao('Depurar', () => { depurando(!$('main').hasAttribute('data-depurar')); if ($('main').hasAttribute('data-depurar') && document.documentElement.dataset.modo === 'abas') aba('cpu'); });
   dep.className = 'dep'; dep.setAttribute('aria-pressed', String($('main').hasAttribute('data-depurar')));
-  const usb = botao('Gravar em placa real (USB)', () => void gravarNaPlaca());
+  const usb = botao(noIos ? 'Exportar para gravar no computador' : 'Gravar em placa real (USB)', () => void tentar(gravarNaPlaca));
   usb.className = 'paraPlaca';
   const ver = $('main').hasAttribute('data-ino') ? [botao('Ver em Python', () => { const t = emPy(); if (t) verPython(t); })] : [];
   c.replaceChildren(...abas, nova, ...(arquivo === 'sketch' ? [] : [apagar]), dep, ...ver, usb);
@@ -247,18 +247,24 @@ function verPython(t: { codigo: string; abas: Aba[] }) {
   };
   d.showModal();
 }
+// O iOS não deixa apps conversarem com placas pela USB; de lá sai o arquivo pronto para o computador gravar.
+const noIos = Capacitor.getPlatform() === 'ios';
 const gravavel = (placa: string) => !!GRAVAVEIS[placa] || emPython(placa);
 async function gravarNaPlaca() {
   const alvo = projeto, { tipo } = projeto.pecas.find((q) => gravavel(q.tipo))!;
   if (sim) parar();
   const py = emPython(tipo) ? emPy() : { codigo: projeto.codigo, abas: projeto.abas ?? [] };
   if (!py) return;
-  await abrirUsb({ placa: tipo, codigo: py.codigo, abas: py.abas, compilar: async () => {
+  const compilarAlvo = async () => {
     mostrarErros([], '');
     const r = await compilar(alvo.codigo, alvo.abas, tipo);
     if (r.ok) return r.hex;
     mostrarErros(r.erros, r.bruto); avisar('O código não compilou. Toque num erro para ir até a linha.'); aba('codigo');
-  } });
+  };
+  if (!noIos) return abrirUsb({ placa: tipo, codigo: py.codigo, abas: py.abas, compilar: compilarAlvo });
+  if (emPython(tipo)) return guardar.compartilharArquivos(alvo.nome, [{ nome: 'main.py', dados: py.codigo }, ...py.abas.map((a) => ({ nome: a.nome, dados: a.codigo }))]);
+  const hex = await compilarAlvo();
+  if (hex !== undefined) await guardar.compartilhar(alvo.nome, hex, 'hex');
 }
 function depurando(sim: boolean) {
   for (const e of ['main', 'header']) $(e).toggleAttribute('data-depurar', sim);
@@ -704,6 +710,13 @@ if (Capacitor.isNativePlatform()) void App.addListener('backButton', () => {
   else if ($('#inicio').hidden) void tentar(inicio);
   else if (voltarLicao()) return;
   else void App.minimizeApp();
+});
+
+// O teclado do iOS cobre a página em vez de encolhê-la, como faz o Android.
+if (noIos) visualViewport!.addEventListener('resize', () => {
+  const { height } = visualViewport!;
+  document.body.style.height = innerHeight - height > 80 ? `${height}px` : '';
+  scrollTo(0, 0);
 });
 
 // ---- versão nova
