@@ -28,6 +28,14 @@ final class Testes: XCTestCase {
         XCTAssert(b.waitForExistence(timeout: 20), "sem o botão \(comeco)")
         b.tap()
     }
+    /** Aba ou botão de ligar e desligar: o iOS não trata estes como botões comuns. */
+    func aba(_ nome: String) {
+        let e = web.descendants(matching: .any).matching(NSPredicate(format: "label == %@", nome)).firstMatch
+        XCTAssert(e.waitForExistence(timeout: 20), "sem a aba \(nome)")
+        e.tap()
+    }
+    /** No celular, uma área por vez; no iPad o código já está na tela. */
+    func verCodigo() { if UIDevice.current.userInterfaceIdiom == .phone { aba("Código") } }
     /** Abre um exemplo, roda e espera a placa ligar. */
     func rodar(_ exemplo: String, _ sinal: String = "Rodando o seu código") {
         tocar(exemplo)
@@ -57,7 +65,7 @@ final class Testes: XCTestCase {
     /** O projeto fica no aparelho depois de fechar o app, e volta com o código escrito nele. */
     func testGuardarEEscrever() {
         tocar("Arduino Uno")
-        if botao("Código").exists { tocar("Código") } else if web.tabs["Código"].exists { web.tabs["Código"].tap() }
+        verCodigo()
         let editor = web.textViews.firstMatch
         XCTAssert(editor.waitForExistence(timeout: 20), "sem o editor")
         editor.tap()
@@ -68,23 +76,23 @@ final class Testes: XCTestCase {
         app.terminate()
         app.launch()
         tocar("Projeto Uno 1")
-        if web.tabs["Código"].exists { web.tabs["Código"].tap() }
+        verCodigo()
         texto("guardado", 20)
     }
     func testExportar() {
         tocar("Semáforo")
-        if web.tabs["Código"].waitForExistence(timeout: 5) { web.tabs["Código"].tap() }
+        verCodigo()
         tocar("Exportar para gravar")
         let folha = app.otherElements["ActivityListView"]
         XCTAssert(folha.waitForExistence(timeout: 120), "a folha de compartilhar não abriu")
         foto("hex")
     }
     func testMatematica() {
-        tocar("Matemática")
-        tocar("Espaço 3D")
+        aba("Matemática")
+        aba("Espaço 3D")
         sleep(3)
         foto("3d")
-        tocar("Estudos")
+        aba("Estudos")
         sleep(1)
         foto("estudos")
     }

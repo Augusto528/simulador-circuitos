@@ -44,6 +44,12 @@ jobs:
       - name: Guardar as telas
         if: always()
         run: xcrun xcresulttool export attachments --path teste.xcresult --output-path telas
+      - name: Telas no log (provisório)
+        if: always()
+        run: |
+          cd telas; mkdir p
+          jq -r '.[].attachments[] | [.exportedFileName, (.suggestedHumanReadableName | split("_")[0] | gsub("[ /]"; "-"))] | @tsv' manifest.json | while IFS=$'\t' read f n; do
+            sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "p/$n.jpg" > /dev/null; echo "TELA $n $(base64 -i "p/$n.jpg" | tr -d '\n')"; done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
