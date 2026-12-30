@@ -272,6 +272,7 @@ g.peca { stroke: var(--tinta); stroke-width: 3; fill: none; stroke-linecap: roun
 .halo.sel { stroke: var(--amarelo) !important; stroke-width: 12; opacity: 1; }
 .cores { display: flex; flex-wrap: wrap; gap: 6px; } .cores button { width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; border: 2px solid var(--borda); border-radius: 50%; }
 .cores button[aria-pressed=true] { outline: 3px solid var(--tinta); outline-offset: 2px; }
+.corrente { display: none; fill: none; stroke: var(--amarelo); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 0 16; pointer-events: none; } .anda .corrente { display: inline; }
 .fioToque { fill: none; stroke: transparent; stroke-width: 22; }
 #previa path { fill: none; stroke: var(--acento); stroke-width: 3.4; stroke-dasharray: 8 6; } #previa circle { fill: var(--acento); }
 #marcas circle { fill: var(--acento); stroke: var(--papel); stroke-width: 2; } #marcas text { font: 700 13px var(--letra); text-anchor: middle; fill: var(--papel); }

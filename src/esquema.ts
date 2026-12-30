@@ -341,7 +341,7 @@ export class Esquema {
     const sel = this.sel, escolhidas = new Set(this.escolhidas());
     this.gFios.innerHTML = this.p.fios.map((f, i) => {
       const d = this.caminho({ a: this.pos(f.a), b: this.pos(f.b), dobras: f.dobras, livre: f.livre });
-      return `<path class="halo${sel && 'fio' in sel && sel.fio === i ? ' sel' : ''}" d="${d}"/><path class="fio"${pintar(f)} d="${d}"/><path class="fioToque" d="${d}"/>`;
+      return `<path class="halo${sel && 'fio' in sel && sel.fio === i ? ' sel' : ''}" d="${d}"/><path class="fio"${pintar(f)} d="${d}"/><path class="corrente" d="${d}"/><path class="fioToque" d="${d}"/>`;
     }).join('');
     this.gPecas.innerHTML = this.p.pecas.map((q, i) => {
       const t = TIPOS[q.tipo], [x, y, w, h] = t.caixa;
@@ -360,6 +360,21 @@ export class Esquema {
   /** Números dos nós, enquanto a análise está aberta. */
   marcar(marcas: { x: number; y: number; texto: string }[]) {
     document.querySelector('#marcas')!.innerHTML = marcas.map((m) => `<g transform="translate(${m.x} ${m.y - 17})"><circle r="10"/><text y="4.5">${Number(m.texto)}</text></g>`).join('');
+  }
+
+  private andou = { t: 0, onde: [] as number[] };
+  /** Pontos que correm no fio no sentido convencional, mais depressa quanto maior a corrente. */
+  private andar() {
+    const on = this.sim && ajustes.corrente === 'sim', agora = performance.now(), dt = Math.min(0.1, (agora - this.andou.t) / 1000);
+    this.andou.t = agora;
+    this.gFios.classList.toggle('anda', !!on);
+    if (!on) { this.sim?.semCorrentesFios(); this.andou.onde = []; return; }
+    this.sim!.correntesFios().forEach((c, i) => {
+      const el = this.gFios.children[4 * i + 2] as SVGElement, v = c ? velocidade(c.media, c.rms) : 0;
+      // Corrente alternada vai e volta no lugar.
+      const x = v === 'alternada' ? 5 * Math.sin(agora / 130) : (this.andou.onde[i] = ((this.andou.onde[i] ?? 0) + v * dt) % 16);
+      el.style.display = v ? '' : 'none'; el.style.strokeDashoffset = String(-x);
+    });
   }
 
   /** Redesenha só o que muda enquanto roda. */
@@ -382,13 +397,21 @@ export class Esquema {
     });
     this.p.fios.forEach((f, i) => {
       // Fio com cor própria fica com ela, e a tensão aparece em volta.
-      const cor = s && ajustes.tensao === 'sim' ? corTensao(s.tensao(f.a.peca, f.a.pino), f.cor ? 'transparent' : 'var(--neutro)') : '', el = this.gFios.children[3 * i + (f.cor ? 0 : 1)] as SVGElement;
+      const cor = s && ajustes.tensao === 'sim' ? corTensao(s.tensao(f.a.peca, f.a.pino), f.cor ? 'transparent' : 'var(--neutro)') : '', el = this.gFios.children[4 * i + (f.cor ? 0 : 1)] as SVGElement;
       if (el.dataset.cor !== cor) { el.style.stroke = cor; el.dataset.cor = cor; }
     });
+    this.andar();
   }
 }
 
 const UNIDADE: Record<string, string> = { voltimetro: 'V', amperimetro: 'A', wattimetro: 'W' };
+
+/** Pontos por segundo na tela, em escala logarítmica: de 1 µA para cima, 22 a mais a cada década, até 110. */
+export function velocidade(media: number, rms: number): number | 'alternada' {
+  if (rms < 1e-6) return 0;
+  if (Math.abs(media) < 0.1 * rms) return 'alternada';
+  return Math.sign(media) * Math.max(6, Math.min(110, 8 + 22 * Math.log10(Math.abs(media) / 1e-5)));
+}
 
 /** 0 V neutro, positivo vai ao vermelho, negativo ao azul; satura em 5 V. */
 function corTensao(v: number, base: string) {

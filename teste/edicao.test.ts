@@ -4,7 +4,7 @@ import { escreverCopia, lerCopia } from '../src/copia.ts';
 import { grupos, procurar } from '../src/paleta.ts';
 import { TIPOS } from '../src/pecas.ts';
 import { areaDa, duplicar, escreverProjeto, exemploBlink, novoProjeto } from '../src/projeto.ts';
-import { emCsv, Registro } from '../src/registro.ts';
+import { emCsv } from '../src/registro.ts';
 import { Simulacao } from '../src/simulacao.ts';
 import { montar } from './util.ts';
 
