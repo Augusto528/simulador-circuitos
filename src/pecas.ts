@@ -109,10 +109,11 @@ const pinosNano: Pino[] = [
 ].filter((p) => p.n);
 
 /** Valores típicos arredondados de folha de dados; alto e baixo são o quanto a saída fica longe da alimentação. */
-const AMPOPS: Record<string, { ganho: number; gbw: number; sr: number; alto: number; baixo: number; ro: number }> = {
-  LM741: { ganho: 2e5, gbw: 1e6, sr: 0.5e6, alto: 1, baixo: 1, ro: 75 },
-  LM358: { ganho: 1e5, gbw: 0.7e6, sr: 0.3e6, alto: 1.5, baixo: 0, ro: 75 },
-  TL072: { ganho: 2e5, gbw: 3e6, sr: 13e6, alto: 1.5, baixo: 1.5, ro: 75 },
+const AMPOPS: Record<string, { ganho: number; gbw: number; sr: number; alto: number; baixo: number; ro: number; /** Consumo parado de cada amplificador. */ iq: number }> = {
+  LM741: { ganho: 2e5, gbw: 1e6, sr: 0.5e6, alto: 1, baixo: 1, ro: 75, iq: 1.7e-3 },
+  LM358: { ganho: 1e5, gbw: 0.7e6, sr: 0.3e6, alto: 1.5, baixo: 0, ro: 75, iq: 0.35e-3 },
+  TL072: { ganho: 2e5, gbw: 3e6, sr: 13e6, alto: 1.5, baixo: 1.5, ro: 75, iq: 1.4e-3 },
+  MCP6002: { ganho: 4e5, gbw: 1e6, sr: 0.6e6, alto: 0.025, baixo: 0.025, ro: 75, iq: 0.1e-3 },
 };
 /** Bobina real amortece o próprio pico: L/R desta perda é 25 µs. */
 const PERDA = 25e-6;
@@ -508,10 +509,22 @@ export const TIPOS: Record<string, Tipo> = {
       { id: 'vp', rotulo: 'Alimentação +', padrao: 15, unid: 'V' }, { id: 'vn', rotulo: 'Alimentação −', padrao: -15, unid: 'V' },
     ],
     desenho: () => '<path d="M-60-20H-32M-60 20H-32M34 0H60"/><path class="fundo" d="M-32-36V36L34 0Z"/><path d="M-26-20h9M-26 20h9M-21.5 15.5v9"/>',
-    // shortcut: a alimentação é número, não pino, e a corrente da saída volta pelo terra; criar os pinos V+ e V− quando for medir consumo.
+    // A alimentação é número e a corrente da saída volta pelo terra; o ampop5 tem os pinos.
     elementos: (v, no) => {
       const m = AMPOPS[v.modelo] ?? { ganho: 1e6, gbw: Infinity, sr: Infinity, alto: 0, baixo: 0, ro: 1 }, hi = num(v.vp) - m.alto, lo = num(v.vn) + m.baixo;
       return [{ t: 'A', a: no('saída'), b: 0, c: no('+'), d: no('−'), ganho: m.ganho, gbw: m.gbw, sr: m.sr, ro: m.ro, min: Math.min(lo, hi), max: Math.max(lo, hi) }];
+    },
+    rotulo: (v) => String(v.modelo),
+  },
+  ampop5: {
+    nome: 'Amp-op com pinos de alimentação', grupo: 'Transistores e amp-op', sigla: 'U', caixa: [-34, -36, 68, 72], partes: ['', 'interno', 'interno', 'interno'],
+    pinos: [{ n: '−', x: -60, y: -20 }, { n: '+', x: -60, y: 20 }, { n: 'saída', x: 60, y: 0 }, { n: 'V+', x: 0, y: -60 }, { n: 'V−', x: 0, y: 60 }],
+    campos: [{ id: 'modelo', rotulo: 'Modelo', padrao: 'LM358', opcoes: Object.keys(AMPOPS).map((k) => [k, k]) }],
+    desenho: () => '<path d="M-60-20H-32M-60 20H-32M34 0H60M0-60V-19M0 60V19"/><path class="fundo" d="M-32-36V36L34 0Z"/><path d="M-26-20h9M-26 20h9M-21.5 15.5v9M7-48h8M11-52v8M7 48h8"/>',
+    // shortcut: a entrada aceita qualquer tensão; na bancada ela precisa ficar entre V− e uns 1,5 V abaixo de V+.
+    elementos: (v, no) => {
+      const { ganho, gbw, sr, ro, alto, baixo, iq } = AMPOPS[v.modelo] ?? AMPOPS.LM358, p = no('V+'), n = no('V−');
+      return [{ t: 'A', a: no('saída'), b: 0, c: no('+'), d: no('−'), ganho, gbw, sr, ro, min: 0, max: 0, alim: { p, n, alto, baixo, iq, ro } }, { t: 'R', a: p, b: n, r: 2 / iq }, { t: 'I', a: p, b: 0, i: 0 }, { t: 'I', a: 0, b: n, i: 0 }];
     },
     rotulo: (v) => String(v.modelo),
   },

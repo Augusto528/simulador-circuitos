@@ -30,7 +30,7 @@ function ladoDoFio(p: Projeto, k: number): { pinos: string[]; outros: string[] |
   return a.has('terra') ? { pinos: lista(b), outros: null, sinal: 1 } : { pinos: lista(a), outros: b.has('terra') ? null : lista(b), sinal: -1 };
 }
 
-type Terminal = { el: number; sinal: 1 | -1; qual: 'i' | 'base' | number };
+type Terminal = { el: number; sinal: 1 | -1; qual: 'i' | 'base' | 'V+' | 'V−' | number };
 /** Terminais de cada pino. O retorno que o modelo manda direto ao terra sai pelo GND da peça, se ela tiver um. */
 export function terminais(p: Projeto, faixa: (id: string) => number): Map<string, Terminal[]> {
   const m = new Map<string, Terminal[]>();
@@ -42,6 +42,7 @@ export function terminais(p: Projeto, faixa: (id: string) => number): Map<string
       const el = ini + j;
       if (e.t === 'X') return e.enrol.forEach(([a, b], f) => { por(a, { el, sinal: 1, qual: f }); por(b, { el, sinal: -1, qual: f }); });
       por(e.a, { el, sinal: 1, qual: 'i' }); por(e.b, { el, sinal: -1, qual: 'i' });
+      if (e.t === 'A' && e.alim) { por(e.alim.p, { el, sinal: -1, qual: 'V+' }); por(e.alim.n, { el, sinal: -1, qual: 'V−' }); }
       if (ehAtivo(e) && e.t === 'Q') { por(e.c, { el, sinal: 1, qual: 'base' }); por(e.d, { el, sinal: -1, qual: 'base' }); }
     });
   }
@@ -53,7 +54,7 @@ function corrente(els: Vivo[], ts: Terminal[]) {
   let s = 0;
   for (const { el, sinal, qual } of ts) {
     const e = els[el];
-    s += sinal * (qual === 'i' ? e.i0 : qual === 'base' ? e.ib ?? 0 : e.gira ? fases(e.gira.is, e.gira.i0)[qual] : 0);
+    s += sinal * (qual === 'i' ? e.i0 : qual === 'base' ? e.ib ?? 0 : qual === 'V+' ? (e.modo === 1 ? e.i0 : 0) : qual === 'V−' ? (e.modo === -1 ? e.i0 : 0) : e.gira ? fases(e.gira.is, e.gira.i0)[qual] : 0);
   }
   return s;
 }

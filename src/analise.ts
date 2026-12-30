@@ -1,7 +1,7 @@
 // Análise por equações: ponto de operação em CC, fasores, resposta em frequência, Thévenin e
 // sistemas de nós e malhas. Usa medidores ideais; não depende do motor no tempo, e por isso serve
 // para conferir um pelo outro.
-import { avancar, ehAtivo, limitar, linear, regiao, trecho, type Ativo, type Estado, type Lin } from './ativos.ts';
+import { alimentar, avancar, ehAtivo, limitar, linear, regiao, trecho, type Ativo, type Estado, type Lin, type Modo } from './ativos.ts';
 import { ABERTO, CURTO, ErroCircuito, FECHADO, type Elemento } from './mna.ts';
 import { nomeCurto, pinoNoMundo, TIPOS, type Peca } from './pecas.ts';
 import type { Projeto } from './projeto.ts';
@@ -87,7 +87,7 @@ export class Analise {
       els.forEach((e, i) => {
         const bobinaV = q.tipo === 'voltimetro' || (q.tipo === 'wattimetro' && i === 1);
         if (bobinaV || (e.t === 'R' && e.r >= 1e9 && !e.bob) || (e.t === 'D' && e.porta) || e.t === 'X') return; // medidor ideal; chave aberta; tiristor sem disparo; máquina girante
-        if (e.t !== 'P') this.ramos.push({ ...e, peca: q.id, nome: nomeCurto(q) + (t.partes ? ` ${t.partes[i]}` : '') });
+        if (e.t !== 'P') this.ramos.push({ ...e, peca: q.id, nome: nomeCurto(q) + (t.partes?.[i] ? ` ${t.partes[i]}` : '') });
       });
       // Do Uno entram só as alimentações; os pinos digitais ficam como entradas.
       if (t.placa) for (const [k, v] of Object.entries(ALIMENTA)) {
@@ -172,15 +172,28 @@ export class Analise {
   ponto() {
     if (this.op) return this.op;
     const contatos = this.ramos.flatMap((e, j) => (e.t === 'R' && e.bob ? [{ e, b: e.bob, bobina: j + e.bob.em }] : []));
-    for (let volta = 0; volta < 20; volta++) {
+    // O amplificador com pinos de alimentação começa desligado: a primeira conta acha a tensão dos pinos.
+    const alims = this.ramos.flatMap((e, j) => (e.t === 'A' && e.alim ? [{ e, j, modo: 0 as Modo, y: 0 }] : []));
+    for (const k of alims) k.modo = alimentar(k.e, 0, 0, 0, 0, 0, 0, 0).modo;
+    for (let volta = 0; volta < (alims.length ? 300 : 20); volta++) {
       const op = this.newton();
       let mudou = false;
       for (const { e, b, bobina } of contatos) {
         const r = (Math.abs(op.sol.i[bobina].re) > b.liga) !== !!b.nf ? FECHADO : ABERTO;
         if (e.r !== r) { e.r = r; mudou = true; }
       }
+      for (const k of alims) {
+        const { e, j } = k, v = (n: number) => op.sol.v[n].re, i = op.sol.i[j].re, antes = [e.b, e.ro, e.min, e.max], [q, p, n] = this.ramos.slice(j + 1, j + 4), sat = op.est[j].reg;
+        const r = alimentar(e, k.modo, sat, sat === 1 ? e.max : sat === -1 ? e.min : v(e.a), v(e.alim!.p), v(e.alim!.n), v(e.c) - v(e.d), i);
+        k.modo = r.modo;
+        if (q.t !== 'R' || p.t !== 'I' || n.t !== 'I') continue;
+        const longe = (a: number, b: number) => Math.abs(a - b) > 1e-9 * Math.max(1, Math.abs(b));
+        if ([e.b, e.ro, e.min, e.max].some((x, k) => longe(x, antes[k])) || longe(q.r, r.r) || Math.abs(p.i - r.ip) + Math.abs(n.i - r.in) > 1e-12) mudou = true;
+        q.r = r.r; p.i = r.ip; n.i = r.in;
+      }
       if (!mudou) return (this.op = op);
     }
+    if (!contatos.length) throw new ErroCircuito('O ponto de operação não convergiu.');
     throw new ErroCircuito('Este relé não para em nenhuma posição: ele desliga a própria bobina. Rode o circuito para ver.');
   }
 

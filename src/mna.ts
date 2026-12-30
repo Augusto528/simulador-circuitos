@@ -1,7 +1,7 @@
 // Motor analógico: análise nodal modificada (MNA) no tempo, passo trapezoidal, Newton nos semicondutores.
 // O nó 0 é o terra. Cada elemento conduz de `a` para `b`.
 import { fases, girar, norton, parada, type Dados, type Girando } from './maquina.ts';
-import { avancar, ehAtivo, limitar, linear, saida, trecho, type Ativo, type Estado } from './ativos.ts';
+import { alimentar, avancar, ehAtivo, limitar, linear, saida, trecho, type Ativo, type Estado, type Modo } from './ativos.ts';
 
 export type Elemento = (
   | { t: 'R'; a: number; b: number; r: number;
@@ -27,7 +27,7 @@ export type Elemento = (
 };
 
 /** Elemento com estado: tensão e corrente atuais, e a carga (∫i dt) desde a última leitura. */
-export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s: Estado; y: number; gira?: Girando; /** Corrente de base do bipolar. */ ib?: number };
+export type Vivo = Elemento & { v0: number; i0: number; q: number; k: number; s: Estado; y: number; gira?: Girando; /** Corrente de base do bipolar. */ ib?: number; modo?: Modo };
 
 export class ErroCircuito extends Error {}
 export const CURTO = 'Curto-circuito: há uma fonte ligada direto em si mesma, em outra fonte ou num diodo ou transistor sem resistor. Ponha um resistor no caminho.';
@@ -51,7 +51,7 @@ export class Circuito {
   private A0: Float64Array; private z0: Float64Array; private chave: Float64Array;
   /** Peças que mudam a matriz a cada volta: semicondutores, amplificadores e máquinas. */
   private variam: [e: Vivo, j: number][];
-  private temMaquina: boolean;
+  private temMaquina: boolean; private temAlim: boolean;
   suave = false; // falso: próximo passo em Euler, para não oscilar depois de um degrau
   private naoLinear: boolean;
   private ultimoTrecho: number[] = [];
@@ -71,7 +71,7 @@ export class Circuito {
     this.troca = new Int32Array(k);
     this.A0 = new Float64Array(k * k); this.z0 = new Float64Array(k);
     this.chave = new Float64Array(this.els.length + 2);
-    this.temMaquina = els.some((e) => e.t === 'X');
+    this.temMaquina = els.some((e) => e.t === 'X'); this.temAlim = els.some((e) => e.t === 'A' && e.alim);
     this.variam = this.els.flatMap((e, j): [Vivo, number][] => (e.t === 'D' || e.t === 'X' || ehAtivo(e) ? [[e, j]] : []));
     this.semMemoria = els.every((e) => (e.t === 'R' && !e.bob) || e.t === 'P' || e.t === 'I' || e.t === 'V' || (e.t === 'D' && !e.porta));
     this.naoLinear = els.some((e) => e.t === 'D' || ehAtivo(e));
@@ -144,6 +144,18 @@ export class Circuito {
     });
   }
 
+  /** Limites e consumo dos amplificadores com pinos de alimentação, pelas tensões do passo anterior. */
+  private alimentacoes() {
+    this.els.forEach((e, j) => {
+      if (e.t !== 'A' || !e.alim) return;
+      const r = alimentar(e, e.modo ?? 0, e.s.reg, e.y, this.tensao(e.alim.p), this.tensao(e.alim.n), this.tensao(e.c) - this.tensao(e.d), e.i0), [q, p, n] = this.els.slice(j + 1, j + 4);
+      e.modo = r.modo; e.y = r.y;
+      if (p.t === 'I') p.i = r.ip;
+      if (n.t === 'I') n.i = r.in;
+      if (q.t === 'R' && Math.abs(q.r - r.r) > 0.01 * r.r) q.r = r.r; // 1 % de folga poupa fatorar a matriz a cada passo
+    });
+  }
+
   /** Abre e fecha os contatos de relé conforme a corrente da bobina. */
   private contatos() {
     this.els.forEach((e, j) => {
@@ -176,6 +188,7 @@ export class Circuito {
     const m = this.suave ? 2 : 1;
     const maqs = this.temMaquina ? this.els.map((e) => (e.t === 'X' ? norton(e.maq, e.gira!, h, m) : null)) : [];
     if (this.temMaquina) this.eixos();
+    if (this.temAlim) this.alimentacoes();
     const nl = this.naoLinear ? this.els : [];
     const vd = nl.map((e) => (e.t === 'D' ? e.v0 : 0));
     const est = nl.map((e): Estado => (e.t === 'A' ? { ...e.s, reg: e.max < Infinity ? 2 : 0 } : e.s));

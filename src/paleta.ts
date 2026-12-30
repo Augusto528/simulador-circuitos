@@ -7,7 +7,7 @@ import { biblioteca, miniatura } from './telaComponente.ts';
 const ORDEM = ['Básicos', 'Fontes', 'Semicondutores', 'Medição', 'Transistores e amp-op', 'Sensores e som', 'Módulos do Arduino', 'Relé e motor', 'Lógica digital', 'Integrados digitais'];
 /** Outros nomes que a pessoa pode digitar. */
 const SINONIMOS: Record<string, string> = {
-  pot: 'trimpot resistor variavel', capacitor: 'condensador', indutor: 'bobina', fonte: 'bateria pilha vcc', terra: 'gnd ground', botao: 'push button', chave: 'interruptor switch', comutadora: 'spdt', display7: 'sete segmentos', ampop: 'opamp lm741 lm358 tl072', npn: 'bjt bc548 2n2222', pnp: 'bjt bc558',
+  pot: 'trimpot resistor variavel', capacitor: 'condensador', indutor: 'bobina', fonte: 'bateria pilha vcc', terra: 'gnd ground', botao: 'push button', chave: 'interruptor switch', comutadora: 'spdt', display7: 'sete segmentos', ampop: 'opamp lm741 lm358 tl072 mcp6002', ampop5: 'opamp lm741 lm358 tl072 mcp6002 fonte simples alimentacao saturacao', npn: 'bjt bc548 2n2222', pnp: 'bjt bc558',
   nmos: 'fet irf', pmos: 'fet irf', oled: 'ssd1306 tela', lcd: '1602 hd44780 tela', lcdi2c: '1602 tela', hcsr04: 'sonar distancia', encoder: 'ky-040', teclado: 'keypad', canal: 'scope sinal', gerador: 'senoide onda quadrada pwm', triac: 'tiristor', trafo: 'trafo', ldr: 'fotoresistor', buzzer: 'som', rele: 'relay', servo: 'sg90', dht: 'temperatura umidade', no: 'ponto emenda', matriz: 'led 8x8', m8086: 'assembly intel',
 };
 const CHAVE = 'recentes', QUANTOS = 6;
