@@ -298,7 +298,7 @@ export class Simulacao {
     const m = this.medidores.find((k) => k.id === id);
     if (m) {
       m.rms = q.v.modo === 'rms'; m.lido = null;
-      for (const k of this.medidores) k.s = 0;
+      for (const k of this.medidores) { k.s = 0; if (k.ui) k.ui.su = k.ui.si = 0; }
       this.medidoEm = this.circ.t;
     }
     const [ini] = this.faixa.get(id)!;

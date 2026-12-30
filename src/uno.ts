@@ -54,7 +54,7 @@ export class Uno {
     }
     new AVREEPROM(cpu, eeprom ?? new EEPROMMemoryBackend(c.eeprom), c.ee);
     if (c.twi) this.ligarI2C();
-    if (this.usart) { this.usart.onByteTransmit = (x) => this.aoEnviar(x); this.usart.onRxComplete = () => this.proximo(); }
+    if (this.usart) { this.usart.onByteTransmit = (x) => this.aoEnviar(x); this.usart.onRxComplete = this.usart.onConfigurationChange = () => this.proximo(); } // o que chega antes do Serial.begin espera por ele
     const led = c.led ? this.pinoDe(c.led) : undefined;
     for (const p of Object.values(this.portas)) p.addListener(() => {
       if (led) this.led13 = led[0].pinState(led[1]) === PinState.High;
@@ -152,9 +152,8 @@ export class Uno {
   }
 
   receber(bytes: Uint8Array) {
-    const parado = this.entrada.length === 0;
     this.entrada.push(...bytes);
-    if (parado) this.proximo();
+    this.proximo(); // ocupado ou desligado, o chip recusa e o byte fica na fila
   }
 
   private proximo() {

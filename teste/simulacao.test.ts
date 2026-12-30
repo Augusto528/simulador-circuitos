@@ -50,6 +50,18 @@ void mostra(){ Serial.println(analogRead(A0)); }`);
   perto(Number(saida), 1023 * 0.75, 1);
 });
 
+test('texto enviado antes do Serial.begin não trava a serial', async () => {
+  const s = new Simulacao(montar([['uno']], []), await hexDe('void setup(){delay(50);Serial.begin(9600);} void loop(){if(Serial.available())Serial.write(Serial.read());}'));
+  let saida = '';
+  s.uno!.aoEnviar = (b) => { saida += String.fromCharCode(b); };
+  s.rodar(0.01);
+  s.uno!.receber(new TextEncoder().encode('ab'));
+  s.rodar(0.1);
+  s.uno!.receber(new TextEncoder().encode('cd'));
+  s.rodar(0.15);
+  assert.equal(saida, 'abcd');
+});
+
 test('botão com INPUT_PULLUP e PWM filtrado por RC', async () => {
   const p = montar([['uno'], ['botao'], ['resistor', { r: 10000 }], ['capacitor', { c: 1e-5 }]],
     ['uno1.2 botao1.a', 'botao1.b uno1.GND', 'uno1.9 resistor1.a', 'resistor1.b capacitor1.a', 'capacitor1.b uno1.GND2']);
@@ -65,6 +77,9 @@ test('botão com INPUT_PULLUP e PWM filtrado por RC', async () => {
 
 test('valores, projeto e protótipos', () => {
   assert.equal(lerValor('4k7'), 4700);
+  assert.equal(lerValor('-4k7'), -4700);
+  assert.equal(lerValor('1e+3'), 1000);
+  assert.equal(mostrarValor(0.9996, 'V'), '1 V');
   assert.equal(lerValor('1e999'), null);
   perto(lerValor('10 uF')!, 1e-5, 1e-12);
   assert.equal(lerValor('1,5M'), 1.5e6);
