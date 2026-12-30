@@ -47,8 +47,14 @@ int32_t escolhe(int32_t a) {
   return r;
 }
 void linha(const char* nome, int32_t x) { Serial.print(nome); Serial.print('='); Serial.println(x); }
+void pula(int32_t &x) { x++; }
+void menos(int32_t *x) { *x -= 1; }
 void setup() {
   Serial.begin(115200);
+  while (!Serial) { delay(1); }
+  for (int32_t i = 0; i < 6; i++) { pula(i); linha("pula", i); }
+  int32_t ate = 5; for (int32_t i = 0; i < ate; i++) { menos(&ate); linha("ate", ate); }
+  Serial.println(B1010);
   Serial.println(media(v, sizeof(v) / sizeof(v[0])));
   linha("fat", fatorial(10));
   for (int i = 0; i < 10; i++) conta++;
@@ -56,6 +62,7 @@ void setup() {
   int32_t x = -7;
   Serial.println(x / 2); Serial.println(x % 3); Serial.println(7 / 2.0, 3); Serial.println(x >> 1); Serial.println(x & 15); Serial.println(~x);
   Serial.println(DOBRO(3 + 1)); Serial.println(255, HEX); Serial.println(10, BIN); Serial.println('A'); Serial.println((char)66); Serial.println('A' + 1);
+  String guarda; guarda.reserve(20);
   String s = "Oi " + String(3) + '!'; s += 5; s += " fim "; s.trim(); Serial.println(s); Serial.println(s.length());
   Serial.println(s.substring(0, 2)); Serial.println(s.indexOf("fim")); s.replace("fim", "FIM"); Serial.println(s); Serial.println(s == "Oi 3!5 FIM"); Serial.println(s[1]);
   char b[24]; sprintf(b, "%03d|%s|%lu|%c|%%", 7, "ok", 5UL, 'z'); Serial.println(b); b[1] = 'X'; Serial.println(b); Serial.println(strlen(b));

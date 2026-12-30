@@ -722,7 +722,7 @@ class Escritor {
         if (x.t.k !== 'lista' && x.t.k !== 'str') falha(s.l, 'Este for só anda por uma lista.');
         this.escopos.push(new Map());
         const de = x.t.k === 'lista' ? x.t.de : CHAR;
-        if (s.v.ref && de.k !== 'reg' && mexe(s.a, s.v.nome)) falha(s.l, 'Este for muda os itens pela referência (&), e em Python a lista não mudaria. Ande pela posição: for (int i = 0; i < n; i++).');
+        if (s.v.ref && de.k !== 'reg' && this.mexe(s.a, s.v.nome)) falha(s.l, 'Este for muda os itens pela referência (&), e em Python a lista não mudaria. Ande pela posição: for (int i = 0; i < n; i++).');
         const n = this.nova(s.v.nome, s.v.t.k === 'auto' ? de : s.v.t, false, s.v.l);
         this.por(`for ${n.py} in ${x.t.k === 'str' ? `${par(x, 14)}.encode()` : x.c}:`, s.l); this.laco('simples', () => this.bloco(s.a));
         this.escopos.pop();
@@ -767,13 +767,15 @@ class Escritor {
     this.recuo++; passo(); this.recuo--;
     this.escopos.pop();
   }
+  /** `mexe`, contando também as funções do sketch que mudam o que recebem por & ou *. */
+  private mexe(o: S, nome: string) { return mexe(o, nome, (f, i) => [this.funcoes, ...[...this.registros.values()].map((r) => r.metodos)].some((m) => { const p = m.get(f)?.params[i]; return !!p?.ref && !p.fixa; })); }
   /** for (int i = a; i < b; i += k) com limites que não mudam vira range. */
   private faixa(s: S & { s: 'para' }): string | null {
     const { ini, c, passo } = s;
     if (ini?.s !== 'decl' || ini.vars.length !== 1 || !ini.vars[0].ini || c?.e !== 'bin' || !passo) return null;
     const v = ini.vars[0], eu = (x: E) => x.e === 'id' && x.v === v.nome, conta = (passo.e === 'pos' || passo.e === 'un') && eu(passo.x) ? (passo.op === '++' ? 1 : passo.op === '--' ? -1 : 0) : passo.e === 'atr' && eu(passo.a) && passo.b.e === 'num' && passo.b.v > 0 && Number.isInteger(passo.b.v) ? (passo.op === '+=' ? passo.b.v : passo.op === '-=' ? -passo.b.v : 0) : 0;
-    if (v.t.k !== 'int' || v.dims.length || !conta || !eu(c.a) || !(conta > 0 ? ['<', '<='] : ['>', '>=']).includes(c.op) || mexe(s.a, v.nome)) return null;
-    const parado = (x: E): boolean => x.e === 'num' || x.e === 'chr' || x.e === 'tam' || (x.e === 'bin' && parado(x.a) && parado(x.b)) || (x.e === 'id' && (() => { const n = this.achar(x.v); return !!n && (n.fixa || (!n.global && !mexe(s.a, x.v))); })());
+    if (v.t.k !== 'int' || v.dims.length || !conta || !eu(c.a) || !(conta > 0 ? ['<', '<='] : ['>', '>=']).includes(c.op) || this.mexe(s.a, v.nome)) return null;
+    const parado = (x: E): boolean => x.e === 'num' || x.e === 'chr' || x.e === 'tam' || (x.e === 'bin' && parado(x.a) && parado(x.b)) || (x.e === 'id' && (() => { const n = this.achar(x.v); return !!n && (n.fixa || (!n.global && !this.mexe(s.a, x.v))); })());
     if (!parado(c.b)) return null;
     const a = this.conv(this.ex(v.ini!), v.t, v.l), b = this.ex(c.b), n = Math.max(v.t.bits, 32) > v.t.bits || v.t.u;
     if (b.t.k !== 'int' || (n && (conta < 0 || b.v === undefined || b.v >= 2 ** v.t.bits - conta))) return null;
@@ -835,6 +837,7 @@ class Escritor {
       }
       const meu = this.metodoDe(x.f), u = meu?.u ?? (x.f.e === 'id' ? this.funcoes.get(nome) : undefined), volta = u ? this.devolve(u) : [];
       if (u && volta.length) return this.por(`${[...(u.t.k === 'void' ? [] : ['_']), ...volta.map(({ i }) => this.recebe(x, u, i).c)].join(', ')} = ${this.pedir(x, u, meu?.py)}`, x.l);
+      if (nome === '.reserve' && x.f.e === 'membro' && this.ex(x.f.x).t.k === 'str') return; // só reserva memória
       // Métodos que mudam o próprio texto: em Python devolvem outro.
       if (x.f.e === 'membro' && ['.trim', '.toUpperCase', '.toLowerCase', '.replace', '.concat', '.remove'].includes(nome)) {
         const alvo = this.ex(x.f.x);
@@ -981,6 +984,8 @@ class Escritor {
   private id(x: E & { e: 'id' }): P {
     const n = this.achar(x.v);
     if (n) return at(n.py, n.t, { v: n.n?.v, nn: (n.t.k === 'int' && n.t.u) || (n.n?.v ?? -1) >= 0 });
+    if (x.v === 'Serial') return at('True', BOOL); // while (!Serial): a serial daqui já nasce pronta
+    if (/^B[01]{1,8}$/.test(x.v)) return at(`0b${x.v.slice(1)}`, I32, { v: parseInt(x.v.slice(1), 2), nn: true });
     const c = CONSTANTES[x.v];
     if (c) return at(c.c ?? x.v, c.t, { v: c.v, nn: true });
     if (this.funcoes.has(x.v)) return falha(x.l, `Faltou chamar a função ${x.v} com parênteses.`);
@@ -1211,12 +1216,12 @@ function maior(a: T, b: T): T {
   return x.bits === y.bits ? int(x.bits, x.u || y.u) : x.bits > y.bits ? int(x.bits, x.u) : int(y.bits, y.u);
 }
 /** O trecho guarda algo na variável `nome`? Chamadas contam só se ela for alterável de fora, e uma local não é. */
-function mexe(o: unknown, nome: string): boolean {
-  if (Array.isArray(o)) return o.some((k) => mexe(k, nome));
+function mexe(o: unknown, nome: string, muda: (funcao: string, i: number) => boolean): boolean {
+  if (Array.isArray(o)) return o.some((k) => mexe(k, nome, muda));
   if (!o || typeof o !== 'object') return false;
   const x = o as Partial<E> & Record<string, any>, eh = (q: any) => q?.e === 'id' && q.v === nome;
-  if ((x.e === 'atr' && eh(x.a)) || ((x.e === 'pos' || x.e === 'un') && (x.op === '++' || x.op === '--') && eh(x.x)) || (x.e === 'cham' && /^bit(Set|Clear|Write)$/.test((x.f as { v?: string })?.v ?? '') && eh(x.args?.[0]))) return true;
-  return Object.entries(x).some(([k, v]) => k !== 'l' && k !== 'com' && k !== 'fim' && mexe(v, nome));
+  if ((x.e === 'atr' && eh(x.a)) || ((x.e === 'pos' || x.e === 'un') && (x.op === '++' || x.op === '--') && eh(x.x)) || (x.e === 'cham' && /^bit(Set|Clear|Write)$/.test((x.f as { v?: string })?.v ?? '') && eh(x.args?.[0])) || (x.e === 'cham' && (x.args as E[]).some((a, i) => eh(a.e === 'un' && a.op === '&' ? a.x : a) && muda((x.f as { v?: string }).v ?? '', i)))) return true;
+  return Object.entries(x).some(([k, v]) => k !== 'l' && k !== 'com' && k !== 'fim' && mexe(v, nome, muda));
 }
 /** A expressão muda alguma variável? */
 const muda = (x: E): boolean => x.e === 'pos' || x.e === 'atr' || (x.e === 'un' && (x.op === '++' || x.op === '--')) || (x.e === 'bin' && (muda(x.a) || muda(x.b)));
