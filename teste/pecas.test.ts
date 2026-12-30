@@ -65,7 +65,7 @@ test('exemplos abrem, compilam e rodam sem aviso', async () => {
     if (p.pecas.some((q) => /^m8086/.test(q.tipo))) { const r = montarAsm(p.codigo); assert.ok(r.ok, JSON.stringify(r)); prog = r.prog; } else if (e.grupo === 'pico') prog = { firmware: readFileSync('public/pico/micropython.bin'), codigo: p.codigo, abas: p.abas }; else if (e.grupo === 'esp32') prog = { esp32: await chipEsp32(placa!.tipo), codigo: p.codigo, abas: p.abas }; else if (placa) prog = await (await firmware(p.codigo, p.abas, placa.tipo === 'nano' ? 'uno' : placa.tipo)).hex;
     const s = new Simulacao(p, prog);
     s.rodar(0.05); s.medir();
-    assert.deepEqual([...s.avisos], [], p.nome);
+    assert.deepEqual([...s.avisos], [], p.nome); if (s.uno) assert.equal(s.resumoSaidas().alerta, false, p.nome);
     const a = new Analise(p); if (!placa) for (const f of a.frequencias()) { a.linhas(f); a.nodais(f); if (!a.ativos.length) a.malhas(f); }
   }
 });

@@ -142,6 +142,7 @@ test('saídas do programa: avisa quando o pino acionado está sem fio e o que te
   };
   assert.deepEqual(await resumo(pisca(12), '13'), { alerta: true, curto: 'Pino 12 sem fio', texto: 'O programa aciona o pino 12, que está sem fio. Há fio no pino 13, que o programa não aciona.' });
   assert.deepEqual(await resumo(pisca(12), '12'), { alerta: false, curto: 'Rodando, pino 12', texto: 'Pinos que o programa aciona: 12.' });
+  assert.deepEqual(await resumo('void setup(){Serial.begin(9600);} void loop(){Serial.println(analogRead(A0));delay(5);}', 'A0'), { alerta: false, curto: 'Rodando', texto: '' }); // o TX da Serial não conta como pino acionado
   assert.deepEqual(await resumo(pisca(13), '12'), { alerta: false, curto: 'Rodando, pino 13', texto: 'Pinos que o programa aciona: 13 (LED da placa).' });
 });
 

@@ -36,8 +36,8 @@ final class Testes: XCTestCase {
     }
     /** No celular, uma área por vez; no iPad o código já está na tela. */
     func verCodigo() { if UIDevice.current.userInterfaceIdiom == .phone { aba("Código") } }
-    /** Abre um exemplo, roda e espera a placa ligar. */
-    func rodar(_ exemplo: String, _ sinal: String = "Rodando o seu código") {
+    /** Abre um exemplo, roda e espera a placa ligar. No celular a faixa diz só "Rodando" e os pinos. */
+    func rodar(_ exemplo: String, _ sinal: String = "Rodando") {
         tocar(exemplo)
         tocar("Rodar")
         texto(sinal, 180)

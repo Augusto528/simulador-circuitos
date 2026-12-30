@@ -171,7 +171,7 @@ export class Uno {
     const p = this.pinos.get(pino);
     if (!p) return { v: 0, r: 1e9 }; // A6 e A7 do Nano só leem tensão
     const t = this.tx.get(pino);
-    if (t?.u.txEnable) return { v: t.nivel ? 5 : 0, r: 25 };
+    if (t?.u.txEnable && this.fios.has(pino)) return { v: t.nivel ? 5 : 0, r: 25 };
     const s = p[0].pinState(p[1]);
     if (s === PinState.High) return { v: 5, r: 25 };
     if (s === PinState.Low) return { v: 0, r: 25 };
