@@ -10,6 +10,7 @@ App offline para Android, iPad e iPhone, feito do zero: circuito analógico ao v
 
 ## Versões
 
+- **4.2** (30/12/2026): correções. O wattímetro acerta o fator de potência logo depois de editar um medidor; texto enviado antes do `Serial.begin` não trava mais a serial; o aviso de LED sem resistor volta a cada Rodar; o tradutor para ESP32 respeita o `for` cuja variável uma função muda por referência e aceita `while (!Serial)`, `B1010` e `reserve()`; os campos aceitam `-4k7` e `1e+3`.
 - **4.1** (25/12/2026): versão para iPad e iPhone (iOS 16.4 ou mais novo), com as mesmas funções do Android, menos gravar na placa pela USB, que o iOS não permite. No lugar, o app exporta o programa pronto (.hex ou .py) para gravar num computador. Como instalar: [docs/instalar-ios.md](docs/instalar-ios.md).
 - **4.0** (24/12/2026): revisão completa do app. Circuitos com indutor, capacitor e fonte rodam até 1,7 vez mais rápido; curto-circuito tem aviso claro. O tradutor para ESP32 aceita struct, classe, referência e ponteiro para variável. A Matemática acha mais integrais e o encontro de superfícies com u e v. Salvar, rodar e parar seguidos não se atrapalham mais, sketch com Wi-Fi gasta menos memória no ESP32, e o APK sai em modo final, com a mesma assinatura.
 - **3.5** (24/12/2026): Estudos completos: 28 lições e 128 exercícios nas nove obrigatórias que só tinham ementa (Laboratório de Química, Engenharia Ambiental, Metodologia, os três Projetos Extensionistas, Higiene e Segurança, Gestão Empresarial, Aspectos Legais). As 53 disciplinas têm lições e os quatro níveis.
