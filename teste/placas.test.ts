@@ -140,9 +140,9 @@ test('saídas do programa: avisa quando o pino acionado está sem fio e o que te
     s.rodar(0.02); s.medir();
     return s.resumoSaidas();
   };
-  assert.deepEqual(await resumo(pisca(12), '13'), { alerta: true, texto: 'O programa aciona o pino 12, que está sem fio. Há fio no pino 13, que o programa não aciona.' });
-  assert.deepEqual(await resumo(pisca(12), '12'), { alerta: false, texto: 'Pinos que o programa aciona: 12.' });
-  assert.deepEqual(await resumo(pisca(13), '12'), { alerta: false, texto: 'Pinos que o programa aciona: 13 (LED da placa).' });
+  assert.deepEqual(await resumo(pisca(12), '13'), { alerta: true, curto: 'Pino 12 sem fio', texto: 'O programa aciona o pino 12, que está sem fio. Há fio no pino 13, que o programa não aciona.' });
+  assert.deepEqual(await resumo(pisca(12), '12'), { alerta: false, curto: 'Rodando, pino 12', texto: 'Pinos que o programa aciona: 12.' });
+  assert.deepEqual(await resumo(pisca(13), '12'), { alerta: false, curto: 'Rodando, pino 13', texto: 'Pinos que o programa aciona: 13 (LED da placa).' });
 });
 
 test('termômetro do ATtiny85: o LCD acompanha o LM35 de 0 a 150 °C', async () => {
