@@ -40,6 +40,7 @@
     </div>
   </div></div>
   <div class="bancada"><h2>Meus projetos</h2>
+  <p class="copia"><button type="button" id="copiarTudo">Fazer cópia de segurança</button> <span>Um arquivo só, com todos os projetos. Para trazer de volta, use Abrir arquivo.</span></p>
   <p id="semProjetos" hidden>O que você criar fica guardado neste aparelho e aparece aqui.</p>
   <ul id="lista" class="grade"></ul>
   <div id="exemplos"></div></div>
@@ -70,8 +71,11 @@
     <div id="dicaPino" hidden></div>
     <div id="ferramentas">
       <button id="mais"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>Componentes</button>
-      <button id="desfazer"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg>Desfazer</button>
-      <button id="enquadrar"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>Enquadrar</button>
+      <button id="desfazer" class="so" aria-label="Desfazer" title="Desfazer"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 10h-3"/></svg></button>
+      <button id="refazer" class="so" aria-label="Refazer" title="Refazer"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 10h3"/></svg></button>
+      <button id="enquadrar" class="so" aria-label="Enquadrar" title="Enquadrar"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      <button id="imagem" class="so" aria-label="Salvar o circuito em imagem" title="Salvar o circuito em imagem"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/><circle cx="15.5" cy="9" r="1.3"/></svg></button>
+      <button id="selecionar" aria-pressed="false" aria-label="Selecionar várias peças"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path stroke-dasharray="3.4 3.4" d="M4 4h16v16H4z"/><path d="M8.500 12l2.500 2.500 4.500-5"/></svg><span>Selecionar</span></button>
       <button id="analisar" aria-pressed="false"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 16c3 0 3-9 6-9s3 6 7 6"/></svg>Análise</button>
     </div>
     <div id="paleta" hidden></div>
@@ -87,9 +91,12 @@
         <select name="vdiv" aria-label="Volts por divisão"></select>
         <select name="modo" aria-label="Modo"><option value="continuo">Contínuo</option><option value="inicio">Só o início</option></select>
         <select name="gatilho" aria-label="Gatilho"></select>
-        <button type="button" class="congela">Congelar</button>
-        <button type="button" class="cursores" aria-pressed="false">Cursores</button>
-        <button type="button" class="espectro" aria-pressed="false">Espectro</button>
+        <div class="botoes">
+          <button type="button" class="congela"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg><span>Congelar</span></button>
+          <button type="button" class="cursores" aria-pressed="false"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18M17 3v18M10 12h4"/></svg><span>Cursores</span></button>
+          <button type="button" class="espectro" aria-pressed="false"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V6M9 20v-9M14 20v-5M19 20v-2"/></svg><span>Espectro</span></button>
+          <button type="button" class="csv"><svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"/></svg><span>CSV</span></button>
+        </div>
       </div>
     </div>
     <div id="painelAnalise" aria-label="Análise do circuito">
@@ -160,7 +167,7 @@
 <dialog id="importado">
   <h2>Projeto aberto, com ressalvas</h2>
   <ul></ul>
-  <p>O circuito daqui segue tensões e correntes reais. Um LED sem resistor ou um motor ligado direto no pino, que o Wokwi deixa passar, aqui se comporta como na bancada.</p>
+  <p class="wokwi">O circuito daqui segue tensões e correntes reais. Um LED sem resistor ou um motor ligado direto no pino, que o Wokwi deixa passar, aqui se comporta como na bancada.</p>
   <div class="linha"><button>Entendi</button></div>
 </dialog>
 <dialog id="curva">

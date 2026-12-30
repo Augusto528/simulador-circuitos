@@ -2,7 +2,7 @@
 import { espectro, harmonicas } from './espectro.ts';
 import { CORES, CORES_CANAL, escala125, linha, preparar, quadriculado } from './grafico.ts';
 import { OSC_PADRAO, type Osc } from './projeto.ts';
-import type { Registro } from './registro.ts';
+import { emCsv, type Registro } from './registro.ts';
 import { mostrarValor } from './valor.ts';
 
 const NX = 10, NY = 8;
@@ -32,7 +32,7 @@ export class Osciloscopio {
     this.sel = { base: q('[name=base]'), vdiv: q('[name=vdiv]'), modo: q('[name=modo]'), gatilho: q('[name=gatilho]') };
     this.bCongela = q('.congela'); this.bCursor = q('.cursores'); this.bEspectro = q('.espectro');
     this.sel.base.append(...BASES.map((b) => new Option(`${mostrarValor(b, 's')}/div`, String(b))));
-    this.sel.vdiv.append(new Option('V/div automático', '0'), ...VDIVS.map((v) => new Option(`${mostrarValor(v, 'V')}/div`, String(v))));
+    this.sel.vdiv.append(new Option('V/div auto', '0'), ...VDIVS.map((v) => new Option(`${mostrarValor(v, 'V')}/div`, String(v))));
     const mudar = (gravacao: boolean) => () => {
       const [canal, borda] = this.sel.gatilho.value.split(' ').map(Number);
       this.o = { base: Number(this.sel.base.value), vdiv: Number(this.sel.vdiv.value), doInicio: this.sel.modo.value === 'inicio', gatilho: canal, borda: borda === -1 ? -1 : 1 };
@@ -69,11 +69,13 @@ export class Osciloscopio {
     if (canais !== this.canais || sondas !== this.sondas) { this.vivo = null; this.congelar(false); }
     this.canais = canais; this.sondas = sondas;
     const nomes = this.nomes();
-    this.sel.gatilho.replaceChildren(...nomes.flatMap((n, c) => [new Option(`Gatilho ${n} subindo`, `${c} 1`), new Option(`Gatilho ${n} descendo`, `${c} -1`)]));
+    this.sel.gatilho.replaceChildren(...nomes.flatMap((n, c) => [new Option(`Gatilho ${n} ↑`, `${c} 1`), new Option(`Gatilho ${n} ↓`, `${c} -1`)]));
     if (this.o.gatilho >= nomes.length) this.o.gatilho = 0;
     this.mostrarAjustes();
     this.desenhar();
   }
+  /** O trecho da tela em CSV; vazio se ainda não há sinal. */
+  csv(): string { const r = this.copia ?? this.vivo; return r?.n ? emCsv(r, this.nomes(), this.t0, this.t0 + r.janela) : ''; }
   comecar(reg: Registro | null) { this.vivo = reg; this.congelar(false); this.desenhar(); }
 
   private nomes() { return [...Array.from({ length: this.canais }, (_, c) => `CH${c + 1}`), ...Array.from({ length: this.sondas }, (_, c) => `D${c}`)]; }
@@ -93,7 +95,7 @@ export class Osciloscopio {
     this.parado = sim && this.vivo ? this.t0 : null;
     // O registro segue gravando na simulação; congelado, a tela fica com uma cópia.
     this.copia = this.parado !== null ? copiar(this.vivo!) : null;
-    this.bCongela.textContent = this.parado !== null ? 'Continuar' : 'Congelar';
+    this.bCongela.querySelector('span')!.textContent = this.parado !== null ? 'Continuar' : 'Congelar';
   }
 
   desenhar() {

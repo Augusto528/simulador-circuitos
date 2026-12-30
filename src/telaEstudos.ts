@@ -86,7 +86,8 @@ function disciplinas() {
   const vistas = h('div', 'vistas', ...([['trilha', 'Trilha do curso'], ['contas', 'Calculadoras']] as const).map(([id, nome]) => {
     const b = botao(nome, () => { localStorage.setItem('estudo', id); disciplinas(); }); b.setAttribute('aria-pressed', String(vista === id)); return b;
   }));
-  const placar = h('p', 'placar', h('b', '', String(certos)), ` de ${todos.length} exercícios certos em ${com.length} disciplinas`);
+  // O número grande é o da disciplina em que a pessoa está; o total do curso assusta quem começa.
+  const daqui = LICOES[cod] ? daDisciplina(cod) : [], nome = com.find((e) => e.codigo === cod)?.nome ?? '', placar = h('div', '', h('p', 'placar', h('b', '', String(daqui.filter((k) => feitos.has(k)).length)), ` de ${daqui.length} exercícios certos em ${nome}`), h('p', 'total', `No curso todo: ${certos} de ${todos.length}, em ${com.length} disciplinas.`));
   trocar(null, h('div', 'manta', h('div', 'abertura', h('div', '', placar, vistas), ...(ultima ? [seguir] : []))),
     ...(vista === 'contas' ? calculadoras() : [trilha(com), ...(sem.length ? [h('h2', '', 'Sem lições no app')] : []),
       ...sem.map((e) => h('details', 'ler', h('summary', '', `${e.nome} (${e.periodo}º período)`), h('p', 'suave', e.ementa)))]));
@@ -162,7 +163,7 @@ function licao(cod: string, i: number) {
   if (i) passar.append(botao(`‹ ${ls[i - 1].titulo}`, () => licao(cod, i - 1)));
   if (i < ls.length - 1) passar.append(botao(`${ls[i + 1].titulo} ›`, () => licao(cod, i + 1)));
   trocar(deVolta, botao(`‹ ${nome}`, deVolta, 'volta'), h('h2', '', l.titulo),
-    h('div', 'ler', ...l.teoria.map((t) => (t.startsWith('= ') ? rico('div', t.slice(2), 'conta') : rico('p', t))), h('h3', '', 'Na prática'), caixa, ...noGrafico(`${cod}/${l.id}`), h('h3', '', 'Exercícios'), ...l.exercicios.map((e, k) => exercicio(e, chaves(cod, l)[k], k + 1))), passar);
+    h('div', 'licao', h('div', 'teoria', ...l.teoria.map((t) => (t.startsWith('= ') ? rico('div', t.slice(2), 'conta') : rico('p', t)))), h('aside', '', h('h3', '', 'Na prática'), caixa, ...noGrafico(`${cod}/${l.id}`)), h('div', 'treino', h('h3', '', 'Exercícios'), ...l.exercicios.map((e, k) => exercicio(e, chaves(cod, l)[k], k + 1)))), passar);
   if (calc) { telaFerramenta(caixa, FERRAMENTAS.find((f) => f.id === calc.ferramenta)!, calc.v); caixa.before(h('p', '', calc.texto)); return; }
   refazer = () => { const nova = pratica(l); caixa.replaceWith(nova); caixa = nova; };
 }

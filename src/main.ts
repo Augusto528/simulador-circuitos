@@ -25,13 +25,16 @@ import { Depuracao } from './depurar.ts';
 import { fichaFio, lerFio } from './telaFio.ts';
 import { ligarDivisores } from './divisores.ts';
 import { Esquema } from './esquema.ts';
-import { abrirComponentes, biblioteca, miniatura } from './telaComponente.ts';
+import { abrirComponentes } from './telaComponente.ts';
 import { abrirCurva, TEM_CURVA, TRANSISTOR } from './telaCurva.ts';
 import * as guardar from './guardar.ts';
 import { abrirParte, ligarEstudos, voltarLicao } from './telaEstudos.ts';
 import { ligarMatematica } from './telaMatematica.ts';
 import { ligarInicio, mostrarProjetos, type AcoesInicio } from './inicio.ts';
 import { Osciloscopio } from './osciloscopio.ts';
+import { circuitoEmPng } from './imagem.ts';
+import { lerCopia } from './copia.ts';
+import { ligarPaleta } from './paleta.ts';
 import { MAX_CANAIS, MAX_SONDAS, TIPOS } from './pecas.ts';
 import { importar } from './importar.ts';
 import { colorir } from './fios.ts';
@@ -113,7 +116,7 @@ pagina.limpar();
 function avisar(t: string) { $('#aviso').textContent = t; $('#aviso').hidden = !t; }
 
 // ---- salvar e desfazer
-let historico: string[] = [];
+let historico: string[] = [], futuro: string[] = [];
 let agora = '';
 let relogio = 0;
 let pendente = false;
@@ -122,8 +125,8 @@ const foto = () => JSON.stringify({ pecas: projeto.pecas.map((q) => (TIPOS[q.tip
 
 function mudou() {
   const f = foto();
-  if (f !== agora) { historico.push(agora); if (historico.length > 100) historico.shift(); agora = f; }
-  $<HTMLButtonElement>('#desfazer').disabled = !historico.length;
+  if (f !== agora) { historico.push(agora); if (historico.length > 100) historico.shift(); agora = f; futuro = []; }
+  botoesHistorico();
   painel();
   agendar();
 }
@@ -152,16 +155,19 @@ async function gravarJa() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) void gravar(); });
 
-$('#desfazer').onclick = () => {
-  const f = historico.pop();
+function botoesHistorico() { $<HTMLButtonElement>('#desfazer').disabled = !historico.length; $<HTMLButtonElement>('#refazer').disabled = !futuro.length; }
+/** Tira uma foto de `de` e guarda a atual em `para`: desfazer e refazer são o mesmo caminho nos dois sentidos. */
+function voltar(de: string[], para: string[]) {
+  const f = de.pop();
   if (f === undefined) return;
   parar();
-  agora = f;
+  para.push(agora); agora = f;
   Object.assign(projeto, JSON.parse(f));
-  esquema.abrir(projeto); ficha(); painel();
-  $<HTMLButtonElement>('#desfazer').disabled = !historico.length;
+  esquema.abrir(projeto); ficha(); painel(); botoesHistorico();
   agendar();
-};
+}
+$('#desfazer').onclick = () => voltar(historico, futuro);
+$('#refazer').onclick = () => voltar(futuro, historico);
 
 // ---- código
 const cores = syntaxHighlighting(HighlightStyle.define([
@@ -321,13 +327,14 @@ const fonte = () => JSON.stringify([projeto.codigo, projeto.abas ?? []]);
 /** Faixa embaixo do cabeçalho: diz sempre o que está acontecendo e o que tocar. */
 function estado() {
   const placa = projeto.pecas.find((q) => TIPOS[q.tipo].placa), u = sim?.uno;
-  let e = 'parado', t = placa ? 'Parado. Toque em Rodar para pôr o código na placa simulada.' : 'Parado. Toque em Rodar para ligar o circuito.', botao = '';
+  const curto = document.documentElement.dataset.modo === 'abas'; // no celular a faixa cabe numa linha
+  let e = 'parado', t = curto ? 'Parado' : placa ? 'Parado. Toque em Rodar para pôr o código na placa simulada.' : 'Parado. Toque em Rodar para ligar o circuito.', botao = '';
   if (compilando) { e = 'espera'; t = placa && emPython(placa.tipo) ? 'Ligando a placa simulada…' : 'Compilando o código…'; }
-  else if (sim && placa && naPlaca !== fonte()) { e = 'atencao'; t = 'Você mudou o código, mas a placa ainda roda o anterior.'; botao = 'Rodar o novo'; }
+  else if (sim && placa && naPlaca !== fonte()) { e = 'atencao'; t = curto ? 'O código mudou' : 'Você mudou o código, mas a placa ainda roda o anterior.'; botao = 'Rodar o novo'; }
   else if (falhou) { e = 'erro'; t = falhou; }
   else if (sim?.kit?.fim) { e = 'parado'; t = 'O programa terminou.'; }
-  else if (u?.pausada) { e = 'espera'; t = 'Programa pausado. Toque em Continuar no painel Depurar.'; }
-  else if (sim && u) { const r = sim.resumoSaidas(); e = r.alerta ? 'atencao' : 'rodando'; t = `Rodando o seu código. ${r.texto}`; }
+  else if (u?.pausada) { e = 'espera'; t = curto ? 'Pausado' : 'Programa pausado. Toque em Continuar no painel Depurar.'; }
+  else if (sim && u) { const r = sim.resumoSaidas(); e = r.alerta ? 'atencao' : 'rodando'; t = curto ? r.curto : `Rodando o seu código. ${r.texto}`; }
   else if (sim) { e = 'rodando'; t = 'Circuito ligado.'; }
   const c = $('#estado'), s = c.querySelector('span')!, b = c.querySelector('button')!;
   c.dataset.e = e;
@@ -521,39 +528,36 @@ $('#teclaEnter').onclick = () => { if (!sim?.kit) return avisar('Toque em Rodar 
 $('#limpar').onclick = () => { serial = ''; $('#saida').textContent = ''; };
 
 // ---- componentes
-for (const grupo of new Set(Object.values(TIPOS).map((t) => t.grupo))) {
-  const h = document.createElement('h3'), d = document.createElement('div');
-  h.textContent = grupo;
-  for (const [k, t] of Object.entries(TIPOS)) {
-    if (t.grupo !== grupo) continue;
-    const b = document.createElement('button');
-    b.innerHTML = `<svg viewBox="${t.placa ? k === 'm8086' ? '-190 -115 380 230' : k === 'pico' ? '-240 -115 450 230' : k.startsWith('esp32') ? '-245 -115 560 230' : k === 'mega' ? '-300 -205 600 430' : k === 'tiny' ? '-100 -80 200 160' : '-185 -115 355 230' : k === 'display7' ? '-90 -75 180 160' : t.modulo || k === 'teclado' ? `${t.caixa[0] - 12} ${Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) - 14} ${t.caixa[2] + 24} ${Math.max(...t.pinos.map((q) => q.y), t.caixa[1] + t.caixa[3]) - Math.min(...t.pinos.map((q) => q.y), t.caixa[1]) + 28}` : ['rgb', 'trifasica'].includes(k) ? '-48 -62 96 124' : '-48 -50 96 100'}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>${t.nome}`;
-    b.onclick = () => {
-      if (t.placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita uma placa por projeto.');
-      if (k === 'canal' && projeto.pecas.filter((q) => q.tipo === 'canal').length >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);
-      if (k === 'sonda' && projeto.pecas.filter((q) => q.tipo === 'sonda').length >= MAX_SONDAS) return avisar(`O analisador lógico tem ${MAX_SONDAS} pontas.`);
-      if (sim) parar();
-      $('#paleta').hidden = true;
-      if (t.placa && intocado(projeto.codigo)) { abrirArquivo('sketch'); editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: codigoVazio(k) } }); }
-      esquema.adicionar(k);
-    };
-    d.append(b);
-  }
-  $('#paleta').append(h, d);
+function adicionar(k: string) {
+  const conta = (t: string) => projeto.pecas.filter((q) => q.tipo === t).length;
+  if (TIPOS[k].placa && projeto.pecas.some((q) => TIPOS[q.tipo].placa)) return avisar('Este app aceita uma placa por projeto.');
+  if (k === 'canal' && conta(k) >= MAX_CANAIS) return avisar(`O osciloscópio tem ${MAX_CANAIS} canais.`);
+  if (k === 'sonda' && conta(k) >= MAX_SONDAS) return avisar(`O analisador lógico tem ${MAX_SONDAS} pontas.`);
+  if (sim) parar();
+  $('#paleta').hidden = true;
+  if (TIPOS[k].placa && intocado(projeto.codigo)) { abrirArquivo('sketch'); editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: codigoVazio(k) } }); }
+  paleta.usou(k);
+  selecionando(false);
+  esquema.adicionar(k);
 }
-const adicionar = (k: string) => { if (sim) parar(); $('#paleta').hidden = true; esquema.adicionar(k); };
-const meus = document.createElement('div'), tituloMeus = document.createElement('h3');
-tituloMeus.textContent = 'Meus componentes';
-$('#paleta').prepend(tituloMeus, meus);
-/** Refeito a cada abertura: a biblioteca muda com o app aberto. */
-function listarMeus() {
-  const novo = botao('Criar com JSON', () => { $('#paleta').hidden = true; abrirComponentes($<HTMLDialogElement>('#componente'), { por: adicionar, abrir: (p) => void tentar(() => criar(p)) }); });
-  novo.className = 'novo'; novo.innerHTML = '<svg viewBox="0 0 24 24"><g class="peca"><path d="M12 6v12M6 12h12"/></g></svg>Criar com JSON';
-  // Entram também os que vieram num projeto de outro aparelho.
-  const chaves = new Set([...biblioteca().map((c) => c.chave), ...projeto.pecas.map((q) => q.tipo).filter((t) => t.startsWith('json-'))]);
-  meus.replaceChildren(novo, ...[...chaves].map((k) => { const b = botao('', () => adicionar(k)); b.innerHTML = miniatura(k); b.append(TIPOS[k].nome); return b; }));
+const paleta = ligarPaleta($('#paleta'), {
+  adicionar, noProjeto: () => projeto.pecas.map((q) => q.tipo),
+  criar: () => { $('#paleta').hidden = true; abrirComponentes($<HTMLDialogElement>('#componente'), { por: adicionar, abrir: (p) => void tentar(() => criar(p)) }); },
+});
+$('#mais').onclick = () => { $('#paleta').hidden = !$('#paleta').hidden; if (!$('#paleta').hidden) paleta.abrir(); };
+function selecionando(liga: boolean) {
+  if (liga) esquema.cancelarFio();
+  esquema.varias = liga;
+  $('#selecionar').setAttribute('aria-pressed', String(liga));
+  esquema.escolher(esquema.escolhidas());
 }
-$('#mais').onclick = () => { $('#paleta').hidden = !$('#paleta').hidden; if (!$('#paleta').hidden) listarMeus(); };
+$('#selecionar').onclick = () => { $('#paleta').hidden = true; selecionando(!esquema.varias); };
+$('#imagem').onclick = () => void tentar(async () => guardar.compartilharArquivos(projeto.nome, [{ nome: `${guardar.limpar(projeto.nome)}.png`, dados: await circuitoEmPng(document.querySelector<SVGSVGElement>('#tela')!), binario: true }]));
+$('#painelOsc .csv').onclick = () => void tentar(async () => {
+  const c = osc.csv();
+  if (!c) throw new Error('Ainda não há sinal para salvar. Toque em Rodar.');
+  await guardar.compartilhar(`${projeto.nome} sinais`, c, 'csv');
+});
 document.querySelector('#tela')!.addEventListener('pointerdown', () => { $('#paleta').hidden = true; (document.activeElement as HTMLElement | null)?.blur(); });
 $('#enquadrar').onclick = () => esquema.enquadrar();
 
@@ -562,6 +566,16 @@ function botao(texto: string, f: () => void) {
   b.type = 'button'; b.textContent = texto; b.onclick = f;
   return b;
 }
+const ICONES = { girar: 'M19 8a8 8 0 1 0 1 6M20 3v5h-5', duplicar: 'M8 8h12v12H8zM4 16V4h12', apagar: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5' };
+function comIcone(icone: keyof typeof ICONES, texto: string, f: () => void) {
+  const b = botao('', f);
+  b.className = `acao ${icone}`;
+  b.innerHTML = `<svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[icone]}"/></svg>`;
+  b.append(texto);
+  return b;
+}
+const bDuplicar = () => comIcone('duplicar', 'Duplicar', () => { if (sim) parar(); avisar(esquema.duplicarSel()); });
+const bApagar = () => comIcone('apagar', 'Apagar', () => { if (sim) parar(); esquema.apagarSel(); });
 let corAberta = false, fioVisto = -1;
 function ficha() {
   const f = $('#ficha');
@@ -575,8 +589,14 @@ function ficha() {
     f.append(botao('Cancelar fio', () => { esquema.cancelarFio(); ficha(); }));
     return;
   }
-  const q = esquema.pecaSel();
+  const q = esquema.pecaSel(), n = esquema.escolhidas().length;
+  if (esquema.varias && !n) { titulo.textContent = 'Toque nas peças ou cerque-as com o dedo.'; return; }
   if (!esquema.sel) { f.hidden = true; return; }
+  if ('pecas' in esquema.sel) {
+    titulo.textContent = `${n} ${n === 1 ? 'peça' : 'peças'}`;
+    f.append(bDuplicar(), bApagar());
+    return;
+  }
   if (!q) {
     const k = (esquema.sel as { fio: number }).fio, f0 = projeto.fios[k], cores = document.createElement('div');
     cores.className = 'cores'; cores.setAttribute('role', 'group'); cores.setAttribute('aria-label', 'Cor do fio');
@@ -587,7 +607,7 @@ function ficha() {
     }));
     const mais = document.createElement('details'), rotulo = document.createElement('summary');
     rotulo.textContent = 'Cor e apagar'; if (k !== fioVisto) corAberta = false; fioVisto = k; mais.open = corAberta; mais.ontoggle = () => { corAberta = mais.open; };
-    mais.append(rotulo, cores, botao('Colorir todos', () => { for (const w of projeto.fios) delete w.cor; colorir(projeto); esquema.desenhar(); mudou(); ficha(); }), botao('Apagar', () => { if (sim) parar(); esquema.apagarSel(); }));
+    mais.append(rotulo, cores, botao('Colorir todos', () => { for (const w of projeto.fios) delete w.cor; colorir(projeto); esquema.desenhar(); mudou(); ficha(); }), bApagar());
     titulo.remove();
     f.append(fichaFio(projeto, k), mais);
     f.className = `fio ${esquema.ladoLivre()}`;
@@ -637,7 +657,7 @@ function ficha() {
     f.append(l);
   }
   if (TEM_CURVA.has(q.tipo)) f.append(botao(TRANSISTOR.has(q.tipo) ? 'Curvas de saída' : 'Curva I×V', () => abrirCurva($<HTMLDialogElement>('#curva'), q, sim)));
-  f.append(botao('Girar', () => esquema.girar()), botao('Apagar', () => { if (sim) parar(); esquema.apagarSel(); }));
+  f.append(comIcone('girar', 'Girar', () => esquema.girar()), bDuplicar(), bApagar());
 }
 $('#ficha').onsubmit = (e) => { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); };
 esquema.aoSelecionar = ficha;
@@ -650,13 +670,13 @@ function usar(novoId: string, p: Projeto) {
   $('#nome').textContent = p.nome;
   $('#salvo').textContent = 'Salvo neste aparelho';
   eeprom = new EEPROMMemoryBackend(1024);
-  historico = []; agora = foto(); $<HTMLButtonElement>('#desfazer').disabled = true;
+  historico = []; futuro = []; agora = foto(); botoesHistorico();
   arquivo = 'sketch'; guardados.clear(); marcada = 0;
   editor.setState(novoEstado(p.codigo));
   depurando(false);
   mostrarErros([], ''); avisar(''); serial = ''; $('#saida').textContent = '';
   if (analise.aberta) analisar(false);
-  $('#paleta').hidden = true;
+  $('#paleta').hidden = true; $('#selecionar').setAttribute('aria-pressed', 'false');
   for (const e of ['header', '#estado', 'main']) $(e).hidden = false;
   $('#inicio').hidden = true;
   aba('circuito');
@@ -696,20 +716,38 @@ $<HTMLInputElement>('#arquivo').onchange = (e) => void tentar(async () => {
   if (!lista.length) return;
   const arquivos = await Promise.all(lista.map(async (a) => ({ nome: a.name, dados: new Uint8Array(await a.arrayBuffer()) })));
   i.value = '';
+  const copia = arquivos.length === 1 ? lerCopia(new TextDecoder().decode(arquivos[0].dados)) : null;
+  if (copia) {
+    const { novos, iguais } = await guardar.restaurar(copia);
+    // Reabre o app: ajustes, componentes e progresso são lidos só na partida.
+    return contar('Cópia de segurança aberta', [`Projetos trazidos: ${novos}.`, ...(iguais ? [`Já estavam aqui, iguais: ${iguais}.`] : []), ...(copia.ruins ? [`Não consegui ler: ${copia.ruins}.`] : []), 'Os projetos que já estavam no aparelho não mudaram.'], () => location.reload());
+  }
   const { projeto: novo, avisos } = await importar(arquivos);
   await criar(novo);
-  if (!avisos.length) return;
-  const d = $<HTMLDialogElement>('#importado');
-  d.querySelector('ul')!.replaceChildren(...avisos.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
-  d.showModal();
+  if (avisos.length) contar('Projeto aberto, com ressalvas', avisos);
 });
+function contar(titulo: string, itens: string[], depois?: () => void) {
+  const d = $<HTMLDialogElement>('#importado');
+  d.querySelector('h2')!.textContent = titulo;
+  d.querySelector('ul')!.replaceChildren(...itens.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  d.querySelector<HTMLElement>('.wokwi')!.hidden = !!depois;
+  d.onclose = depois ?? null;
+  d.showModal();
+}
 $('#importado button').onclick = () => $<HTMLDialogElement>('#importado').close();
+$('#copiarTudo').onclick = () => void tentar(async () => {
+  const { total, ruins } = await guardar.exportarTudo();
+  if (ruins) avisar(`${ruins} de ${total} projetos não puderam ser lidos: o texto deles foi junto na cópia, mas o app não os abre.`);
+});
 if (Capacitor.isNativePlatform()) void App.addListener('backButton', () => {
   const d = document.querySelector<HTMLDialogElement>('dialog[open]');
   if (d) d.close();
-  else if ($('#inicio').hidden) void tentar(inicio);
-  else if (voltarLicao()) return;
-  else void App.minimizeApp();
+  else if (!$('#inicio').hidden && voltarLicao()) return;
+  else if (!$('#inicio').hidden) void App.minimizeApp();
+  // O primeiro toque fecha o que está por cima do circuito; só o seguinte sai do projeto.
+  else if (!$('#paleta').hidden) $('#paleta').hidden = true;
+  else if (esquema.ligando() || esquema.varias || esquema.sel) { esquema.cancelarFio(); selecionando(false); esquema.selecionar(null); }
+  else void tentar(inicio);
 });
 
 // O teclado do iOS cobre a página em vez de encolhê-la, como faz o Android.

@@ -110,3 +110,10 @@ export class Registro {
     return t !== undefined && this.fim - t < Math.max(2 * this.janela, 0.5) ? t - 0.1 * this.janela : Math.max(0, this.fim - this.janela);
   }
 }
+
+/** Amostras entre dois instantes, com ponto e vírgula e vírgula decimal, como a planilha em português espera. */
+export function emCsv(r: Registro, nomes: string[], t0: number, t1: number): string {
+  const n = (x: number) => String(Number(x.toPrecision(9))).replace('.', ','), ls = [['Tempo (s)', ...nomes.map((k) => `${k} (V)`)].join(';')];
+  for (let i = r.indice(t0); i < r.n && r.tempo(i) <= t1; i++) ls.push([r.tempo(i), ...nomes.map((_, c) => r.valor(c, i))].map(n).join(';'));
+  return `${ls.join('\r\n')}\r\n`;
+}

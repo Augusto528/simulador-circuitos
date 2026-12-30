@@ -61,7 +61,7 @@ export class TelaAnalise {
     let marcas: Marca[] = [];
     try {
       const a = new Analise(p);
-      if (!a.ramos.some((e) => e.t === 'V' || e.t === 'I')) throw new Error('Desenhe um circuito com pelo menos uma fonte.');
+      if (!a.ramos.some((e) => e.t === 'V' || e.t === 'I')) throw new Error(p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'A análise não considera os pinos digitais da placa, porque o nível deles depende do programa. Para analisar este circuito, troque o pino por uma Fonte DC de 5 V, ou ligue uma peça no 5V da placa. Para medir com o programa rodando, toque num fio.' : 'Desenhe um circuito com pelo menos uma fonte.');
       const fs = a.frequencias();
       if (!fs.includes(this.f)) this.f = fs.at(-1)!;
       marcas = a.marcas(this.f);

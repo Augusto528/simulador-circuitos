@@ -334,18 +334,20 @@ export class Simulacao {
     for (const { pino, no, el } of this.pinosUno) {
       const i = Math.abs(this.circ.els[el].i0);
       if (pico && this.circ.tensao(no) > 3.7) this.avisos.add(`${pino} do ${pico.nome} recebeu mais de 3,3 V. Na bancada isso queima a placa: use um divisor de tensão.`);
+      if (!pico && (this.circ.tensao(no) > 5.5 || this.circ.tensao(no) < -0.5)) this.avisos.add(`Pino ${pino} ${this.kit ? 'do 8255' : `do ${(this.uno as Uno).chip.nome}`} recebeu ${this.circ.tensao(no) < 0 ? 'tensão negativa' : 'mais de 5,5 V'}. Na bancada isso queima o chip: ele aceita de 0 a 5 V. Use um divisor de tensão ou um diodo.`);
       if (pico && i > pico.mA / 1e3) this.avisos.add(`${pino} do ${pico.nome} passou de ${pico.mA} mA, ${pico.max}. Aumente o resistor ou use um transistor.`);
       if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} passou de 40 mA, o limite do ${(this.uno as Uno).chip.nome}.`);
     }
   }
 
   /** O que o programa aciona, em palavras. `alerta`: aciona um pino solto enquanto outro, com fio, fica sem uso. */
-  resumoSaidas(): { texto: string; alerta: boolean } {
+  resumoSaidas(): { texto: string; curto: string; alerta: boolean } {
     const de = (k: string) => [...this.saidas].flatMap(([n, v]) => (v === k ? [n] : [])), lista = (a: string[]) => `${a.slice(0, 6).join(', ')}${a.length > 6 ? '…' : ''}`;
     const soltos = de('nada'), parados = this.pinosUno.map((k) => k.pino).filter((n) => !this.saidas.has(n));
-    if (soltos.length && parados.length) return { alerta: true, texto: `O programa aciona o pino ${lista(soltos)}, que está sem fio. Há fio no pino ${lista(parados)}, que o programa não aciona.` };
+    if (soltos.length && parados.length) return { alerta: true, curto: `Pino ${lista(soltos)} sem fio`, texto: `O programa aciona o pino ${lista(soltos)}, que está sem fio. Há fio no pino ${lista(parados)}, que o programa não aciona.` };
     const partes = [...this.saidas].map(([n, v]) => (v === 'fio' ? n : `${n} (${v === 'led' ? 'LED da placa' : 'sem fio'})`));
-    return { alerta: false, texto: partes.length ? `Pinos que o programa aciona: ${lista(partes)}.` : '' };
+    const n = this.saidas.size;
+    return { alerta: false, curto: n ? `Rodando, ${n > 1 ? 'pinos' : 'pino'} ${lista([...this.saidas.keys()])}` : 'Rodando', texto: partes.length ? `Pinos que o programa aciona: ${lista(partes)}.` : '' };
   }
 
   ligado(id: string) {
