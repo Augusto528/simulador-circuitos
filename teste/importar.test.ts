@@ -78,17 +78,18 @@ test('módulo de relé: liga com 5 V na entrada, ou com 0 V no tipo PNP', () => 
 });
 
 test('tudo que tem troca vira projeto válido, com fios fora das peças e avisos do que ficou', () => {
-  const tipos = ['resistor', 'led', 'pushbutton', 'potentiometer', 'slide-switch', 'dip-switch-8', 'led-bar-graph', 'logic-analyzer', 'buzzer', 'servo', 'ky-040', 'hc-sr04', 'dht22', 'membrane-keypad', '74hc595', 'lcd1602', 'lcd2004', 'ssd1306', 'clock-generator', 'gate-and-2', 'gate-not', 'flip-flop-d', 'rgb-led', '7segment', 'analog-joystick', 'photoresistor-sensor', 'ntc-temperature-sensor', 'relay-module', 'ks2e-m-dc5', 'neopixel', 'neopixel', 'mpu6050'];
-  const pinos: Record<string, string> = { 'dip-switch-8': '3a', 'led-bar-graph': 'A10', 'logic-analyzer': 'D7', servo: 'PWM', 'membrane-keypad': 'C4', '7segment': 'DIG2', 'gate-not': 'IN', 'ks2e-m-dc5': 'NO2', pushbutton: '1.l', ssd1306: 'DATA', '74hc595': 'DS', 'clock-generator': 'CLK', dht22: 'SDA', lcd1602: 'RS', lcd2004: 'SDA', led: 'A', 'gate-and-2': 'A', 'flip-flop-d': 'D', 'rgb-led': 'COM', resistor: '1', 'slide-switch': '2', buzzer: '2', 'relay-module': 'IN', 'photoresistor-sensor': 'AO', 'ntc-temperature-sensor': 'OUT', 'analog-joystick': 'HORZ', 'ky-040': 'CLK', 'hc-sr04': 'TRIG', potentiometer: 'SIG', mpu6050: 'SDA', neopixel: 'DIN' };
+  const tipos = ['resistor', 'led', 'pushbutton', 'potentiometer', 'slide-switch', 'dip-switch-8', 'led-bar-graph', 'logic-analyzer', 'buzzer', 'servo', 'ky-040', 'hc-sr04', 'dht22', 'membrane-keypad', '74hc595', 'lcd1602', 'lcd2004', 'ssd1306', 'clock-generator', 'gate-and-2', 'gate-not', 'flip-flop-d', 'rgb-led', '7segment', 'analog-joystick', 'photoresistor-sensor', 'ntc-temperature-sensor', 'relay-module', 'ks2e-m-dc5', 'neopixel', 'neopixel', 'mpu6050', 'ili9341', 'ili9341', 'microsd-card'];
+  const pinos: Record<string, string> = { 'dip-switch-8': '3a', 'led-bar-graph': 'A10', 'logic-analyzer': 'D7', servo: 'PWM', 'membrane-keypad': 'C4', '7segment': 'DIG2', 'gate-not': 'IN', 'ks2e-m-dc5': 'NO2', pushbutton: '1.l', ssd1306: 'DATA', '74hc595': 'DS', 'clock-generator': 'CLK', dht22: 'SDA', lcd1602: 'RS', lcd2004: 'SDA', led: 'A', 'gate-and-2': 'A', 'flip-flop-d': 'D', 'rgb-led': 'COM', resistor: '1', 'slide-switch': '2', buzzer: '2', 'relay-module': 'IN', 'photoresistor-sensor': 'AO', 'ntc-temperature-sensor': 'OUT', 'analog-joystick': 'HORZ', 'ky-040': 'CLK', 'hc-sr04': 'TRIG', potentiometer: 'SIG', mpu6050: 'SDA', neopixel: 'DIN', ili9341: 'CS', 'microsd-card': 'CS' };
   const c = converterWokwi({
     parts: [{ type: 'wokwi-arduino-mega', id: 'm', left: 0, top: 0 }, ...tipos.map((t, i) => ({ type: `wokwi-${t}`, id: `p${i}`, left: 60 * (i % 8), top: -400 + 90 * Math.floor(i / 8), attrs: t === '7segment' ? { digits: '3' } : t === 'lcd2004' ? { pins: 'i2c', i2cAddress: '0x3f' } : {} }))],
     connections: [...tipos.map((t, i) => [`m:${22 + (i % 30)}`, `p${i}:${pinos[t]}`, 'red', ['h1']]), ['p0:9', 'm:5V'], ['m:RESET', 'p2:2.r']],
   });
-  assert.deepEqual(c.avisos, ['Peças que o app não tem e ficaram de fora: neopixel (2), mpu6050.', 'Pinos de resistor sem equivalente, com o fio solto: 9.', 'Pinos de arduino-mega sem equivalente, com o fio solto: RESET.']);
+  assert.deepEqual(c.avisos, ['Peças que o app não tem e ficaram de fora: ili9341 (2), microsd-card.', 'Pinos de resistor sem equivalente, com o fio solto: 9.', 'Pinos de arduino-mega sem equivalente, com o fio solto: RESET.']);
   assert.equal(c.pecas.filter((p) => p.tipo === 'display7').length, 3);
   assert.equal(c.pecas.filter((p) => p.tipo === 'chave').length, 1);
   assert.equal(c.pecas.find((p) => p.tipo === 'lcdi2c')?.v.end, '63');
   const p = { ...exemploBlink(), pecas: c.pecas, fios: c.fios };
+  assert.ok(junta(p, 'mega1.51', 'neopixel1.DIN') && junta(p, 'mega1.23', 'mpu60501.SDA'));
   assert.ok(junta(p, 'mega1.22', 'resistor1.a') && junta(p, 'display71.a', 'display73.a'));
   new Simulacao(p);
   // Nenhum trecho de fio passa por dentro do corpo de uma peça, fora as pontas.

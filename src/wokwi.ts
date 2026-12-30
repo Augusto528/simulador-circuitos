@@ -72,6 +72,12 @@ const TROCAS: Record<string, (a: Attrs, avisa: Avisa) => Troca> = {
   'gate-not': () => um('nao', 'IN=A OUT=Y'),
   'flip-flop-d': () => um('ffd', "D CLK Q NOTQ=Q'"),
   'flip-flop-dr': () => um('ffd', "D CLK Q NOTQ=Q'"), 'flip-flop-dsr': () => um('ffd', "D CLK Q NOTQ=Q'"),
+  neopixel: () => um('neopixel', 'VSS=GND DIN VDD=VCC DOUT', { n: 1 }),
+  'led-ring': (a) => um('neopixel', 'GND DIN VCC DOUT', { n: Math.min(64, Math.max(1, Math.round(numero(a.pixels, 16)))), forma: 'anel' }),
+  mpu6050: (a) => {
+    const [x, y, z] = [numero(a.accelX, 0), numero(a.accelY, 0), numero(a.accelZ, 1)], graus = (r: number) => Math.round((r * 1800) / Math.PI) / 10;
+    return um('mpu6050', 'VCC GND SCL SDA AD0', { rol: graus(Math.atan2(y, z)), arf: graus(Math.atan2(-x, Math.hypot(y, z))), gx: numero(a.rotationX, 0), gy: numero(a.rotationY, 0), gz: numero(a.rotationZ, 0), temp: numero(a.temperature, 24) });
+  },
   gnd: () => um('terra', 'GND=terra'),
   vcc: () => ({ subs: [{ tipo: 'fonte', v: { v: 5 } }, { tipo: 'terra', x: 40, y: 40 }], pinos: { VCC: '0.+', _t: '0.− 1.terra' } }),
   'rgb-led': (a) => (texto(a.common) === 'cathode' ? um('rgb', 'R G B COM=K')
