@@ -261,6 +261,13 @@ g.peca { stroke: var(--tinta); stroke-width: 3; fill: none; stroke-linecap: roun
 .rotulo.lado { text-anchor: start; }
 .leitura { fill: var(--leitura); font-size: 18px; }
 .pino { fill: var(--painel); stroke: var(--tinta); stroke-width: 2.2; }
+.semPinos .pino:not(.alvo) { opacity: 0; }
+.proto { fill: var(--painel); stroke: var(--neutro); stroke-width: 2; }
+.vao { fill: none; stroke: var(--neutro); stroke-width: 16; opacity: .22; }
+.trilhoMais, .trilhoMenos { fill: none; stroke: var(--quente); stroke-width: 2; }
+.trilhoMenos { stroke: var(--frio); }
+.furos { fill: none; stroke: var(--tinta); stroke-width: 7; stroke-linecap: square; opacity: .45; }
+.furoNome { font: 600 12px var(--letra); fill: var(--tinta); opacity: .7; text-anchor: middle; stroke: none; }
 .pino.alvo { fill: var(--amarelo); stroke: var(--tinta); }
 .placa { fill: #0d6b78; stroke: #053b44; }
 .placa.esp32 { fill: #20262b; stroke: #0a0d10; }

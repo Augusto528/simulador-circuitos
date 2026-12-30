@@ -8,7 +8,7 @@ const ORDEM = ['Básicos', 'Fontes', 'Semicondutores', 'Medição', 'Transistore
 /** Outros nomes que a pessoa pode digitar. */
 const SINONIMOS: Record<string, string> = {
   pot: 'trimpot resistor variavel', capacitor: 'condensador', indutor: 'bobina', fonte: 'bateria pilha vcc', terra: 'gnd ground', botao: 'push button', chave: 'interruptor switch', comutadora: 'spdt', display7: 'sete segmentos', ampop: 'opamp lm741 lm358 tl072 mcp6002', neopixel: 'ws2812 ws2812b fita led rgb enderecavel anel adafruit', passo28: 'stepper uln2003 28byj', passoA4988: 'stepper nema 17 drv8825 pololu', mpu6050: 'imu gyro inclinacao', gps: 'neo-6m neo6m nmea localizacao serial', ampop5: 'opamp lm741 lm358 tl072 mcp6002 fonte simples alimentacao saturacao', npn: 'bjt bc548 2n2222', pnp: 'bjt bc558',
-  nmos: 'fet irf', pmos: 'fet irf', oled: 'ssd1306 tela', lcd: '1602 hd44780 tela', lcdi2c: '1602 tela', hcsr04: 'sonar distancia', encoder: 'ky-040', teclado: 'keypad', canal: 'scope sinal', gerador: 'senoide onda quadrada pwm', triac: 'tiristor', trafo: 'trafo', ldr: 'fotoresistor', buzzer: 'som', rele: 'relay', servo: 'sg90', dht: 'temperatura umidade', no: 'ponto emenda', matriz: 'led 8x8', m8086: 'assembly intel',
+  protoboard: 'breadboard matriz de contatos placa de ensaio', m8086c: '8259 8253 8254 8251 pic pit usart contador interrupcao serial', nmos: 'fet irf', pmos: 'fet irf', oled: 'ssd1306 tela', lcd: '1602 hd44780 tela', lcdi2c: '1602 tela', hcsr04: 'sonar distancia', encoder: 'ky-040', teclado: 'keypad', canal: 'scope sinal', gerador: 'senoide onda quadrada pwm', triac: 'tiristor', trafo: 'trafo', ldr: 'fotoresistor', buzzer: 'som', rele: 'relay', servo: 'sg90', dht: 'temperatura umidade', no: 'ponto emenda', matriz: 'led 8x8', m8086: 'assembly intel',
 };
 const CHAVE = 'recentes', QUANTOS = 6;
 export const semAcento = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
@@ -27,7 +27,7 @@ export function grupos(): [string, string[]][] {
   return nomes.sort((a, b) => peso(a) - peso(b)).map((g) => [g, ks.filter((k) => TIPOS[k].grupo === g)]);
 }
 
-const VISTA: Record<string, string> = { m8086: '-190 -115 380 230', pico: '-240 -115 450 230', mega: '-300 -205 600 430', tiny: '-100 -80 200 160', display7: '-90 -75 180 160', rgb: '-48 -62 96 124', trifasica: '-48 -62 96 124' };
+const VISTA: Record<string, string> = { protoboard: '-350 -190 720 380', m8086: '-190 -115 380 230', m8086c: '-190 -150 620 300', pico: '-240 -115 450 230', mega: '-300 -205 600 430', tiny: '-100 -80 200 160', display7: '-90 -75 180 160', rgb: '-48 -62 96 124', trifasica: '-48 -62 96 124' };
 function vista(k: string) {
   const t = TIPOS[k], ys = t.pinos.map((q) => q.y);
   if (VISTA[k]) return VISTA[k];
@@ -42,7 +42,7 @@ export function ligarPaleta(raiz: HTMLElement, a: { adicionar: (k: string) => vo
   const item = (k: string) => {
     const b = document.createElement('button'), t = TIPOS[k];
     b.type = 'button'; b.onclick = () => a.adicionar(k);
-    b.innerHTML = k.startsWith('json-') ? miniatura(k) : `<svg viewBox="${vista(k)}"><g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>`;
+    b.innerHTML = k.startsWith('json-') ? miniatura(k) : `<svg viewBox="${vista(k)}">${t.fundo?.() ?? ''}<g class="peca">${t.desenho(Object.fromEntries(t.campos.map((c) => [c.id, c.padrao])))}</g></svg>`;
     b.append(t.nome);
     return b;
   };

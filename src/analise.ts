@@ -351,7 +351,7 @@ export class Analise {
   /** Um pino de cada nó, para escrever o número no desenho. */
   marcas(f: number): { x: number; y: number; texto: string }[] {
     const num = this.numeros(f), feito = new Set<number>(), r: { x: number; y: number; texto: string }[] = [];
-    for (const q of this.p.pecas) for (const k of TIPOS[q.tipo].pinos) {
+    for (const q of this.p.pecas) if (q.tipo !== 'protoboard') for (const k of TIPOS[q.tipo].pinos) {
       const n = this.no.get(`${q.id}.${k.n}`)!;
       if (feito.has(n) || !num.has(n) || TIPOS[q.tipo].placa) continue;
       feito.add(n);

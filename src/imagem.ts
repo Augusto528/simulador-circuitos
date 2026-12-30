@@ -10,7 +10,7 @@ export async function circuitoEmPng(svg: SVGSVGElement): Promise<string> {
   });
   copia.querySelectorAll('.toque, .fioToque, #previa, .halo.sel, .corrente').forEach((e) => e.remove());
   copia.removeAttribute('transform');
-  const caixa = [...mundo.querySelectorAll<SVGGElement>('#fios, #pecas')].map((g) => g.getBBox()).filter((b) => b.width || b.height), m = 24;
+  const caixa = [...mundo.querySelectorAll<SVGGElement>('#base, #fios, #pecas')].map((g) => g.getBBox()).filter((b) => b.width || b.height), m = 24;
   if (!caixa.length) throw new Error('Não há circuito para salvar.');
   const x0 = Math.min(...caixa.map((b) => b.x)) - m, y0 = Math.min(...caixa.map((b) => b.y)) - m, w = Math.max(...caixa.map((b) => b.x + b.width)) + m - x0, h = Math.max(...caixa.map((b) => b.y + b.height)) + m - y0;
   const k = Math.min(3, 6000 / Math.max(w, h)); // o aparelho recusa telas de desenho muito grandes

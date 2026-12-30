@@ -3,6 +3,7 @@ import { CORES_CANAL } from './grafico.ts';
 import { ajustes } from './ajustes.ts';
 import { colorir } from './fios.ts';
 import { nomeCurto, TIPOS, pinoNoMundo, type Leitura, type Peca } from './pecas.ts';
+import { espetadas } from './protoboard.ts';
 import { areaDa, duplicar, novaPeca, type Fio, type Ponta, type Projeto } from './projeto.ts';
 import type { Simulacao } from './simulacao.ts';
 import { mostrarValor } from './valor.ts';
@@ -34,13 +35,13 @@ export class Esquema {
   private gesto: Gesto | null = null;
   private fio: { de: Ponta; dobras: [number, number][] } | null = null;
   private svg: SVGSVGElement; private dica: HTMLElement;
-  private mundo: SVGGElement; private gFios: SVGGElement; private gPecas: SVGGElement; private previa: SVGGElement;
+  private mundo: SVGGElement; private gBase: SVGGElement; private gFios: SVGGElement; private gPecas: SVGGElement; private previa: SVGGElement;
 
   constructor(svg: SVGSVGElement, dica: HTMLElement) {
     this.svg = svg;
     this.dica = dica;
     const g = (id: string) => svg.querySelector<SVGGElement>(id)!;
-    this.mundo = g('#mundo'); this.gFios = g('#fios'); this.gPecas = g('#pecas'); this.previa = g('#previa');
+    this.mundo = g('#mundo'); this.gBase = g('#base'); this.gFios = g('#fios'); this.gPecas = g('#pecas'); this.previa = g('#previa');
     // O desenho cuida de todos os gestos; sem isto o Chrome engole o primeiro toque num botão depois de arrastar.
     svg.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     svg.addEventListener('pointerdown', (e) => this.desce(e));
@@ -96,8 +97,14 @@ export class Esquema {
     const { width: w, height: h } = this.svg.getBoundingClientRect();
     const m = this.paraMundo(w / 2, h / 2);
     const q = novaPeca(tipo, naGrade(m.x), naGrade(m.y), this.p.pecas);
+    // A protoboard nasce longe, para não juntar pinos que já estão no desenho, e fica por baixo.
+    if (tipo === 'protoboard') {
+      if (this.p.pecas.length) { q.x = naGrade(this.p.pecas.reduce((s, o) => s + o.x, 0) / this.p.pecas.length); q.y = naGrade(Math.max(...this.p.pecas.map((o) => areaDa(o)[3])) + 240); }
+      this.p.pecas.unshift(q); this.selecionar({ peca: q.id }); this.aoMudar(); this.enquadrar();
+      return;
+    }
     // Não nasce em cima de outra.
-    while (this.p.pecas.some((o) => Math.abs(o.x - q.x) < 20 && Math.abs(o.y - q.y) < 20)) q.y += 60;
+    while (this.p.pecas.some((o) => o.tipo !== 'protoboard' && Math.abs(o.x - q.x) < 20 && Math.abs(o.y - q.y) < 20)) q.y += 60;
     this.p.pecas.push(q);
     this.selecionar({ peca: q.id });
     this.aoMudar();
@@ -146,7 +153,7 @@ export class Esquema {
     let melhor: Ponta | null = null, d = Math.min(ALCANCE / this.vista.z, 45);
     for (const q of this.p.pecas) for (const k of TIPOS[q.tipo].pinos) {
       const w = pinoNoMundo(q, k), dd = Math.hypot(w.x - m.x, w.y - m.y);
-      if (dd < d) { d = dd; melhor = { peca: q.id, pino: k.n }; }
+      if (dd < d && (dd < 15 || q.tipo !== 'protoboard')) { d = dd; melhor = { peca: q.id, pino: k.n }; }
     }
     return melhor;
   }
@@ -182,10 +189,10 @@ export class Esquema {
     const pino = this.varias ? null : this.pinoPerto(q.x, q.y);
     if (this.fio && ajustes.tracado === 'livre' && !pino) { this.gesto = { t: 'traco' }; this.tracar(q); return; }
     // O corpo da peça ganha do pino, senão peças pequenas não se movem com o zoom afastado.
-    if (pino && (!peca || this.fio)) { this.gesto = { t: 'pino', de: pino, alvo: pino }; this.mostrarPino(pino); return; }
+    if (pino && (!peca || this.fio || (peca.tipo === 'protoboard' && pino.peca === peca.id))) { this.gesto = { t: 'pino', de: pino, alvo: pino }; this.mostrarPino(pino); return; }
     if (peca && !this.fio) {
-      const m = this.paraMundo(q.x, q.y);
-      this.gesto = { t: 'peca', id: peca.id, dx: peca.x - m.x, dy: peca.y - m.y, x: q.x, y: q.y, moveu: false, estava: this.pecaSel() === peca, grupo: this.escolhidas().includes(peca.id) ? this.escolhidas() : [peca.id] };
+      const m = this.paraMundo(q.x, q.y), so = peca.tipo === 'protoboard' ? [peca.id, ...espetadas(this.p, peca)] : [peca.id];
+      this.gesto = { t: 'peca', id: peca.id, dx: peca.x - m.x, dy: peca.y - m.y, x: q.x, y: q.y, moveu: false, estava: this.pecaSel() === peca, grupo: this.escolhidas().includes(peca.id) ? [...new Set([...this.escolhidas(), ...so])] : so };
       return;
     }
     this.gesto = this.varias ? { t: 'laco', x: q.x, y: q.y, moveu: false, antes: this.escolhidas() } : { t: 'fundo', x: q.x, y: q.y, moveu: false };
@@ -343,6 +350,7 @@ export class Esquema {
       const d = this.caminho({ a: this.pos(f.a), b: this.pos(f.b), dobras: f.dobras, livre: f.livre });
       return `<path class="halo${sel && 'fio' in sel && sel.fio === i ? ' sel' : ''}" d="${d}"/><path class="fio"${pintar(f)} d="${d}"/><path class="corrente" d="${d}"/><path class="fioToque" d="${d}"/>`;
     }).join('');
+    this.gBase.innerHTML = this.p.pecas.map((q) => (TIPOS[q.tipo].fundo ? `<g transform="translate(${q.x} ${q.y}) rotate(${q.rot * 90})">${TIPOS[q.tipo].fundo!()}</g>` : '')).join('');
     this.gPecas.innerHTML = this.p.pecas.map((q, i) => {
       const t = TIPOS[q.tipo], [x, y, w, h] = t.caixa;
       return `<g class="peca" data-i="${i}" transform="translate(${q.x} ${q.y})"><g class="giro" style="--giro:${q.rot}" transform="rotate(${q.rot * 90})"><rect class="toque" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/><g class="corpo"></g>${
@@ -350,7 +358,7 @@ export class Esquema {
     }).join('');
     this.p.pecas.forEach((q, i) => {
       const g = this.gPecas.children[i];
-      g.classList.toggle('sel', escolhidas.has(q.id));
+      g.classList.toggle('sel', escolhidas.has(q.id)); g.classList.toggle('semPinos', q.tipo === 'protoboard');
       g.querySelectorAll<SVGElement>('.pino').forEach((c, j) => { c.dataset.pino = `${q.id}.${TIPOS[q.tipo].pinos[j].n}`; });
     });
     this.desenharPrevia();
@@ -369,7 +377,7 @@ export class Esquema {
     this.andou.t = agora;
     this.gFios.classList.toggle('anda', !!on);
     if (!on) { this.sim?.semCorrentesFios(); this.andou.onde = []; return; }
-    this.sim!.correntesFios().forEach((c, i) => {
+    this.sim!.correntesFios().slice(0, this.p.fios.length).forEach((c, i) => {
       const el = this.gFios.children[4 * i + 2] as SVGElement, v = c ? velocidade(c.media, c.rms) : 0;
       // Corrente alternada vai e volta no lugar.
       const x = v === 'alternada' ? 5 * Math.sin(agora / 130) : (this.andou.onde[i] = ((this.andou.onde[i] ?? 0) + v * dt) % 16);
@@ -492,6 +500,7 @@ export function miniatura(p: Projeto): string {
   for (const f of p.fios) for (const [x, y] of f.dobras) { xs.push(x); ys.push(y); }
   const x = Math.min(...xs) - 14, y = Math.min(...ys) - 14;
   return `<svg viewBox="${x} ${y} ${Math.max(...xs) + 14 - x} ${Math.max(...ys) + 14 - y}" aria-hidden="true">${
+    p.pecas.map((q) => (TIPOS[q.tipo].fundo ? `<g transform="translate(${q.x} ${q.y}) rotate(${q.rot * 90})">${TIPOS[q.tipo].fundo!()}</g>` : '')).join('')}${
     p.fios.map((f) => `<path class="fio"${pintar(f)} d="${caminho(p.pecas, { a: posDe(p.pecas, f.a), b: posDe(p.pecas, f.b), dobras: f.dobras, livre: f.livre })}"/>`).join('')}${
     p.pecas.map((q) => `<g class="peca giro" style="--giro:${q.rot}" transform="translate(${q.x} ${q.y}) rotate(${q.rot * 90})">${TIPOS[q.tipo].desenho(q.v)}</g>`).join('')}</svg>`;
 }

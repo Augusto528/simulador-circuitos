@@ -57,7 +57,7 @@ export function duplicar(p: Projeto, ids: string[]): { novas: string[]; aviso: s
   const novo = new Map<string, string>();
   for (const q of quais) {
     const c = { ...novaPeca(q.tipo, q.x, q.y + dy, p.pecas), rot: q.rot, v: { ...q.v } };
-    p.pecas.push(c); novo.set(q.id, c.id);
+    p.pecas[q.tipo === 'protoboard' ? 'unshift' : 'push'](c); novo.set(q.id, c.id);
   }
   for (const f of [...p.fios]) if (novo.has(f.a.peca) && novo.has(f.b.peca)) {
     p.fios.push({ ...f, a: { ...f.a, peca: novo.get(f.a.peca)! }, b: { ...f.b, peca: novo.get(f.b.peca)! }, dobras: f.dobras.map(([x, y]) => [x, y + dy]) });

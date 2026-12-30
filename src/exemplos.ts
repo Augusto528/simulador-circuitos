@@ -675,6 +675,8 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'di
   { grupo: 'esp32', sobre: 'DHT22 e OLED por I2C: toque no sensor e mude a temperatura', projeto: () => monta('ESP32: temperatura no OLED', [['esp32', 0, 0], ['dht', -20, -210], ['oled', 100, 290]],
     ['esp321.IO27 dht1.DADO', 'esp321.GND dht1.GND -80,-105 0,-105', 'esp321.3V3 dht1.VCC 180,-120 -40,-120', 'esp321.IO21 oled1.SDA 80,130 120,130', 'esp321.IO22 oled1.SCL 140,150 100,150', 'esp321.GND2 oled1.GND', 'esp321.3V3 oled1.VCC 180,-120 290,-120 290,170 80,170'],
     { codigo: ESP_TEMPERATURA, abas: [{ nome: 'ssd1306.py', codigo: SSD1306_PY }] }) },
+  { grupo: 'circuitos', sobre: 'Peças espetadas nos furos: cada meia coluna é um ponto só', projeto: () => monta('LED na protoboard', [['protoboard', 0, 0], ['fonte', -420, 40, 1], ['resistor', -120, -60, 0, { r: 220 }], ['led', -80, 0, 1], ['botao', 0, 80]],
+    ['fonte1.+ protoboard1.+c1 -420,-140', 'fonte1.− protoboard1.−b1 -420,160', 'protoboard1.+c7 protoboard1.j7', 'protoboard1.b11 protoboard1.b13', 'protoboard1.a17 protoboard1.−b17']) },
   { grupo: 'circuitos', sobre: 'Transitório no osciloscópio', projeto: () => monta('Carga do capacitor', [['fonte', -120, 60, 1], ['resistor', 0, 0], ['capacitor', 100, 60, 1], ['canal', 200, 60, 1], ['terra', -120, 140]],
     ['fonte1.+ resistor1.a', 'resistor1.b capacitor1.a', 'fonte1.− capacitor1.b', 'canal1.+ capacitor1.a', 'canal1.− capacitor1.b', 'terra1.terra fonte1.−'], { osc: { base: 5e-4, doInicio: true } }) },
   { grupo: 'circuitos', sobre: 'Diodo, filtro e ondulação', projeto: () => monta('Retificador de meia onda', [['gerador', -160, 60, 1, { amp: 12 }], ['diodo', -60, 0], ['capacitor', 40, 60, 1, { c: 1e-4 }], ['resistor', 160, 60, 1], ['canal', 260, 60, 1], ['canal', -260, 60, 1], ['terra', -160, 140]],
@@ -727,9 +729,54 @@ export const EXEMPLOS: { grupo: 'arduino' | 'pico' | 'esp32' | 'circuitos' | 'di
     [...[0, 1, 2, 3, 4, 5, 6].flatMap((i) => [`m80861.PA${i} resistor${i + 1}.b ${-20 - 20 * i},${-120 + 7 * i} ${20 - 100 * i},${-120 + 7 * i}`,
       `resistor${i + 1}.a display71.${'abcdefg'[i]} ${i < 4 ? `${20 - 100 * i},${-360 + 40 * i}` : `${20 - 100 * i},${-380 - 20 * (i - 4)} ${260 + 20 * (i - 4)},${-380 - 20 * (i - 4)} ${260 + 20 * (i - 4)},${-360 + 40 * (i - 4)}`}`]),
     'display71.comum m80861.GND3 180,-200 220,-200 220,90 160,90', 'gerador1.+ m80861.INTR', 'gerador1.− m80861.GND 60,220 120,220'], { codigo: CONTADOR }) },
+  { grupo: 'digital', sobre: 'Assembly 8086 com 8253 e 8259: o tempo sem laço de espera', projeto: () => monta('8086: pisca por interrupção', [['m8086c', 0, 0], ['resistor', -20, -140, 3, { r: 470 }], ['led', 60, -200]],
+    ['m8086c1.PA0 resistor1.a', 'resistor1.b led1.a -20,-200', 'led1.b m8086c1.GND 120,-200 120,-130 -210,-130 -210,110 120,110', 'm8086c1.OUT0 m8086c1.IR0 240,-90 440,-90 440,90 200,90'], { codigo: PISCA_8253 }) },
 ];
 
 const VAZIO_ARDUINO = 'void setup() {\n  \n}\n\nvoid loop() {\n  \n}\n';
+const PISCA_8253 = `; O contador 0 do 8253 sobe OUT0 a cada 50 ms. O fio leva OUT0 ao IR0 do 8259,
+; que interrompe o 8086. A cada 10 pedidos o LED em PA0 troca de estado.
+org 100h
+    mov ax,2520h        ; vetor 20h
+    mov dx,offset rotina
+    int 21h
+    mov al,80h          ; 8255: tudo saída
+    out 63h,al
+    mov al,13h          ; 8259, ICW1: borda, um só, com ICW4
+    out 20h,al
+    mov al,20h          ; ICW2: IR0 vira INT 20h
+    out 21h,al
+    mov al,1            ; ICW4: modo 8086
+    out 21h,al
+    mov al,0feh         ; máscara: só o IR0
+    out 21h,al
+    mov al,34h          ; 8253: contador 0, dois bytes, modo 2
+    out 43h,al
+    mov ax,50000        ; 50.000 pulsos de 1 MHz = 50 ms
+    out 40h,al
+    mov al,ah
+    out 40h,al
+    mov cx,10
+    xor bl,bl
+    sti
+espera:
+    hlt
+    jmp espera
+
+rotina:
+    push ax
+    dec cx
+    jnz fim
+    mov cx,10
+    xor bl,1
+    mov al,bl
+    out 60h,al
+fim:
+    mov al,20h          ; fim da interrupção (EOI)
+    out 20h,al
+    pop ax
+    iret
+`;
 const VAZIO_8086 = `org 100h
 
     mov ah, 9
@@ -742,6 +789,6 @@ const VAZIO_8086 = `org 100h
 texto db 'Pronto$'
 `;
 
-export const codigoVazio = (placa: string) => (placa === 'm8086' ? VAZIO_8086 : emPython(placa) ? VAZIO_PICO : VAZIO_ARDUINO);
+export const codigoVazio = (placa: string) => (/^m8086/.test(placa) ? VAZIO_8086 : emPython(placa) ? VAZIO_PICO : VAZIO_ARDUINO);
 /** Código que a pessoa ainda não tocou: pode dar lugar ao da placa que ela puser. */
 export const intocado = (codigo: string) => [novoProjeto('').codigo, VAZIO_ARDUINO, VAZIO_8086, VAZIO_PICO].includes(codigo);

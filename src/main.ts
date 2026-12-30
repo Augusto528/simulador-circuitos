@@ -69,7 +69,7 @@ function painel() {
   $('main').toggleAttribute('data-canais', canais + sondas > 0);
   $('main').toggleAttribute('data-uno', projeto.pecas.some((q) => TIPOS[q.tipo].placa));
   $('main').toggleAttribute('data-usb', projeto.pecas.some((q) => gravavel(q.tipo)));
-  const asm = projeto.pecas.some((q) => q.tipo === 'm8086');
+  const asm = projeto.pecas.some((q) => /^m8086/.test(q.tipo));
   const uno = !asm && $('main').hasAttribute('data-uno');
   if (!uno && $('main').hasAttribute('data-depurar')) depurando(false);
   const pico = projeto.pecas.some((q) => emPython(q.tipo)), ino = pico && ehArduino(projeto.codigo);
@@ -416,7 +416,7 @@ async function rodar(passoAPasso = false) {
   esquema.cancelarFio();
   const alvo = projeto, codigoNovo = fonte();
   let programa: string | Programa | ProgramaPico | ProgramaEsp32 | undefined, elf: Uint8Array | undefined;
-  if (projeto.pecas.some((q) => q.tipo === 'm8086')) {
+  if (projeto.pecas.some((q) => /^m8086/.test(q.tipo))) {
     const r = montar(projeto.codigo);
     if (!r.ok) { mostrarErros(r.erros, ''); falhou = 'O programa não montou e nada está rodando. Toque num erro para ir até a linha.'; estado(); aba('codigo'); return; }
     programa = r.prog;

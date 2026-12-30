@@ -99,8 +99,14 @@ export class Tela8086 {
     this.regs.forEach((e, i) => { e.textContent = hex(v[i]); e.className = this.mudou[i] ? 'mudou' : ''; e.title = `${v[i]}${v[i] > 32767 ? ` ou ${v[i] - 65536} com sinal` : ''}`; });
     this.flags.forEach((e, i) => { e.className = `${v[NOMES.length + i] ? 'um' : ''} ${this.mudou[NOMES.length + i] ? 'mudou' : ''}`; });
     this.estado.textContent = kit.fim || (kit.esperando ? 'Esperando uma tecla. Escreva no campo da saída.' : c.parada ? 'Parado em HLT, esperando uma interrupção.' : kit.pausada ? `Parado antes da linha ${kit.linha || '?'}.` : 'Rodando.');
-    this.portas.textContent = ['A', 'B', 'C'].map((n, p) => { const e = kit.ppi.entradas(p); return `P${n} ${e === 255 ? 'entrada' : e ? 'metade entrada' : 'saída'} ${hex(kit.ppi.ler(p), 2)}h ${kit.ppi.ler(p).toString(2).padStart(8, '0')}`; }).join('\n');
+    this.portas.textContent = ['A', 'B', 'C'].map((n, p) => { const e = kit.ppi.entradas(p); return `P${n} ${e === 255 ? 'entrada' : e ? 'metade entrada' : 'saída'} ${hex(kit.ppi.ler(p), 2)}h ${kit.ppi.ler(p).toString(2).padStart(8, '0')}`; }).concat(this.chips(kit)).join('\n');
     this.mem.textContent = this.memoria(kit);
+  }
+
+  private chips({ pic, pit, usart, ppi }: Kit8086): string[] {
+    if (!pic || !pit || !usart) return [];
+    return [`8255 grupo A modo ${ppi.modoA}, B modo ${ppi.modoB}`, `8259 ${pic.pronto ? `vetor ${hex(pic.base, 2)}h` : 'sem iniciar'} IRR ${hex(pic.irr, 2)}h ISR ${hex(pic.isr, 2)}h IMR ${hex(pic.imr, 2)}h`,
+      ...pit.k.map((c, i) => `8253 contador ${i} ${c.modo < 0 ? 'sem modo' : `modo ${c.modo} ${String(c.valor).padStart(5)} OUT ${+c.saida}`}`), `8251 ${usart.resumo} status ${hex(usart.status, 2)}h`];
   }
 
   /** Uno: linha onde parou, nível dos pinos e variáveis globais. */

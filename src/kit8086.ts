@@ -1,32 +1,22 @@
-// Kit 8086: processador, memória de 1 MB, um 8255 (portas A, B e C) e os serviços de DOS e BIOS mais usados nos exercícios.
+// Kit 8086: processador, memória de 1 MB, um 8255 (portas A, B e C), no kit completo também 8259, 8253 e 8251, e os serviços de DOS e BIOS mais usados nos exercícios.
 import { AX, BX, CS, CX, Cpu8086, DS, DX, ES, SP, SS } from './cpu8086.ts';
 import type { Programa } from './montador.ts';
+import { Pic8259, Pit8253, Ppi8255, Usart8251 } from './perifericos8086.ts';
 
-interface AjustesKit { base: number; passo: number; mhz: number; vetor: number }
+/** `pic`, `pit` e `usart` são endereços; `baud` é o clock do 8251 em Hz, ou 0 para a saída OUT2 do 8253. */
+interface AjustesKit { base: number; passo: number; mhz: number; vetor?: number; pic?: number; pit?: number; usart?: number; clkPit?: number; baud?: number }
 const SOLTO = { v: 0, r: 1e9 };
 const hex = (n: number, d = 2) => n.toString(16).toUpperCase().padStart(d, '0');
-
-/** 8255 no modo 0, com liga e desliga de bit na porta C. */
-class Ppi8255 {
-  controle = 0x9b; // depois do reset, tudo é entrada
-  saida = [0, 0, 0];
-  pinos = [0, 0, 0];
-  /** Bits que são entrada em cada porta. */
-  entradas(p: number) { const c = this.controle; return p === 0 ? (c & 0x10 ? 0xff : 0) : p === 1 ? (c & 2 ? 0xff : 0) : (c & 8 ? 0xf0 : 0) | (c & 1 ? 0x0f : 0); }
-  ler(r: number) { if (r === 3) return this.controle; const e = this.entradas(r); return (this.pinos[r] & e) | (this.saida[r] & ~e); }
-  /** Devolve false se pediu um modo que não existe aqui. */
-  escrever(r: number, v: number): boolean {
-    if (r < 3) { this.saida[r] = v; return true; }
-    if (v & 0x80) { this.controle = v; this.saida = [0, 0, 0]; return !(v & 0x64); }
-    const b = 1 << ((v >> 1) & 7);
-    this.saida[2] = v & 1 ? this.saida[2] | b : this.saida[2] & ~b;
-    return true;
-  }
-}
 
 export class Kit8086 {
   cpu = new Cpu8086();
   ppi = new Ppi8255();
+  /** Só no kit completo. */
+  pic?: Pic8259; pit?: Pit8253; usart?: Usart8251;
+  private chips: { nome: string; base: number; n: number; ler: (r: number) => number; escrever: (r: number, v: number) => void }[];
+  /** Pinos com fio. */
+  fios = new Set<string>();
+  private evento: number | undefined; private mudando = false; private deNovo = false; private fio = '';
   prog: Programa;
   led13 = false;
   /** Depuração: parado entre duas instruções. */
@@ -59,16 +49,56 @@ export class Kit8086 {
     cpu.entra = (p, w) => this.entra(p) | (w ? this.entra(p + 1) << 8 : 0);
     cpu.sai = (p, v, w) => { this.sai(p, v & 0xff); if (w) this.sai(p + 1, v >> 8); };
     cpu.servico = (n) => this.servico(n);
+    this.chips = [{ nome: '8255', base: aj.base, n: 4, ler: (r) => this.ppi.ler(r), escrever: (r, v) => this.ppi.escrever(r, v) }];
+    if (aj.pic === undefined) return;
+    const pic = this.pic = new Pic8259(), pit = this.pit = new Pit8253(aj.clkPit!), aviso = (m: string) => { this.avisos.add(m); };
+    const usart = this.usart = new Usart8251(() => { if (aj.baud) return 1 / aj.baud; const c = pit.k[2]; return (c.modo === 2 || c.modo === 3) && c.n ? c.n / pit.f : Infinity; });
+    pic.aviso = pit.aviso = usart.aviso = aviso; usart.aoEnviar = (b) => this.aoEnviar(b);
+    pit.aoMudar = (t) => { if (![...this.fios].some((f) => f.startsWith('OUT'))) return; this.evento = t; this.conferir(); };
+    this.chips.push({ nome: '8259', base: aj.pic, n: 2, ler: (r) => pic.ler(r), escrever: (r, v) => pic.escrever(r, v) }, { nome: '8253', base: aj.pit!, n: 4, ler: (r) => pit.ler(r), escrever: (r, v) => pit.escrever(r, v) },
+      { nome: '8251', base: aj.usart!, n: 2, ler: (r) => usart.ler(r), escrever: (r, v) => usart.escrever(r, v, this.tempo) });
+    const donos = new Map<number, string>();
+    for (const c of this.chips) for (let r = 0; r < c.n; r++) { const p = c.base + r * aj.passo; if (donos.has(p)) aviso(`O ${donos.get(p)} e o ${c.nome} dividem a porta ${hex(p)}h. Mude o endereço de um deles nos campos do kit.`); else donos.set(p, c.nome); }
   }
 
-  get tempo() { return this.cpu.ciclos / this.clock; }
+  /** Durante uma mudança nos chips, o instante dela. */
+  get tempo() { return this.evento ?? this.cpu.ciclos / this.clock; }
+  private get pedido() { return this.pic ? this.pic.pedido >= 0 : this.intr; }
+
+  /** Leva contadores e serial até `t`, ou até algo acordar o processador parado. */
+  private andar(t: number, parar?: () => boolean): number {
+    const { pit, usart } = this;
+    if (!pit || !usart) return t;
+    for (;;) {
+      const u = usart.proximo, vai = Math.min(u, t), foi = pit.ate(vai, parar);
+      if (foi < vai) { this.evento = undefined; return foi; }
+      if (u > t) { this.evento = undefined; return t; }
+      this.evento = u; usart.passo(); this.conferir();
+      if (parar?.()) { this.evento = undefined; return u; }
+    }
+  }
+  /** Avisa o circuito se algum fio dos chips mudou. O circuito pode responder na hora e mudar outro. */
+  private conferir() {
+    const f = `${this.ppi.fio},${this.pit?.k.map((c) => +c.saida)},${this.usart && [+this.usart.txd, +this.usart.rxrdy, +this.usart.txrdy]}`;
+    if (f === this.fio) return;
+    this.fio = f;
+    if (this.mudando) { this.deNovo = true; return; }
+    this.mudando = true;
+    for (let n = 0; n < 100; n++) { this.deNovo = false; this.aoMudar(); if (!this.deNovo) break; }
+    this.mudando = false;
+  }
   /** Linha do texto da próxima instrução. */
   get linha() { const c = this.cpu; return this.linhaDe[((c.s[CS] << 4) + c.ip) & 0xfffff]; }
 
   executarAte(t: number) {
     const { cpu } = this, fim = t * this.clock;
     while (cpu.ciclos < fim && !this.pausada) {
-      if (this.fim || (cpu.parada && !this.nmi && !(this.intr && cpu.if))) { cpu.ciclos = Math.max(cpu.ciclos, Math.floor(fim) + 1); return; }
+      if (this.fim || (cpu.parada && !this.nmi && !(this.pedido && cpu.if))) {
+        const foi = this.andar(t, this.fim ? undefined : () => this.nmi || (this.pedido && !!cpu.if));
+        cpu.ciclos = Math.max(cpu.ciclos, Math.floor(foi * this.clock) + 1);
+        if (foi < t) continue;
+        return;
+      }
       this.instrucao();
       if (this.paradas.size && !this.esperando && this.paradas.has(this.linha)) this.pausada = true;
     }
@@ -80,7 +110,7 @@ export class Kit8086 {
     const { cpu } = this;
     if (cpu.podeInterromper()) {
       if (this.nmi) { this.nmi = false; this.atende(2, 'NMI'); if (this.fim) return; }
-      else if (this.intr && cpu.if) { this.intr = false; this.atende(this.aj.vetor, 'INTR'); if (this.fim) return; }
+      else if (this.pedido && cpu.if) { this.intr = false; this.atende(this.pic ? this.pic.atender() : this.aj.vetor!, this.pic ? 'INTR, pedido pelo 8259' : 'INTR'); if (this.fim) return; }
     }
     const e = ((cpu.s[CS] << 4) + cpu.ip) & 0xfffff, l = this.linhaDe[e];
     if (l) this.ultima = l;
@@ -90,6 +120,7 @@ export class Kit8086 {
     }
     this.esperando = false;
     cpu.passo();
+    this.andar(cpu.ciclos / this.clock);
   }
   private atende(n: number, pino: string) {
     if (!this.temRotina(n)) return this.acaba(`Chegou um sinal em ${pino} e não há rotina no vetor ${hex(n)}h. Grave o endereço dela em 0000:${hex(4 * n, 4)}.`);
@@ -98,41 +129,55 @@ export class Kit8086 {
   private temRotina(n: number) { return !!(this.cpu.ler16(0, 4 * n) | this.cpu.ler16(0, 4 * n + 2)); }
   private acaba(m: string) { this.fim = m; }
 
-  // ---- 8255 e pinos
-  private registro(porta: number) { const d = porta - this.aj.base; return d >= 0 && d % this.aj.passo === 0 && d / this.aj.passo < 4 ? d / this.aj.passo : -1; }
+  // ---- chips e pinos
+  private achar(porta: number) { for (const c of this.chips) { const r = (porta - c.base) / this.aj.passo; if (r >= 0 && r < c.n && Number.isInteger(r)) return { c, r }; } }
   private entra(porta: number) {
     porta &= 0xffff;
-    const r = this.registro(porta);
-    if (r >= 0) return this.ppi.ler(r);
-    this.semPorta(porta); return 0xff;
+    const a = this.achar(porta);
+    if (!a) { this.semPorta(porta); return 0xff; }
+    const v = a.c.ler(a.r);
+    this.conferir();
+    return v;
   }
   private sai(porta: number, v: number) {
     porta &= 0xffff;
-    const r = this.registro(porta);
-    if (r < 0) return this.semPorta(porta);
-    const antes = `${this.ppi.controle},${this.ppi.saida}`;
-    if (!this.ppi.escrever(r, v)) this.avisos.add('O 8255 daqui só tem o modo 0. Os modos 1 e 2 são tratados como modo 0.');
-    if (`${this.ppi.controle},${this.ppi.saida}` !== antes) this.aoMudar(); // refazer o circuito a cada OUT repetido é o que mais custa
+    const a = this.achar(porta);
+    if (!a) return this.semPorta(porta);
+    a.c.escrever(a.r, v);
+    this.conferir(); // refazer o circuito a cada OUT repetido é o que mais custa
   }
-  private semPorta(p: number) { const { base, passo } = this.aj; this.avisos.add(`Não há nada na porta ${hex(p)}h. O 8255 está em ${[0, 1, 2, 3].map((k) => `${hex(base + k * passo)}h`).join(', ')}: toque no kit para mudar.`); }
+  private semPorta(p: number) { this.avisos.add(`Não há nada na porta ${hex(p)}h. ${this.chips.map((c) => `O ${c.nome} está em ${Array.from({ length: c.n }, (_, k) => `${hex(c.base + k * this.aj.passo)}h`).join(', ')}`).join('. ')}: toque no kit para mudar.`); }
 
-  /** 82C55A: cerca de 150 Ω na saída (0,4 V com 2,5 mA). */
+  /** 82C55A: cerca de 150 Ω na saída (0,4 V com 2,5 mA); os outros chips do kit são da mesma família. */
   saida(pino: string): { v: number; r: number } {
-    if (pino[0] !== 'P') return SOLTO;
-    const p = 'ABC'.indexOf(pino[1]), b = 1 << Number(pino[2]);
-    return this.ppi.entradas(p) & b ? SOLTO : { v: this.ppi.saida[p] & b ? 5 : 0, r: 150 };
+    const nivel = (on: unknown) => ({ v: on ? 5 : 0, r: 150 }), { pit, usart } = this;
+    if (pino[0] === 'P') { const p = 'ABC'.indexOf(pino[1]), b = 1 << Number(pino[2]); return this.ppi.entradas(p) & b ? SOLTO : nivel(this.ppi.fora(p) & b); }
+    if (pit && pino.startsWith('OUT')) return nivel(pit.k[Number(pino[3])].saida);
+    if (usart && pino === 'TXD') return nivel(usart.txd);
+    if (usart && pino === 'RXRDY') return nivel(usart.rxrdy);
+    if (usart && pino === 'TXRDY') return nivel(usart.txrdy);
+    return SOLTO;
   }
-  /** Níveis TTL do 8255: baixo até 0,8 V e alto a partir de 2 V; no meio, mantém. */
+  /** Níveis TTL: baixo até 0,8 V e alto a partir de 2 V; no meio, mantém. */
   ler(pino: string, v: number) {
     const alto = v >= 2 ? true : v <= 0.8 ? false : undefined;
     if (alto === undefined) return;
-    if (pino[0] === 'P') { const p = 'ABC'.indexOf(pino[1]), b = 1 << Number(pino[2]); this.ppi.pinos[p] = alto ? this.ppi.pinos[p] | b : this.ppi.pinos[p] & ~b; return; }
-    if (alto && this.nivel[pino] === false) { if (pino === 'NMI') this.nmi = true; else this.intr = true; }
+    if (pino[0] === 'P') { this.ppi.pino('ABC'.indexOf(pino[1]), 1 << Number(pino[2]), alto); if (this.ppi.modoA || this.ppi.modoB) this.conferir(); return; }
+    const antes = this.nivel[pino], k = Number(pino.at(-1));
     this.nivel[pino] = alto;
+    if (pino.startsWith('CLK')) this.pit!.externo[k] = true;
+    if (antes === alto) return;
+    if (pino.startsWith('IR')) this.pic!.pino(k, alto);
+    else if (pino.startsWith('GATE')) { this.pit!.k[k].gate(alto); this.conferir(); }
+    else if (pino.startsWith('CLK')) { if (antes && !alto) { this.pit!.k[k].tique(); this.conferir(); } }
+    else if (pino === 'RXD') { this.semFio = false; this.usart!.pinoRx(alto, this.tempo); }
+    else if (alto && antes === false) { if (pino === 'NMI') this.nmi = true; else if (pino === 'INTR') this.intr = true; }
   }
+  /** RXD sem fio: o que se escreve na tela chega nele. */
+  private semFio = true;
 
   // ---- DOS e BIOS
-  receber(bytes: Uint8Array) { this.teclas.push(...bytes); }
+  receber(bytes: Uint8Array) { this.teclas.push(...bytes); if (this.usart && this.semFio) for (const b of bytes) this.usart.receber(b, this.tempo); }
   /** Repete a instrução INT até chegar uma tecla. */
   private espera() { this.cpu.ip = (this.cpu.ip - 2) & 0xffff; this.esperando = true; return true; }
 

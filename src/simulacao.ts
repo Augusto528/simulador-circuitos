@@ -8,6 +8,7 @@ import { CorrentesFios, MedidaFio } from './medidaFio.ts';
 import { Registro } from './registro.ts';
 import { Uno } from './uno.ts';
 import type { EEPROMMemoryBackend } from 'avr8js';
+import { comProtoboard } from './protoboard.ts';
 import { Kit8086 } from './kit8086.ts';
 import type { Programa } from './montador.ts';
 import { Esp32, type ProgramaEsp32 } from './esp32.ts';
@@ -21,11 +22,13 @@ const chave = (peca: string, pino: string) => `${peca}.${pino}`;
 
 /** Número do nó de cada pino; o terra é 0. */
 export function numerarNos(p: Projeto): { no: Map<string, number>; total: number } {
+  p = comProtoboard(p);
   const pai = new Map<string, string>();
   const raiz = (k: string): string => { while (pai.get(k) !== k) k = pai.get(k)!; return k; };
   const unir = (a: string, b: string) => pai.set(raiz(a), raiz(b));
   pai.set('terra', 'terra');
-  for (const q of p.pecas) for (const k of TIPOS[q.tipo].pinos) pai.set(chave(q.id, k.n), chave(q.id, k.n));
+  for (const q of p.pecas) if (q.tipo !== 'protoboard') for (const k of TIPOS[q.tipo].pinos) pai.set(chave(q.id, k.n), chave(q.id, k.n));
+  for (const f of p.fios) for (const e of [f.a, f.b]) if (!pai.has(chave(e.peca, e.pino))) pai.set(chave(e.peca, e.pino), chave(e.peca, e.pino)); // da protoboard, só os furos em uso
   for (const f of p.fios) unir(chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino));
   let temTerra = false;
   for (const q of p.pecas) {
@@ -74,12 +77,13 @@ export class Simulacao {
   /** `programa`: o .hex do Arduino, o que o montador do 8086 devolveu ou o código em Python do Pico ou do ESP32. */
   constructor(p: Projeto, programa?: string | Programa | ProgramaPico | ProgramaEsp32, eeprom?: EEPROMMemoryBackend) {
     this.p = p;
+    p = this.p = comProtoboard(p);
     const { no, total } = numerarNos(p);
     this.no = no;
     let nos = total;
     const els: Elemento[] = [];
     const uno = p.pecas.find((q) => TIPOS[q.tipo].placa);
-    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom, uno.tipo) : 'esp32' in programa ? new Esp32(programa) : 'firmware' in programa ? new Pico(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
+    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom, uno.tipo) : 'esp32' in programa ? new Esp32(programa) : 'firmware' in programa ? new Pico(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor), ...(uno.tipo === 'm8086c' && { pic: Number(uno.v.pic), pit: Number(uno.v.pit), usart: Number(uno.v.usart), clkPit: Number(uno.v.clkPit), baud: Number(uno.v.baud) }) });
     const ligados = new Set(p.fios.flatMap((f) => [chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino)]));
 
     for (const q of p.pecas) {
@@ -112,6 +116,7 @@ export class Simulacao {
     for (const [a, m] of this.modulos) if (m instanceof Neopixel) for (const [b, k] of this.modulos) if (k instanceof Neopixel && k !== m && no.get(chave(a, 'DOUT')) === no.get(chave(b, 'DIN'))) m.segue = k;
     const modulos = [...this.modulos.values()].filter((m) => m.passo);
     this.circ.aoPassar = (h) => { this.registrar(h); for (const m of modulos) m.passo!(this.circ.t, h); };
+    if (this.uno instanceof Kit8086) for (const { pino } of this.pinosUno) this.uno.fios.add(pino);
     if (this.uno instanceof Uno && uno) {
       for (const { pino } of this.pinosUno) this.uno.fios.add(pino);
       const { chip } = this.uno, no2 = (id: string, a: string, b: string) => no.get(chave(id, a)) === no.get(chave(uno.id, b));
@@ -130,8 +135,8 @@ export class Simulacao {
         // O circuito chega até agora com os níveis antigos; só então os novos entram.
         this.circ.avancar(this.uno!.tempo, this.passoMax);
         this.acionarPinos();
-        // O ESP32 está no meio de uma instrução: o circuito responde na hora, 10 ns adiante.
-        if (this.uno instanceof Esp32) { this.circ.avancar(Math.max(this.circ.t, this.uno.tempo) + 1e-8, this.passoMax); this.lerPinos(); }
+        // O ESP32 está no meio de uma instrução, e no kit completo um chip pode comandar outro por fio: o circuito responde na hora, 10 ns adiante.
+        if (this.uno instanceof Esp32 || this.kit?.pic) { this.circ.avancar(Math.max(this.circ.t, this.uno!.tempo) + 1e-8, this.passoMax); this.lerPinos(); }
         if (!(this.uno instanceof Kit8086) && this.pinosUno.some(({ el }) => { const e = this.circ.els[el]; return e.t === 'P' && e.r > 1e4; })) this.uno!.conferirEm(1e-6);
       };
       this.acionarPinos();
@@ -244,6 +249,7 @@ export class Simulacao {
     return new Map(placa ? this.elsPlaca.map(([n, el]) => [chave(placa.id, n), el]) : []);
   }
   /** Corrente de cada fio desde a última chamada. A conta só roda depois da primeira. */
+  /** Na ordem dos fios do projeto; depois deles vêm as ligações de dentro da protoboard. */
   correntesFios() { return (this.fluxo ??= new CorrentesFios(this.p, this.circ.els, (id) => this.faixa.get(id)![0], this.daPlaca())).ler(); }
   semCorrentesFios() { this.fluxo = null; }
   leituraFio() { return this.fio?.lido ?? null; }
@@ -345,9 +351,9 @@ export class Simulacao {
     for (const { pino, no, el } of this.pinosUno) {
       const i = Math.abs(this.circ.els[el].i0);
       if (pico && this.circ.tensao(no) > 3.7) this.avisos.add(`${pino} do ${pico.nome} recebeu mais de 3,3 V. Na bancada isso queima a placa: use um divisor de tensão.`);
-      if (!pico && (this.circ.tensao(no) > 5.5 || this.circ.tensao(no) < -0.5)) this.avisos.add(`Pino ${pino} ${this.kit ? 'do 8255' : `do ${(this.uno as Uno).chip.nome}`} recebeu ${this.circ.tensao(no) < 0 ? 'tensão negativa' : 'mais de 5,5 V'}. Na bancada isso queima o chip: ele aceita de 0 a 5 V. Use um divisor de tensão ou um diodo.`);
+      if (!pico && (this.circ.tensao(no) > 5.5 || this.circ.tensao(no) < -0.5)) this.avisos.add(`Pino ${pino} ${this.kit ? (pino[0] === 'P' ? 'do 8255' : 'do kit 8086') : `do ${(this.uno as Uno).chip.nome}`} recebeu ${this.circ.tensao(no) < 0 ? 'tensão negativa' : 'mais de 5,5 V'}. Na bancada isso queima o chip: ele aceita de 0 a 5 V. Use um divisor de tensão ou um diodo.`);
       if (pico && i > pico.mA / 1e3) this.avisos.add(`${pino} do ${pico.nome} passou de ${pico.mA} mA, ${pico.max}. Aumente o resistor ou use um transistor.`);
-      if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} passou de 40 mA, o limite do ${(this.uno as Uno).chip.nome}.`);
+      if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} ${pino[0] === 'P' ? 'do 8255' : 'do kit 8086'} passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} passou de 40 mA, o limite do ${(this.uno as Uno).chip.nome}.`);
     }
   }
 
