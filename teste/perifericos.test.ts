@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { frasesGps, Neopixel, Passo28, PassoA4988 } from '../src/modulos.ts';
 import { Simulacao } from '../src/simulacao.ts';
 import { Uno } from '../src/uno.ts';
-import { hexDe, montar, perto } from './util.ts';
+import { chipEsp32, hexDe, montar, perto } from './util.ts';
 
 const ouvir = (s: Simulacao) => { const r = { t: '' }; (s.uno as Uno).aoEnviar = (b) => { r.t += String.fromCharCode(b); }; return r; };
 
@@ -89,4 +90,19 @@ void loop() { while (Serial2.available()) Serial2.write(Serial2.read() + 1); whi
   for (let i = 0; i < 10; i++) { s.rodar(desceu + (i + 0.5) / 9600); bits.push(Number(s.tensao('mega1', '18') > 2.5)); }
   assert.deepEqual(bits, [0, 1, 0, 1, 0, 1, 0, 1, 0, 1]); // 'U' = 0x55
   s.rodar(0.03); assert.equal(r.t, 'V"');
+});
+
+for (const placa of ['pico', 'esp32', 'esp32s3', 'esp32c3']) test(`NeoPixel em MicroPython: ${placa}`, async () => {
+  const n = placa === 'esp32' ? 23 : 6, io = `${placa === 'pico' ? 'GP' : 'IO'}${n}`;
+  const p = montar([[placa], ['neopixel', { n: 3 }], ['fonte', { v: 5 }]], [`${placa}1.${io} neopixel1.DIN`, 'fonte1.+ neopixel1.VCC', `fonte1.− ${placa}1.GND`, `neopixel1.GND ${placa}1.GND`]);
+  const codigo = `import machine, neopixel
+n = neopixel.NeoPixel(machine.Pin(${n}), 3)
+n[0] = (255, 0, 0); n[1] = (1, 128, 254); n[2] = (0, 9, 0)
+n.write()
+print('ok')
+`;
+  const s = new Simulacao(p, placa === 'pico' ? { firmware: new Uint8Array(readFileSync('public/pico/micropython.bin')), codigo } : { esp32: await chipEsp32(placa), codigo });
+  let t = ''; s.uno!.aoEnviar = (b) => { t += String.fromCharCode(b); };
+  s.rodar(0.6);
+  assert.match(t, /^ok/); assert.deepEqual([...(s.modulo('neopixel1') as Neopixel).cores], [0, 255, 0, 128, 1, 254, 9, 0, 0]);
 });

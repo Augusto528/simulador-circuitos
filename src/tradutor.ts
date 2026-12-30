@@ -13,7 +13,7 @@ const int = (bits: number, u = false): T => ({ k: 'int', bits, u }), I32 = int(3
 const BOOL: T = { k: 'bool' }, FLOAT: T = { k: 'float' }, VOID: T = { k: 'void' }, STR: T = { k: 'str' }, CSTR: T = { k: 'str', c: true };
 const TIPOS_C: Record<string, T> = {
   void: VOID, bool: BOOL, boolean: BOOL, char: CHAR, byte: U8, word: int(16, true), int: I32, short: int(16), long: I32, float: FLOAT, double: FLOAT, String: STR, auto: { k: 'auto' },
-  int8_t: int(8), uint8_t: U8, int16_t: int(16), uint16_t: int(16, true), int32_t: I32, uint32_t: U32, int64_t: int(64), uint64_t: int(64, true), size_t: U32, time_t: int(64), gpio_num_t: I32, IPAddress: STR, wl_status_t: I32,
+  int8_t: int(8), uint8_t: U8, int16_t: int(16), uint16_t: int(16, true), int32_t: I32, uint32_t: U32, int64_t: int(64), uint64_t: int(64, true), size_t: U32, time_t: int(64), gpio_num_t: I32, IPAddress: STR, wl_status_t: I32, portMUX_TYPE: I32,
 };
 const QUALIFICA = new Set(['const', 'static', 'volatile', 'constexpr', 'inline', 'unsigned', 'signed', 'IRAM_ATTR', 'ICACHE_RAM_ATTR', 'PROGMEM', 'register', 'extern', 'mutable']);
 const ehTexto = (t: T): t is T & { k: 'str' } => t.k === 'str', numero = (t: T) => t.k === 'int' || t.k === 'float' || t.k === 'bool';
@@ -31,12 +31,22 @@ const FUNCOES: Record<string, F> = {
   strlen: f(1, I32, { py: 'len', nn: true }), strcmp: f(2, I32, { py: 'compara' }), atoi: f(1, I32, { py: 'numero' }), atol: f(1, I32, { py: 'numero' }),
 };
 /** Só valem como passagem de um valor, sem efeito em Python. */
-const IDENTIDADE = new Set(['digitalPinToInterrupt', 'F', 'PSTR', 'pgm_read_byte', 'pgm_read_word']), NADA = new Set(['noInterrupts', 'interrupts', 'cli', 'sei', 'yield', 'ESP32PWM::allocateTimer', 'analogSetAttenuation', 'analogSetPinAttenuation', 'analogSetWidth']);
+const IDENTIDADE = new Set(['digitalPinToInterrupt', 'F', 'PSTR', 'pgm_read_byte', 'pgm_read_word']), NADA = new Set(['noInterrupts', 'interrupts', 'cli', 'sei', 'yield', 'ESP32PWM::allocateTimer', 'analogSetAttenuation', 'analogSetPinAttenuation', 'analogSetWidth', 'portENTER_CRITICAL', 'portEXIT_CRITICAL', 'portENTER_CRITICAL_ISR', 'portEXIT_CRITICAL_ISR']);
+/** Timers do ESP32, nas versões 2 e 3 da biblioteca. O primeiro valor é o timer, menos no timerBegin. */
+const TIMERS: Record<string, F> = { timerBegin: f([1, 3], { k: 'obj', classe: 'hw_timer_t' }), timerAlarm: f([3, 4]), timerAlarmWrite: f([2, 3]), timerAlarmEnable: f(1), timerAlarmDisable: f(1), timerStart: f(1), timerStop: f(1), timerRestart: f(1), timerEnd: f(1), timerWrite: f(2), timerRead: f(1, U32, { nn: true }), timerDetachInterrupt: f(1) };
+/** Medidas do objeto ESP. A memória livre é a do Python, menor que a de um programa em C. */
+const ESP: Record<string, F> = Object.fromEntries(['getFreeHeap', 'getMinFreeHeap', 'getMaxAllocHeap', 'getHeapSize', 'getCpuFreqMHz', 'getFlashChipSize'].map((n) => [n, f(0, U32, { nn: true })]));
 const METODOS: Record<string, Record<string, F>> = {
   Serial: { begin: f([1, 4]), end: f(0), flush: f(0), setTimeout: f(1), available: f(0, I32, { nn: true }), peek: f(0, I32), read: f(0, I32), write: f(1, I32), readString: f(0, STR), readStringUntil: f(1, STR), parseInt: f(0, I32), parseFloat: f(0, FLOAT) },
   Servo: { attach: f([1, 3], I32), detach: f(0), attached: f(0, BOOL), write: f(1), writeMicroseconds: f(1), read: f(0, I32, { nn: true }), setPeriodHertz: f(1) },
   DHT: { begin: f([0, 1]), read: f([0, 1], BOOL), readTemperature: f([0, 2], FLOAT), readHumidity: f([0, 1], FLOAT), computeHeatIndex: f([2, 3], FLOAT) },
-  Wire: { begin: f([0, 3]), setClock: f(1) },
+  Wire: { begin: f([0, 3]), setClock: f(1), beginTransmission: f(1), write: f([1, 2], I32, { nn: true }), endTransmission: f([0, 1], I32, { nn: true }), requestFrom: f([2, 3], I32, { nn: true }), available: f(0, I32, { nn: true }), read: f(0, I32) },
+  Adafruit_NeoPixel: {
+    begin: f(0), show: f(0), clear: f(0), setPixelColor: f([2, 4]), getPixelColor: f(1, U32, { nn: true }), fill: f([0, 3]), setBrightness: f(1), getBrightness: f(0, U8, { nn: true }), numPixels: f(0, I32, { nn: true }), canShow: f(0, BOOL),
+    Color: f(3, U32, { nn: true }), ColorHSV: f([1, 3], U32, { nn: true }), gamma32: f(1, U32, { nn: true }), gamma8: f(1, U8, { nn: true }), rainbow: f([0, 5]),
+  },
+  Stepper: { setSpeed: f(1), step: f(1) },
+  hw_timer_t: {},
   LiquidCrystal_I2C: { init: f([0, 2]), backlight: f(0), noBacklight: f(0), setBacklight: f(1) },
   LiquidCrystal: {},
   SPISettings: {},
@@ -65,12 +75,12 @@ const SOZINHOS = new Set(['Servo', 'WiFiClient', 'WiFiClientSecure', 'PubSubClie
 const LCD: Record<string, F> = { begin: f([0, 3]), clear: f(0), home: f(0), setCursor: f(2), write: f(1, I32), createChar: f(2), display: f(0), noDisplay: f(0), cursor: f(0), noCursor: f(0), blink: f(0), noBlink: f(0), scrollDisplayLeft: f(0), scrollDisplayRight: f(0) };
 for (const c of ['LiquidCrystal_I2C', 'LiquidCrystal']) METODOS[c] = { ...LCD, ...METODOS[c] };
 const IMPRIME = new Set(['Serial', 'LiquidCrystal_I2C', 'LiquidCrystal', 'WiFiClient', 'WiFiClientSecure']), PRONTOS = new Set(['Serial', 'Wire', 'SPI', 'WiFi']);
-const BIBLIOTECAS = new Set(['Arduino.h', 'Servo.h', 'ESP32Servo.h', 'DHT.h', 'DHT_U.h', 'Adafruit_Sensor.h', 'Wire.h', 'SPI.h', 'WiFi.h', 'WiFiClient.h', 'WiFiClientSecure.h', 'PubSubClient.h', 'WiFiServer.h', 'WebServer.h', 'HTTPClient.h', 'LiquidCrystal_I2C.h', 'LiquidCrystal.h', 'math.h', 'stdint.h', 'stdio.h', 'stdlib.h', 'string.h', 'cmath', 'avr/pgmspace.h', 'pgmspace.h']);
+const BIBLIOTECAS = new Set(['Arduino.h', 'Servo.h', 'ESP32Servo.h', 'DHT.h', 'DHT_U.h', 'Adafruit_Sensor.h', 'Wire.h', 'SPI.h', 'WiFi.h', 'WiFiClient.h', 'WiFiClientSecure.h', 'PubSubClient.h', 'WiFiServer.h', 'WebServer.h', 'HTTPClient.h', 'LiquidCrystal_I2C.h', 'LiquidCrystal.h', 'Adafruit_NeoPixel.h', 'Stepper.h', 'math.h', 'stdint.h', 'stdio.h', 'stdlib.h', 'string.h', 'cmath', 'avr/pgmspace.h', 'pgmspace.h']);
 const CONSTANTES: Record<string, { c?: string; t: T; v?: number }> = {
   true: { c: 'True', t: BOOL }, false: { c: 'False', t: BOOL }, HIGH: { t: I32, v: 1 }, LOW: { t: I32, v: 0 }, HEX: { c: '16', t: I32, v: 16 }, DEC: { c: '10', t: I32, v: 10 }, OCT: { c: '8', t: I32, v: 8 }, BIN: { c: '2', t: I32, v: 2 },
   HTTP_CODE_OK: { t: I32, v: 200, c: '200' }, NULL: { c: 'None', t: CSTR }, nullptr: { c: 'None', t: CSTR }, PI: { t: FLOAT }, M_PI: { c: 'PI', t: FLOAT }, TWO_PI: { c: '(2 * PI)', t: FLOAT }, HALF_PI: { c: '(PI / 2)', t: FLOAT }, DEG_TO_RAD: { c: '(PI / 180)', t: FLOAT }, RAD_TO_DEG: { c: '(180 / PI)', t: FLOAT }, NAN: { c: "float('nan')", t: FLOAT },
   INT_MAX: { c: '0x7fffffff', t: I32 }, LONG_MAX: { c: '0x7fffffff', t: I32 }, ULONG_MAX: { c: '0xffffffff', t: U32 }, UINT32_MAX: { c: '0xffffffff', t: U32 },
-  ...Object.fromEntries(['INPUT', 'OUTPUT', 'INPUT_PULLUP', 'INPUT_PULLDOWN', 'RISING', 'FALLING', 'CHANGE', 'LSBFIRST', 'MSBFIRST', 'LED_BUILTIN', 'DHT11', 'DHT22', 'DHT21', 'AM2302', ...[0, 1, 2, 3].map((i) => `SPI_MODE${i}`), 'WL_IDLE_STATUS', 'WL_NO_SSID_AVAIL', 'WL_CONNECTED', 'WL_CONNECT_FAILED', 'WL_CONNECTION_LOST', 'WL_DISCONNECTED', 'WIFI_STA', 'HTTP_ANY', 'HTTP_GET', 'HTTP_POST', 'HTTP_PUT', 'HTTP_DELETE', ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `A${i}`), ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `T${i}`)].map((n) => [n, { t: I32 }])),
+  ...Object.fromEntries(['INPUT', 'OUTPUT', 'INPUT_PULLUP', 'INPUT_PULLDOWN', 'RISING', 'FALLING', 'CHANGE', 'LSBFIRST', 'MSBFIRST', 'LED_BUILTIN', 'DHT11', 'DHT22', 'DHT21', 'AM2302', ...[0, 1, 2, 3].map((i) => `SPI_MODE${i}`), 'WL_IDLE_STATUS', 'WL_NO_SSID_AVAIL', 'WL_CONNECTED', 'WL_CONNECT_FAILED', 'WL_CONNECTION_LOST', 'WL_DISCONNECTED', 'WIFI_STA', 'HTTP_ANY', 'HTTP_GET', 'HTTP_POST', 'HTTP_PUT', 'HTTP_DELETE', 'NEO_GRB', 'NEO_RGB', 'NEO_KHZ800', 'NEO_KHZ400', 'portMUX_INITIALIZER_UNLOCKED', ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `A${i}`), ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `T${i}`)].map((n) => [n, { t: I32 }])),
 };
 /** Nomes que o programa em Python precisa livres: as palavras da linguagem, o que o tradutor escreve e as contas de arduino.py. */
 const RESERVADOS = new Set([...'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield None True False abs bool chr float int len list max min ord print range round str time math machine sys select'.split(' '),
@@ -359,7 +369,7 @@ class Leitor {
     let n = 0;
     while (this.eh('*') || this.eh('const')) if (this.ver().v === '*') { n++; this.i++; } else this.i++;
     if (!n) return t;
-    if (t.k === 'int' && t.char) { t = CSTR; n--; } else if (t.k === 'reg') n--; // em Python um registro já anda por referência
+    if (t.k === 'int' && t.char) { t = CSTR; n--; } else if (t.k === 'reg' || (t.k === 'obj' && t.classe === 'hw_timer_t')) n--; // em Python um registro já anda por referência
     for (; n; n--) t = { k: 'lista', de: t };
     return t;
   }
@@ -656,7 +666,8 @@ class Escritor {
   private valor(x: E, t: T, l: Onde): P { return x.e === 'lista' && t.k === 'reg' ? this.valores(t, x) : x.e === 'lista' && t.k === 'str' ? this.letras(x) : this.conv(this.ex(x), t, l); }
   private inicial(v: Var, t: T): P {
     if (t.k === 'obj') {
-      if (v.ini) { const p = this.ex(v.ini); return p.t.k === 'obj' && p.t.classe === t.classe ? p : falha(v.l, `Não sei iniciar ${v.nome} com =.`); }
+      if (t.classe === 'hw_timer_t' && !v.ini) return at('None', t);
+      if (v.ini) { const p = this.ex(v.ini); if (t.classe === 'hw_timer_t' && p.c === 'None') return at('None', t); return p.t.k === 'obj' && p.t.classe === t.classe ? p : falha(v.l, `Não sei iniciar ${v.nome} com =.`); }
       if (!SOZINHOS.has(t.classe) && !v.args) falha(v.l, `Faltam os argumentos de ${v.nome}, como ${t.classe} ${v.nome}(…).`);
       return at(`${t.classe}(${(v.args ?? []).map((a) => this.ex(a).c).join(', ')})`, t);
     }
@@ -828,6 +839,12 @@ class Escritor {
         if (nome === 'strcat') return this.texto(a, `${this.ex(a).c} + ${par(this.conv(this.ex(b), STR, x.l), 10)}`, x.l);
         if (nome === 'dtostrf') return this.texto(x.args[3], `'%${this.ex(b).v ?? falha(x.l, 'A largura do dtostrf precisa ser um número fixo.')}.${this.ex(c).v ?? falha(x.l, 'As casas do dtostrf precisam ser um número fixo.')}f' % ${par(this.ex(a), 12)}`, x.l);
         if (nome === 'itoa' || nome === 'ltoa') return this.texto(b, `texto(${this.ex(a).c}, ${this.ex(c).c}).lower()`, x.l);
+        if (nome === 'timerAttachInterrupt') {
+          const h = b?.e === 'un' && b.op === '&' ? b.x : b, g = h?.e === 'id' ? this.funcoes.get(h.v) : undefined;
+          if (!g || x.args.length > 3) return falha(x.l, 'O timerAttachInterrupt precisa do timer e do nome de uma função.');
+          this.por(`timerAttachInterrupt(${this.ex(a).c}, ${sao(g.nome)})`, x.l);
+          return;
+        }
         if (nome === 'attachInterrupt') {
           const g = b?.e === 'id' && this.funcoes.get(b.v);
           if (!g || x.args.length !== 3) return falha(x.l, 'O attachInterrupt precisa do pino, do nome de uma função e do modo.');
@@ -1120,6 +1137,8 @@ class Escritor {
       else if (nome !== 'round' && nome !== 'fabs' && nome !== 'lround') a = this.inteiros(a, x.l);
       return at(`${g.py ?? nome}(${a.map((p) => p.c).join(', ')})`, g.r!, { nn: g.nn || (g.r!.k === 'int' && g.r!.u) });
     }
+    if (TIMERS[nome]) return at(`${nome}(${this.args(x, TIMERS[nome], nome).map((p) => p.c).join(', ')})`, TIMERS[nome].r!, { nn: TIMERS[nome].nn });
+    if (/^Adafruit_NeoPixel::(?:Color|ColorHSV|gamma32|gamma8)$/.test(nome)) { const [c, m] = nome.split('::'), g = METODOS[c][m]; return at(`${c}.${m}(${this.inteiros(this.args(x, g, nome), x.l).map((p) => p.c).join(', ')})`, g.r!, { nn: true }); }
     const a = () => x.args.map((k) => this.ex(k)), quer = (n: number) => { if (x.args.length !== n) falha(x.l, `${nome} precisa de ${n} valor${n === 1 ? '' : 'es'}.`); return a(); };
     if (IDENTIDADE.has(nome)) return quer(1)[0];
     if (nome === 'SPISettings') return at(`SPISettings(${quer(3).map((p) => p.c).join(', ')})`, { k: 'obj', classe: nome });
@@ -1141,12 +1160,13 @@ class Escritor {
     if (nome === 'toupper' || nome === 'toUpperCase') return at(`ord(chr(${quer(1)[0].c}).upper())`, CHAR);
     if (nome === 'tolower' || nome === 'toLowerCase') return at(`ord(chr(${quer(1)[0].c}).lower())`, CHAR);
     if (nome === 'String') { if (!x.args.length) return at("''", STR); const [p, q] = a(), r = this.emTexto(p, q, x.l); return q && q.v !== 10 && p.t.k !== 'float' ? at(`${par(r, 14)}.lower()`, STR) : { ...r, t: STR }; }
-    if (NADA.has(nome) || ['bitSet', 'bitClear', 'bitWrite', 'sprintf', 'snprintf', 'strcpy', 'strncpy', 'strcat', 'dtostrf', 'itoa', 'ltoa', 'attachInterrupt'].includes(nome)) return falha(x.l, `Use ${nome} sozinho numa linha.`);
+    if (NADA.has(nome) || ['bitSet', 'bitClear', 'bitWrite', 'sprintf', 'snprintf', 'strcpy', 'strncpy', 'strcat', 'dtostrf', 'itoa', 'ltoa', 'attachInterrupt', 'timerAttachInterrupt'].includes(nome)) return falha(x.l, `Use ${nome} sozinho numa linha.`);
     return falha(x.l, `Não sei traduzir a função ${nome}. Ela existe no sketch com este nome?`);
   }
   private metodo(x: E & { e: 'cham' }, m: E & { e: 'membro' }): P {
     if (m.x.e === 'id' && m.x.v === 'ESP' && !this.achar('ESP')) {
       if (m.v === 'restart') return at('machine.reset()', VOID);
+      if (ESP[m.v]) { this.args(x, ESP[m.v], `ESP.${m.v}`); return at(`${m.v}()`, U32, { nn: true }); }
       return falha(x.l, `Não sei traduzir ESP.${m.v}.`);
     }
     const pronto = m.x.e === 'id' && PRONTOS.has(m.x.v) && !this.achar(m.x.v), o = pronto ? at((m.x as { v: string }).v, { k: 'obj', classe: (m.x as { v: string }).v }) : this.ex(m.x), s = par(o, 14);
@@ -1231,8 +1251,8 @@ const acaba = (s: S): boolean => s.s === 'volta' || s.s === 'siga' || (s.s === '
 
 /** Só as partes de arduino.py que o programa usa, para a placa ligar mais depressa. */
 function arduinoPara(codigo: string): Aba[] {
-  const partes = ARDUINO_PY.split(/\n(?=# ?PWM do ESP32|class Servo|DHT11, DHT22|class Wire|def tone|class SPISettings|# Wi-Fi do|# MQTT)/), usa = (re: RegExp) => re.test(codigo);
-  const [base, ...resto] = partes.filter((p) => !(p.startsWith('# PWM do') && !usa(/\bledc/)) && !(p.startsWith('class Servo') && !usa(/\bServo\(/)) && !(p.startsWith('DHT11') && !usa(/\bDHT/)) && !(p.startsWith('class Wire') && !usa(/\b(Wire|LiquidCrystal)/)) && !(p.startsWith('class SPIS') && !usa(/\bSPI/)) && !(p.startsWith('# Wi-Fi') && !usa(/\b(?:WiFi|WebServer|HTTPClient)/)) && !(p.startsWith('# MQTT') && !usa(/\bPubSub/)));
+  const partes = ARDUINO_PY.split(/\n(?=# ?PWM do ESP32|class Servo|DHT11, DHT22|class Wire|def tone|class SPISettings|# Wi-Fi do|# MQTT|class Adafruit_NeoPixel|class Stepper|# Timers do ESP32|# Medidas do ESP)/), usa = (re: RegExp) => re.test(codigo);
+  const [base, ...resto] = partes.filter((p) => !(p.startsWith('# PWM do') && !usa(/\bledc/)) && !(p.startsWith('class Servo') && !usa(/\bServo\(/)) && !(p.startsWith('class Adafruit_N') && !usa(/\bAdafruit_NeoPixel/)) && !(p.startsWith('class Stepper') && !usa(/\bStepper\(/)) && !(p.startsWith('# Timers') && !usa(/\btimerBegin\(/)) && !(p.startsWith('# Medidas') && !usa(/\bget(?:Free|Min|Max|Heap|Cpu|Flash)/)) && !(p.startsWith('DHT11') && !usa(/\bDHT/)) && !(p.startsWith('class Wire') && !usa(/\b(Wire|LiquidCrystal)/)) && !(p.startsWith('class SPIS') && !usa(/\bSPI/)) && !(p.startsWith('# Wi-Fi') && !usa(/\b(?:WiFi|WebServer|HTTPClient)/)) && !(p.startsWith('# MQTT') && !usa(/\bPubSub/)));
   // Wi-Fi e MQTT vão em arquivos à parte: o Python compila um de cada vez, e um só arquivo grande gasta a memória que o rádio precisa.
   const longe = resto.filter((p) => /^# (?:Wi-Fi|MQTT)/.test(p)), nomes = longe.map((_, k) => `arduino${k + 1}.py`);
   return [{ nome: 'arduino.py', codigo: [base, ...resto.filter((p) => !longe.includes(p)), ...nomes.map((n) => `execfile('${n}', globals())\n`)].join('\n') }, ...longe.map((codigo, k) => ({ nome: nomes[k], codigo }))];

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EXEMPLOS, monta } from '../src/exemplos.ts';
-import type { LcdI2C, Servo } from '../src/modulos.ts';
+import type { LcdI2C, Neopixel, Passo28, Servo } from '../src/modulos.ts';
 import type { Projeto } from '../src/projeto.ts';
 import { Simulacao } from '../src/simulacao.ts';
 import { ehArduino, traduzir } from '../src/tradutor.ts';
@@ -214,4 +214,45 @@ test('tradutor: struct, classe e passagem por referência dão a mesma saída no
     assert.equal(u.erro, undefined);
     assert.ok(a.t.includes('FIM')); assert.equal(o.t.split('FIM')[0], a.t.split('FIM')[0]);
   }
+});
+
+test('timers do ESP32, nas duas versões da biblioteca, e memória livre', async () => {
+  const base = (monta: string) => `hw_timer_t *timer = NULL;
+portMUX_TYPE trava = portMUX_INITIALIZER_UNLOCKED;
+volatile int n = 0;
+void IRAM_ATTR conta() { portENTER_CRITICAL_ISR(&trava); n++; portEXIT_CRITICAL_ISR(&trava); }
+void setup() {
+  Serial.begin(115200);
+  ${monta}
+  delay(105);
+  Serial.println(n);
+  Serial.println(ESP.getFreeHeap() > 20000 && ESP.getFreeHeap() < ESP.getHeapSize());
+}
+void loop() {}`;
+  for (const m of ['timer = timerBegin(0, 80, true);\n  timerAttachInterrupt(timer, &conta, true);\n  timerAlarmWrite(timer, 10000, true);\n  timerAlarmEnable(timer);', 'timer = timerBegin(1000000);\n  timerAttachInterrupt(timer, &conta);\n  timerAlarm(timer, 10000, true, 0);']) {
+    const { s, o, u } = await noEsp(monta('t', [['esp32', 0, 0]], [], { codigo: base(m) }));
+    s.rodar(0.4); assert.equal(u.erro, undefined); assert.equal(o.t, '10\n1\n');
+  }
+});
+
+test('no ESP32: NeoPixel da Adafruit, Stepper e MPU6050 pela Wire', async () => {
+  const p = monta('t', [['esp32', 0, 0], ['neopixel', 0, 300, 0, { n: 3 }], ['passo28', 0, 500], ['mpu6050', 300, 300, 0, { rol: 90 }], ['fonte', 500, 0, 0, { v: 5 }]],
+    ['esp321.IO5 neopixel1.DIN', 'fonte1.+ neopixel1.VCC', 'neopixel1.GND esp321.GND', 'fonte1.− esp321.GND', 'fonte1.+ passo281.+', 'passo281.− esp321.GND', 'esp321.IO13 passo281.IN1', 'esp321.IO12 passo281.IN2', 'esp321.IO14 passo281.IN3', 'esp321.IO27 passo281.IN4', 'esp321.3V3 mpu60501.VCC', 'mpu60501.GND esp321.GND', 'esp321.IO21 mpu60501.SDA', 'esp321.IO22 mpu60501.SCL'], { codigo: `#include <Adafruit_NeoPixel.h>
+#include <Stepper.h>
+#include <Wire.h>
+Adafruit_NeoPixel fita(3, 5, NEO_GRB + NEO_KHZ800);
+Stepper motor(2048, 13, 14, 12, 27);
+int16_t le(int r) { Wire.beginTransmission(0x68); Wire.write(r); Wire.endTransmission(false); Wire.requestFrom(0x68, 2, true); int16_t v = Wire.read() << 8; v |= Wire.read(); return v; }
+void setup() {
+  Serial.begin(115200); Wire.begin();
+  fita.begin(); fita.setPixelColor(0, 255, 0, 0); fita.setPixelColor(1, fita.Color(1, 128, 254)); fita.setPixelColor(2, Adafruit_NeoPixel::ColorHSV(21845)); fita.show();
+  Wire.beginTransmission(0x68); Wire.write(0x6B); Wire.write(0); Serial.println(Wire.endTransmission());
+  Serial.println(le(0x3D));
+  motor.setSpeed(12); motor.step(64);
+}
+void loop() {}` });
+  const { s, o, u } = await noEsp(p);
+  s.rodar(0.8); assert.equal(u.erro, undefined); assert.equal(o.t, '0\n16384\n');
+  assert.deepEqual([...(s.modulo('neopixel1') as Neopixel).cores], [0, 255, 0, 128, 1, 254, 255, 0, 0]);
+  assert.ok(Math.abs((s.modulo('passo281') as Passo28).angulo - 64 * 360 / 2048) < 0.5);
 });
