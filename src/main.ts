@@ -405,7 +405,7 @@ $('#continuar').onclick = () => {
 async function rodar(passoAPasso = false) {
   if (compilando) return;
   if (sim) return parar();
-  avisar(''); mostrarErros([], ''); falhou = '';
+  avisado = ''; avisar(''); mostrarErros([], ''); falhou = '';
   esquema.cancelarFio();
   const alvo = projeto, codigoNovo = fonte();
   let programa: string | Programa | ProgramaPico | ProgramaEsp32 | undefined, elf: Uint8Array | undefined;

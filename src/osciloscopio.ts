@@ -82,7 +82,7 @@ export class Osciloscopio {
     this.sel.vdiv.value = String(this.o.vdiv);
     this.sel.modo.value = this.o.doInicio ? 'inicio' : 'continuo';
     this.sel.gatilho.value = `${this.o.gatilho} ${this.o.borda}`;
-    this.sel.gatilho.hidden = this.o.doInicio;
+    this.sel.gatilho.hidden = this.o.doInicio || !this.sel.gatilho.length;
     this.bCongela.hidden = this.o.doInicio;
     if (!this.canais) this.freq = false;
     this.bEspectro.hidden = !this.canais; this.bEspectro.setAttribute('aria-pressed', String(this.freq));

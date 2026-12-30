@@ -44,7 +44,7 @@ header button { background: none; border-color: transparent; color: inherit; fle
 #irInicio { display: flex; align-items: center; gap: 8px; border-color: var(--claro2); }
 .nome { flex: 0 1 auto; min-width: 0; line-height: 1.2; padding: 0 6px; }
 .nome span { display: block; font-family: var(--titulo); font-size: calc(20px * var(--txt)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 36vw; }
-.nome small { font-size: calc(14px * var(--txt)); color: var(--claro2); }
+.nome small { font-size: calc(14px * var(--txt)); color: var(--claro2); white-space: nowrap; }
 nav { display: flex; margin: 0 auto; }
 nav [aria-selected=true] { background: var(--casca2); border-color: var(--claro2); }
 #ritmo { font-size: calc(15px * var(--txt)); color: var(--claro2); font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -288,7 +288,7 @@ export class Esquema {
 
   private mostrarPino(p: Ponta) {
     const q = this.p.pecas.find((k) => k.id === p.peca)!, w = this.pos(p), v = this.vista;
-    this.dica.textContent = `${TIPOS[q.tipo].nome}: ${p.pino.replace(/^GND\d/, 'GND')}` + (this.sim ? `  ${mostrarValor(this.sim.tensao(p.peca, p.pino), 'V')}` : '');
+    this.dica.textContent = `${TIPOS[q.tipo].nome}: ${p.pino.replace(/^GND\d+/, 'GND')}` + (this.sim ? `  ${mostrarValor(this.sim.tensao(p.peca, p.pino), 'V')}` : '');
     this.dica.style.left = `${Math.min(this.svg.clientWidth - 90, Math.max(90, w.x * v.z + v.x))}px`;
     this.dica.style.top = `${Math.max(90, w.y * v.z + v.y)}px`;
     this.dica.hidden = false;
