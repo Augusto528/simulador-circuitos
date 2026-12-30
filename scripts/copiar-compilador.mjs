@@ -11,12 +11,14 @@ m.headerFiles = m.headerFiles.filter((f) => !fora(f));
 // Bibliotecas que o pacote não traz. O sketch é um arquivo só para o compilador, então o .cpp vai junto do .h.
 const libs = 'bibliotecas';
 for (const f of fs.readdirSync(libs).filter((n) => n.endsWith('.h'))) {
-  const cpp = `${libs}/${f.replace('.h', '.cpp')}`, guarda = `CORPO_${f.replace('.', '_')}`;
+  const cpp = `${libs}/${f.replace('.h', '.cpp')}`, guarda = `CORPO_${f.replace(/\W/g, '_')}`;
   const corpo = fs.existsSync(cpp) ? `\n#ifndef ${guarda}\n#define ${guarda}\n${fs.readFileSync(cpp, 'utf8')}\n#endif\n` : '';
   fs.writeFileSync(`${para}/assets/fs/arduino/core/${f}`, fs.readFileSync(`${libs}/${f}`, 'utf8') + corpo);
   m.headerFiles.push(`/arduino/core/${f}`);
 }
 fs.appendFileSync(`${para}/assets/fs/sysroot/avr/include/avr/eeprom.h`, fs.readFileSync(`${libs}/avr_eeprom.cpp`));
+// O pacote esqueceu este .cpp da Adafruit_BusIO, que a Adafruit_MPU6050 usa.
+fs.appendFileSync(`${para}/assets/fs/libraries/Adafruit_BusIO/Adafruit_GenericDevice.h`, `\n#ifndef CORPO_GENERICO\n#define CORPO_GENERICO\n${fs.readFileSync(`${libs}/Adafruit_GenericDevice.cpp`, 'utf8')}\n#endif\n`);
 // Mega e ATtiny85: objetos, bibliotecas e cabeçalhos feitos por scripts/compilar-placas.sh.
 m.placas = {};
 for (const placa of ['mega', 'tiny']) {

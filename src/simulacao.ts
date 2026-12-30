@@ -1,13 +1,14 @@
 // Junta o desenho, a conta analógica e o Uno.
 import { ehAtivo } from './ativos.ts';
 import { Circuito, FECHADO, type Elemento, type Vivo } from './mna.ts';
-import type { Modulo } from './modulos.ts';
+import { Neopixel, type Modulo } from './modulos.ts';
 import { nomeCurto, TIPOS } from './pecas.ts';
 import { OSC_PADRAO, type Projeto } from './projeto.ts';
-import { MedidaFio } from './medidaFio.ts';
+import { CorrentesFios, MedidaFio } from './medidaFio.ts';
 import { Registro } from './registro.ts';
 import { Uno } from './uno.ts';
 import type { EEPROMMemoryBackend } from 'avr8js';
+import { comProtoboard } from './protoboard.ts';
 import { Kit8086 } from './kit8086.ts';
 import type { Programa } from './montador.ts';
 import { Esp32, type ProgramaEsp32 } from './esp32.ts';
@@ -21,11 +22,13 @@ const chave = (peca: string, pino: string) => `${peca}.${pino}`;
 
 /** Número do nó de cada pino; o terra é 0. */
 export function numerarNos(p: Projeto): { no: Map<string, number>; total: number } {
+  p = comProtoboard(p);
   const pai = new Map<string, string>();
   const raiz = (k: string): string => { while (pai.get(k) !== k) k = pai.get(k)!; return k; };
   const unir = (a: string, b: string) => pai.set(raiz(a), raiz(b));
   pai.set('terra', 'terra');
-  for (const q of p.pecas) for (const k of TIPOS[q.tipo].pinos) pai.set(chave(q.id, k.n), chave(q.id, k.n));
+  for (const q of p.pecas) if (q.tipo !== 'protoboard') for (const k of TIPOS[q.tipo].pinos) pai.set(chave(q.id, k.n), chave(q.id, k.n));
+  for (const f of p.fios) for (const e of [f.a, f.b]) if (!pai.has(chave(e.peca, e.pino))) pai.set(chave(e.peca, e.pino), chave(e.peca, e.pino)); // da protoboard, só os furos em uso
   for (const f of p.fios) unir(chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino));
   let temTerra = false;
   for (const q of p.pecas) {
@@ -65,6 +68,7 @@ export class Simulacao {
   private medidoEm = 0;
   private tMedida = 0.1;
   private fio: MedidaFio | null = null;
+  private fluxo: CorrentesFios | null = null;
   private p: Projeto;
   private olhar: string[] = [];
   /** Pinos que o programa já usou como saída desde que ligou, e onde eles chegam. */
@@ -73,12 +77,13 @@ export class Simulacao {
   /** `programa`: o .hex do Arduino, o que o montador do 8086 devolveu ou o código em Python do Pico ou do ESP32. */
   constructor(p: Projeto, programa?: string | Programa | ProgramaPico | ProgramaEsp32, eeprom?: EEPROMMemoryBackend) {
     this.p = p;
+    p = this.p = comProtoboard(p);
     const { no, total } = numerarNos(p);
     this.no = no;
     let nos = total;
     const els: Elemento[] = [];
     const uno = p.pecas.find((q) => TIPOS[q.tipo].placa);
-    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom, uno.tipo) : 'esp32' in programa ? new Esp32(programa) : 'firmware' in programa ? new Pico(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor) });
+    if (uno && programa) this.uno = typeof programa === 'string' ? new Uno(programa, eeprom, uno.tipo) : 'esp32' in programa ? new Esp32(programa) : 'firmware' in programa ? new Pico(programa) : new Kit8086(programa, { base: Number(uno.v.base), passo: Number(uno.v.passo), mhz: Number(uno.v.mhz), vetor: Number(uno.v.vetor), ...(uno.tipo === 'm8086c' && { pic: Number(uno.v.pic), pit: Number(uno.v.pit), usart: Number(uno.v.usart), clkPit: Number(uno.v.clkPit), baud: Number(uno.v.baud) }) });
     const ligados = new Set(p.fios.flatMap((f) => [chave(f.a.peca, f.a.pino), chave(f.b.peca, f.b.pino)]));
 
     for (const q of p.pecas) {
@@ -101,16 +106,19 @@ export class Simulacao {
       if (q.tipo === 'canal') canais.push({ a: no.get(chave(q.id, '+'))!, b: no.get(chave(q.id, '−'))! });
       if (q.tipo === 'sonda') sondas.push({ a: no.get(chave(q.id, 'A'))!, b: 0 });
       const e = this.circ.els[this.faixa.get(q.id)![0]], e2 = this.circ.els[this.faixa.get(q.id)![0] + 1];
-      if (e && ehAtivo(e) && q.tipo !== 'lm35' && !TIPOS[q.tipo].partes?.includes('interno')) this.ativos.push({ e, nome: nomeCurto(q) });
+      if (e && ehAtivo(e) && q.tipo !== 'lm35' && (!TIPOS[q.tipo].partes?.includes('interno') || q.tipo === 'ampop5')) this.ativos.push({ e, nome: nomeCurto(q) });
       const valor = q.tipo === 'voltimetro' ? () => e.v0 : q.tipo === 'amperimetro' ? () => e.i0 : q.tipo === 'wattimetro' ? () => e.i0 * e2.v0 : null;
       if (valor) this.medidores.push({ id: q.id, valor, rms: q.v.modo === 'rms', s: 0, antes: NaN, lido: null, ...(q.tipo === 'wattimetro' && { ui: { u: () => e2.v0, i: () => e.i0, su: 0, si: 0 } }) });
     }
     this.canais = [...canais, ...sondas]; // o registro guarda primeiro os canais e depois as pontas lógicas
     this.configurarOsc();
     for (const q of p.pecas) if (TIPOS[q.tipo].modulo) this.modulos.set(q.id, this.ligar(q));
+    for (const [a, m] of this.modulos) if (m instanceof Neopixel) for (const [b, k] of this.modulos) if (k instanceof Neopixel && k !== m && no.get(chave(a, 'DOUT')) === no.get(chave(b, 'DIN'))) m.segue = k;
     const modulos = [...this.modulos.values()].filter((m) => m.passo);
     this.circ.aoPassar = (h) => { this.registrar(h); for (const m of modulos) m.passo!(this.circ.t, h); };
+    if (this.uno instanceof Kit8086) for (const { pino } of this.pinosUno) this.uno.fios.add(pino);
     if (this.uno instanceof Uno && uno) {
+      for (const { pino } of this.pinosUno) this.uno.fios.add(pino);
       const { chip } = this.uno, no2 = (id: string, a: string, b: string) => no.get(chave(id, a)) === no.get(chave(uno.id, b));
       const noFio = [...this.modulos].flatMap(([id, m]) => (m.i2c && no2(id, 'SDA', chip.sda) && no2(id, 'SCL', chip.scl) ? [m.i2c] : []));
       this.uno.i2c = () => noFio;
@@ -127,8 +135,8 @@ export class Simulacao {
         // O circuito chega até agora com os níveis antigos; só então os novos entram.
         this.circ.avancar(this.uno!.tempo, this.passoMax);
         this.acionarPinos();
-        // O ESP32 está no meio de uma instrução: o circuito responde na hora, 10 ns adiante.
-        if (this.uno instanceof Esp32) { this.circ.avancar(Math.max(this.circ.t, this.uno.tempo) + 1e-8, this.passoMax); this.lerPinos(); }
+        // O ESP32 está no meio de uma instrução, e no kit completo um chip pode comandar outro por fio: o circuito responde na hora, 10 ns adiante.
+        if (this.uno instanceof Esp32 || this.kit?.pic) { this.circ.avancar(Math.max(this.circ.t, this.uno!.tempo) + 1e-8, this.passoMax); this.lerPinos(); }
         if (!(this.uno instanceof Kit8086) && this.pinosUno.some(({ el }) => { const e = this.circ.els[el]; return e.t === 'P' && e.r > 1e4; })) this.uno!.conferirEm(1e-6);
       };
       this.acionarPinos();
@@ -212,7 +220,7 @@ export class Simulacao {
       if (e.t === 'A') { if (Math.abs(e.i0) > 0.04) this.avisos.add(`Saída de ${nome} acima de 40 mA: um amp-op comum não fornece isso. Use um transistor.`); }
       else if (Math.abs(e.v0) > 60) this.avisos.add(`Mais de 60 V em ${nome}: na bancada um transistor comum queimaria. Com relé ou motor, ponha um diodo em paralelo com a bobina.`);
     }
-    this.fio?.passo(circ.t, h, this.tMedida);
+    this.fio?.passo(circ.t, h, this.tMedida); this.fluxo?.passo(h);
     const dt = circ.t - this.medidoEm;
     if (dt < this.tMedida - 1e-9) return;
     for (const m of this.medidores) { m.lido = this.fechar(m, dt); m.s = 0; if (m.ui) m.ui.su = m.ui.si = 0; }
@@ -233,9 +241,17 @@ export class Simulacao {
 
   /** Começa a medir o fio de número `k`; null para de medir. */
   medirFio(k: number | null) {
-    const f = k === null ? null : this.p.fios[k], no = f && this.no.get(chave(f.a.peca, f.a.pino))!, placa = this.p.pecas.find((q) => TIPOS[q.tipo].placa);
-    this.fio = f && new MedidaFio(this.p, k!, this.circ.els, () => this.circ.tensao(no!), (id) => this.faixa.get(id)![0], new Map(placa ? this.elsPlaca.map(([n, el]) => [chave(placa.id, n), el]) : []));
+    const f = k === null ? null : this.p.fios[k], no = f && this.no.get(chave(f.a.peca, f.a.pino))!;
+    this.fio = f && new MedidaFio(this.p, k!, this.circ.els, () => this.circ.tensao(no!), (id) => this.faixa.get(id)![0], this.daPlaca());
   }
+  private daPlaca() {
+    const placa = this.p.pecas.find((q) => TIPOS[q.tipo].placa);
+    return new Map(placa ? this.elsPlaca.map(([n, el]) => [chave(placa.id, n), el]) : []);
+  }
+  /** Corrente de cada fio desde a última chamada. A conta só roda depois da primeira. */
+  /** Na ordem dos fios do projeto; depois deles vêm as ligações de dentro da protoboard. */
+  correntesFios() { return (this.fluxo ??= new CorrentesFios(this.p, this.circ.els, (id) => this.faixa.get(id)![0], this.daPlaca())).ler(); }
+  semCorrentesFios() { this.fluxo = null; }
   leituraFio() { return this.fio?.lido ?? null; }
 
   private noDe(id: string, novo: () => number) {
@@ -298,7 +314,7 @@ export class Simulacao {
     const m = this.medidores.find((k) => k.id === id);
     if (m) {
       m.rms = q.v.modo === 'rms'; m.lido = null;
-      for (const k of this.medidores) k.s = 0;
+      for (const k of this.medidores) { k.s = 0; if (k.ui) k.ui.su = k.ui.si = 0; }
       this.medidoEm = this.circ.t;
     }
     const [ini] = this.faixa.get(id)!;
@@ -331,21 +347,24 @@ export class Simulacao {
       if (['led', 'rgb', 'display7'].includes(q.tipo) && i.some((x) => x > 0.03)) this.avisos.add('Corrente acima de 30 mA num LED: na bancada ele queimaria. Aumente o resistor.');
     }
     const pico = this.uno instanceof MicroPython && (this.uno instanceof Pico ? { nome: 'Pico', mA: 12, max: 'o máximo que ele fornece' } : { nome: (this.uno as Esp32).modelo.nome, mA: 20, max: 'o que o pino fornece com folga' });
+    for (const [n, el] of this.elsPlaca) if ((n === '5V' || n === 'VBUS') && Math.abs(this.circ.els[el].i0) > 0.5) this.avisos.add(`Mais de 500 mA no pino ${n} da placa: a USB não fornece isso. Alimente a peça com uma fonte de 5 V e junte os GNDs.`);
     for (const { pino, no, el } of this.pinosUno) {
       const i = Math.abs(this.circ.els[el].i0);
       if (pico && this.circ.tensao(no) > 3.7) this.avisos.add(`${pino} do ${pico.nome} recebeu mais de 3,3 V. Na bancada isso queima a placa: use um divisor de tensão.`);
+      if (!pico && (this.circ.tensao(no) > 5.5 || this.circ.tensao(no) < -0.5)) this.avisos.add(`Pino ${pino} ${this.kit ? (pino[0] === 'P' ? 'do 8255' : 'do kit 8086') : `do ${(this.uno as Uno).chip.nome}`} recebeu ${this.circ.tensao(no) < 0 ? 'tensão negativa' : 'mais de 5,5 V'}. Na bancada isso queima o chip: ele aceita de 0 a 5 V. Use um divisor de tensão ou um diodo.`);
       if (pico && i > pico.mA / 1e3) this.avisos.add(`${pino} do ${pico.nome} passou de ${pico.mA} mA, ${pico.max}. Aumente o resistor ou use um transistor.`);
-      if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} do 8255 passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} passou de 40 mA, o limite do ${(this.uno as Uno).chip.nome}.`);
+      if (!pico && (this.kit ? i > 0.01 : i > 0.04)) this.avisos.add(this.kit ? `Pino ${pino} ${pino[0] === 'P' ? 'do 8255' : 'do kit 8086'} passou de 10 mA. Ele foi feito para uns 2,5 mA: use resistor maior ou um transistor.` : `Pino ${pino} passou de 40 mA, o limite do ${(this.uno as Uno).chip.nome}.`);
     }
   }
 
   /** O que o programa aciona, em palavras. `alerta`: aciona um pino solto enquanto outro, com fio, fica sem uso. */
-  resumoSaidas(): { texto: string; alerta: boolean } {
+  resumoSaidas(): { texto: string; curto: string; alerta: boolean } {
     const de = (k: string) => [...this.saidas].flatMap(([n, v]) => (v === k ? [n] : [])), lista = (a: string[]) => `${a.slice(0, 6).join(', ')}${a.length > 6 ? '…' : ''}`;
     const soltos = de('nada'), parados = this.pinosUno.map((k) => k.pino).filter((n) => !this.saidas.has(n));
-    if (soltos.length && parados.length) return { alerta: true, texto: `O programa aciona o pino ${lista(soltos)}, que está sem fio. Há fio no pino ${lista(parados)}, que o programa não aciona.` };
+    if (soltos.length && parados.length) return { alerta: true, curto: `Pino ${lista(soltos)} sem fio`, texto: `O programa aciona o pino ${lista(soltos)}, que está sem fio. Há fio no pino ${lista(parados)}, que o programa não aciona.` };
     const partes = [...this.saidas].map(([n, v]) => (v === 'fio' ? n : `${n} (${v === 'led' ? 'LED da placa' : 'sem fio'})`));
-    return { alerta: false, texto: partes.length ? `Pinos que o programa aciona: ${lista(partes)}.` : '' };
+    const n = this.saidas.size;
+    return { alerta: false, curto: n ? `Rodando, ${n > 1 ? 'pinos' : 'pino'} ${lista([...this.saidas.keys()])}` : 'Rodando', texto: partes.length ? `Pinos que o programa aciona: ${lista(partes)}.` : '' };
   }
 
   ligado(id: string) {

@@ -7,8 +7,10 @@ export type Ativo = Quatro & (
   /** MOSFET: a dreno, b e d fonte, c porta. pol −1 = canal P. */
   | { t: 'M'; pol: 1 | -1; vth: number; kn: number; lam: number }
   /** Amplificador: a saída, b referência, c entrada +, d entrada −. */
-  | { t: 'A'; ganho: number; min: number; max: number; ro: number; gbw: number; sr: number }
+  | { t: 'A'; ganho: number; min: number; max: number; ro: number; gbw: number; sr: number; alim?: Alim }
 );
+/** Pinos de alimentação do amplificador. Os três elementos seguintes são o consumo parado (R de p a n) e a corrente da saída tirada de p e devolvida em n (I). */
+export interface Alim { p: number; n: number; /** Quanto a saída fica longe de cada um. */ alto: number; baixo: number; iq: number; ro: number }
 
 /** Onde o Newton está. No amplificador: −1 e 1 saturado, 0 linear, 2 parado na saída anterior. */
 export interface Estado { vc: number; vo: number; reg: number }
@@ -29,6 +31,20 @@ export function trecho(e: Ativo, y0 = 0, h = Infinity): Trecho {
   const g = w < Infinity ? (e.ganho * w) / (1 + w) : e.ganho;
   // Desvio de 1 µV só no tempo: sem ele um oscilador ficaria parado no zero exato.
   return { base: (w < Infinity ? y0 / (1 + w) : 0) + (h < Infinity && e.gbw < Infinity ? g * 1e-6 : 0), g, lo: Math.max(e.min, Math.min(e.max, y0 - dv)), hi: Math.min(e.max, Math.max(e.min, y0 + dv)), y0: preso(y0, e.min, e.max) };
+}
+
+/** 0 linear, 1 e −1 encostado em V+ ou V−, 2 sem alimentação. */
+export type Modo = 0 | 1 | -1 | 2;
+/**
+ * Leva a tensão dos pinos de alimentação aos limites da saída. Encostada, a saída é um resistor até o próprio pino, e a corrente
+ * já sai dele; longe, a corrente vai para `ip` e `in`. Devolve o modo novo e onde a saída está, medida a partir de `b`.
+ */
+export function alimentar(e: Ativo & { t: 'A' }, modo: Modo, reg: number, y: number, vp: number, vn: number, vc: number, i: number): { modo: Modo; y: number; ip: number; in: number; r: number } {
+  const { p, n, alto, baixo, iq, ro } = e.alim!, hi = vp - alto, lo = vn + baixo, u = e.ganho * vc, abs = modo === 1 ? hi : modo === -1 ? lo : y;
+  const novo: Modo = hi <= lo ? 2 : modo === 1 ? (u > hi ? 1 : 0) : modo === -1 ? (u < lo ? -1 : 0) : modo === 0 && reg === 1 && y >= e.max - 1e-9 ? 1 : modo === 0 && reg === -1 && y <= e.min + 1e-9 ? -1 : 0;
+  e.b = novo === 1 ? p : novo === -1 ? n : 0; e.ro = novo === 2 ? 1e9 : ro;
+  [e.min, e.max] = novo === 1 ? [-alto, -alto] : novo === -1 ? [baixo, baixo] : novo === 2 ? [0, 0] : [lo, hi];
+  return { modo: novo, y: novo ? e.max : abs, ip: novo ? 0 : Math.max(-i, 0), in: novo ? 0 : Math.max(i, 0), r: Math.max(vp - vn, 2) / iq };
 }
 
 export function saida(s: Estado, r: Trecho) { return s.reg === 2 ? r.y0 : s.reg === 1 ? r.hi : s.reg === -1 ? r.lo : r.base + r.g * s.vc; }

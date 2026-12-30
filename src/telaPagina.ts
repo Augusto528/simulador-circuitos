@@ -40,7 +40,7 @@ async function prepararPagina(r: Resposta, caminho: string, busca: (caminho: str
   const troca = (s: string) => s.replace(/\b(?:(?:window|document|self)\s*\.\s*)?location(?:\s*\.\s*href)?\s*=(?!=)/g, '__ir=').replace(/\b(?:(?:window|document|self)\s*\.\s*)?location\s*\.\s*reload\s*\([^)]*\)/g, '__denovo()').replace(/\b(?:(?:window|document|self)\s*\.\s*)?location\s*\.\s*(?:assign|replace)\s*\(/g, '__ir=(');
   d.querySelectorAll('script:not([src])').forEach((s, i) => { if (i) s.textContent = troca(s.textContent ?? ''); });
   for (const e of d.querySelectorAll('*')) for (const a of e.attributes) if (a.name.startsWith('on')) a.value = troca(a.value);
-  return { html: `<!doctype html>${d.documentElement.outerHTML}`, ...(t && { volta: { s: Math.max(1, Number(t[1])), url: new URL(t[2]?.trim() || aqui.href, aqui).pathname } }) };
+  return { html: `<!doctype html>${d.documentElement.outerHTML}`, ...(t && { volta: { s: Math.max(1, Number(t[1])), url: ((u) => u.pathname + u.search)(new URL(t[2]?.trim() || aqui.href, aqui)) } }) };
 }
 
 /** `rede`: a rede da placa que está rodando, se houver. */

@@ -329,3 +329,136 @@ export class Dht implements Modulo {
     this.l.aciona(1, { r: this.baixo ? 25 : ABERTO });
   }
 }
+
+// ---- fita de LEDs endereçáveis WS2812B (NeoPixel)
+// shortcut: só cor de 24 bits na ordem verde, vermelho, azul; o tipo com LED branco (RGBW) fica para quando alguém pedir.
+export class Neopixel implements Modulo {
+  /** Verde, vermelho e azul de cada LED. */
+  cores = new Uint8Array(0);
+  /** Fita ligada no DOUT. shortcut: recebe os dados direto, sem pulsos no pino; mover o DOUT quando for olhar a fila no osciloscópio. */
+  segue?: Neopixel;
+  private subiu = -1; private desceu = -1; private bits: number[] = []; private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  private get n() { return Math.max(1, Math.min(64, Math.round(Number(this.l.campos.n)))); }
+  passo(t: number, h: number) {
+    const v = this.l.v, vdd = v('VCC') - v('GND'), on = vdd > 3.3, alto = v('DIN') - v('GND') > 0.6 * vdd;
+    if (this.cores.length !== 3 * this.n) this.cores = new Uint8Array(3 * this.n);
+    if (!on) { this.cores.fill(0); this.bits = []; this.subiu = -1; }
+    else if (alto && this.subiu < 0) this.subiu = t - h;
+    else if (!alto && this.subiu >= 0) {
+      // Pulso de 0,4 µs é 0 e de 0,8 µs é 1.
+      this.bits.push(Number(t - h - this.subiu > 0.6e-6)); this.subiu = -1; this.desceu = t - h;
+    }
+    if (this.bits.length && !alto && t - this.desceu > 50e-6) { const b = this.bits; this.bits = []; this.receber(b); }
+    // Por LED: 0,6 mA apagado e até 20 mA em cada cor.
+    const i = this.n * 0.6e-3 + this.cores.reduce((s, x) => s + x, 0) * (0.02 / 255);
+    this.l.aciona(0, { r: Math.round((Math.max(3.3, vdd) / i) * 10) / 10 });
+  }
+  private receber(b: number[]) {
+    for (let k = 0; k + 24 <= b.length && k < 24 * this.n; k += 24) for (let c = 0; c < 3; c++) { let x = 0; for (let i = 0; i < 8; i++) x = (x << 1) | b[k + 8 * c + i]; this.cores[k / 8 + c] = x; }
+    if (b.length > 24 * this.n) this.segue?.receber(b.slice(24 * this.n));
+  }
+}
+
+// ---- motores de passo
+/** Leva `pos` até `alvo` a no máximo `max` por segundo. O ímã só segue o campo até meio ciclo atrás: além disso ele perde o passo. */
+export class Passo28 implements Modulo {
+  /** Em meios passos; 4096 por volta do eixo, no sentido horário. */
+  pos = 0; bobinas = 0;
+  private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  passo(_: number, h: number) {
+    const v = this.l.v, on = v('+') - v('−') > 3.5;
+    this.bobinas = on ? [1, 2, 3, 4].reduce((m, k) => m | (Number(v(`IN${k}`) - v('−') > ALTO) << (k - 1)), 0) : 0;
+    let x = 0, y = 0, n = 0;
+    for (let k = 0; k < 4; k++) if ((this.bobinas >> k) & 1) { x += [1, 0, -1, 0][k]; y += [0, 1, 0, -1][k]; n++; }
+    // Cada bobina gasta uns 80 mA em 5 V, já com a queda do ULN2003.
+    this.l.aciona(0, { r: n ? 62 / n : 1e5 });
+    if (!x && !y) return; // sem bobina, ou com duas opostas, não há para onde girar
+    const campo = (Math.atan2(y, x) * 4) / Math.PI, d = ((((campo - this.pos) % 8) + 12) % 8) - 4;
+    if (Math.abs(d) < 3.99) this.pos += Math.sign(d) * Math.min(Math.abs(d), 1200 * h);
+  }
+  get angulo() { return (this.pos * 360) / 4096; }
+}
+
+/** Driver A4988 com motor de 200 passos por volta: um pulso em STEP, um passo ou uma fração dele. */
+export class PassoA4988 implements Modulo {
+  /** Em passos inteiros, no sentido horário. */
+  pos = 0; preso = false;
+  private alvo = 0; private step = false; private l: Ligacao;
+  constructor(l: Ligacao) { this.l = l; }
+  passo(_: number, h: number) {
+    const v = this.l.v, em = (p: string) => v(p) - v('GND') > ALTO, step = em('STEP');
+    this.preso = v('VDD') - v('GND') > LIGADO - 0.1 && v('VMOT') - v('GND') > 7.5 && !em("EN'");
+    if (!this.preso) this.alvo = this.pos;
+    else if (step && !this.step) this.alvo += (em('DIR') ? 1 : -1) / ({ 1: 2, 2: 4, 3: 8, 7: 16 }[Number(em('MS1')) + 2 * Number(em('MS2')) + 4 * Number(em('MS3'))] ?? 1);
+    this.step = step;
+    // Sem rampa de aceleração, o motor acompanha uns 1000 passos por segundo.
+    const d = this.alvo - this.pos;
+    if (Math.abs(d) > 2) this.alvo -= 4 * Math.sign(d);
+    else this.pos += Math.sign(d) * Math.min(Math.abs(d), 1000 * h);
+    // shortcut: consumo fixo de 0,4 A em 12 V com o motor preso; ligar ao ajuste de corrente do módulo quando houver conta de fonte.
+    this.l.aciona(0, { r: this.preso ? 30 : 1e5 });
+  }
+  get angulo() { return this.pos * 1.8; }
+}
+
+// ---- acelerômetro e giroscópio MPU6050
+// shortcut: sem fila (FIFO), interrupção nem o processador de movimento (DMP); as leituras não têm ruído.
+export class Mpu6050 implements Modulo {
+  i2c: EscravoI2C;
+  private r = new Uint8Array(128); private em = 0; private novo = true; private l: Ligacao;
+  constructor(l: Ligacao) {
+    this.l = l; this.zerar();
+    this.i2c = {
+      inicio: (end, escrita) => { if (escrita) this.novo = true; else this.medir(); return this.vivo() && end === (l.v('AD0') - l.v('GND') > ALTO ? 0x69 : 0x68); },
+      escrever: (b) => {
+        if (this.novo) { this.em = b & 127; this.novo = false; return true; }
+        if (this.em === 0x6b && b & 0x80) this.zerar(); else if (this.em !== 0x75 && (this.em < 0x3b || this.em > 0x48)) this.r[this.em] = b;
+        this.em = (this.em + 1) & 127;
+        return true;
+      },
+      ler: () => { const b = this.r[this.em]; this.em = (this.em + 1) & 127; return b; },
+    };
+  }
+  private zerar() { this.r.fill(0); this.r[0x6b] = 0x40; this.r[0x75] = 0x68; } // acorda dormindo
+  private vivo() { return this.l.v('VCC') - this.l.v('GND') > 2.3; }
+  private medir() {
+    if (this.r[0x6b] & 0x40) return;
+    const { rol, arf, gx, gy, gz, temp } = this.l.campos, rad = (g: number | string) => (Number(g) * Math.PI) / 180, [a, b] = [rad(rol), rad(arf)];
+    const g = 16384 >> ((this.r[0x1c] >> 3) & 3), w = 131 / 2 ** ((this.r[0x1b] >> 3) & 3);
+    [-Math.sin(b) * g, Math.sin(a) * Math.cos(b) * g, Math.cos(a) * Math.cos(b) * g, (Number(temp) - 36.53) * 340, Number(gx) * w, Number(gy) * w, Number(gz) * w].forEach((x, k) => {
+      const n = Math.max(-32768, Math.min(32767, Math.round(x))) & 0xffff;
+      this.r[0x3b + 2 * k] = n >> 8; this.r[0x3c + 2 * k] = n & 255;
+    });
+  }
+  passo() { if (!this.vivo()) this.zerar(); }
+}
+
+// ---- receptor de GPS com saída serial
+const nmea = (t: string) => `$${t}*${[...t].reduce((x, c) => x ^ c.charCodeAt(0), 0).toString(16).toUpperCase().padStart(2, '0')}\r\n`;
+/** As duas frases que os programas usam, com a posição da ficha. */
+export function frasesGps(c: Record<string, number | string>, quando: Date): string {
+  const dois = (n: number) => String(n).padStart(2, '0'), hora = `${dois(quando.getUTCHours())}${dois(quando.getUTCMinutes())}${dois(quando.getUTCSeconds())}.00`, dia = `${dois(quando.getUTCDate())}${dois(quando.getUTCMonth() + 1)}${dois(quando.getUTCFullYear() % 100)}`;
+  const grau = (x: number, casas: number, [mais, menos]: string) => { const m = Math.round(Math.abs(x) * 6e6), g = Math.floor(m / 6e6); return `${String(g).padStart(casas, '0')}${((m - g * 6e6) / 1e5).toFixed(5).padStart(8, '0')},${x < 0 ? menos : mais}`; };
+  const onde = `${grau(Number(c.lat), 2, 'NS')},${grau(Number(c.lon), 3, 'EW')}`;
+  return nmea(`GPRMC,${hora},A,${onde},${(Number(c.vel) / 1.852).toFixed(3)},${Number(c.rumo).toFixed(2)},${dia},,,A`) + nmea(`GPGGA,${hora},${onde},1,08,1.01,${Number(c.alt).toFixed(1)},M,-6.0,M,,`);
+}
+// shortcut: já liga com a posição fixada e não obedece a comandos no RX; na bancada a primeira posição leva cerca de meio minuto.
+export class Gps implements Modulo {
+  proximo = 0.2;
+  private bits: number[] = []; private nivel = 1; private volta = 0.2; private l: Ligacao; private inicio = Date.now();
+  constructor(l: Ligacao) { this.l = l; }
+  passo(t: number) {
+    const v = this.l.v, on = v('VCC') - v('GND') > 2.7;
+    if (t >= this.proximo - 1e-9) {
+      if (!this.bits.length) {
+        // Uma vez por segundo, 9600 bauds: partida em 0, oito bits do menor para o maior e parada em 1.
+        if (on) for (const c of frasesGps(this.l.campos, new Date(this.inicio + t * 1000))) { const b = c.charCodeAt(0); this.bits.push(0); for (let i = 0; i < 8; i++) this.bits.push((b >> i) & 1); this.bits.push(1); }
+        this.volta += 1; this.nivel = 1; this.proximo = this.bits.length ? t : this.volta;
+      }
+      if (this.bits.length) { this.nivel = this.bits.shift()!; this.proximo += 1 / 9600; if (!this.bits.length) this.proximo = Math.max(this.volta, this.proximo); }
+    }
+    this.l.aciona(0, { v: on ? 3.3 * this.nivel : 0 });
+  }
+}

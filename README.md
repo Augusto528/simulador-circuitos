@@ -10,6 +10,8 @@ App offline para Android, iPad e iPhone, feito do zero: circuito analógico ao v
 
 ## Versões
 
+- **5.0** (30/12/2026): recursos novos. No desenho: refazer, selecionar e duplicar várias peças, busca nos componentes, pontos que correm no fio com a corrente e protoboard em que as peças se espetam. Na análise: varredura de um valor com gráfico, reta de carga e sorteio de tolerâncias. Peças: NeoPixel em fita e em anel, motores de passo com ULN2003 e A4988, MPU6050, GPS e amp-op com pinos de alimentação. Serial1 a Serial3 do Mega saem nos pinos. O tradutor para ESP32 aceita `hw_timer_t`, `ESP.getFreeHeap()`, `Adafruit_NeoPixel`, `Stepper` e a `Wire` direta. Kit 8086 completo, com 8255 nos modos 1 e 2, 8259, 8253 e 8251. Avisos de tensão fora da faixa no pino. Sinais em CSV, circuito em PNG e cópia de segurança de tudo. Aparência revista.
+- **4.2** (30/12/2026): correções. O wattímetro acerta o fator de potência logo depois de editar um medidor; texto enviado antes do `Serial.begin` não trava mais a serial; o aviso de LED sem resistor volta a cada Rodar; o tradutor para ESP32 respeita o `for` cuja variável uma função muda por referência e aceita `while (!Serial)`, `B1010` e `reserve()`; os campos aceitam `-4k7` e `1e+3`.
 - **4.1** (25/12/2026): versão para iPad e iPhone (iOS 16.4 ou mais novo), com as mesmas funções do Android, menos gravar na placa pela USB, que o iOS não permite. No lugar, o app exporta o programa pronto (.hex ou .py) para gravar num computador. Como instalar: [docs/instalar-ios.md](docs/instalar-ios.md).
 - **4.0** (24/12/2026): revisão completa do app. Circuitos com indutor, capacitor e fonte rodam até 1,7 vez mais rápido; curto-circuito tem aviso claro. O tradutor para ESP32 aceita struct, classe, referência e ponteiro para variável. A Matemática acha mais integrais e o encontro de superfícies com u e v. Salvar, rodar e parar seguidos não se atrapalham mais, sketch com Wi-Fi gasta menos memória no ESP32, e o APK sai em modo final, com a mesma assinatura.
 - **3.5** (24/12/2026): Estudos completos: 28 lições e 128 exercícios nas nove obrigatórias que só tinham ementa (Laboratório de Química, Engenharia Ambiental, Metodologia, os três Projetos Extensionistas, Higiene e Segurança, Gestão Empresarial, Aspectos Legais). As 53 disciplinas têm lições e os quatro níveis.
@@ -72,8 +74,12 @@ Para publicar uma versão, aumente `versionCode` e `versionName` em `android/app
 | `src/mqtt.ts`, `src/telaMqtt.ts` | Servidor de MQTT simulado e a janela que mostra as mensagens e publica |
 | `src/esp32.ts`, `esp32/` | ESP32, S3 e C3: ligação com o circuito e o módulo em Rust que gera os `.wasm` de `public/esp32/` (`bash esp32/gerar.sh`) |
 | `ios/`, `.github/workflows/ios.yml` | projeto do iPad e iPhone e os testes dele (`ios/App/Testes`), que rodam no GitHub; a versão vem de `android/app/build.gradle` |
-| `src/kit8086.ts`, `src/tela8086.ts` | 8086 com 8255 e INT do DOS e da BIOS; painel da CPU |
-| `src/modulos.ts` | parte digital dos módulos: LCD, OLED, servo, encoder, ultrassom, DHT |
+| `src/kit8086.ts`, `src/perifericos8086.ts`, `src/tela8086.ts` | 8086 com INT do DOS e da BIOS; 8255, 8259, 8253 e 8251; painel da CPU |
+| `src/protoboard.ts` | as ligações de dentro da protoboard e os pinos espetados viram fios antes da conta |
+| `src/varredura.ts`, `src/telaVarredura.ts` | varredura de um valor, reta de carga e sorteio de tolerâncias |
+| `src/medidaFio.ts` | corrente de cada fio, para a medida e para os pontos que correm |
+| `src/copia.ts`, `src/imagem.ts` | cópia de segurança; circuito em PNG |
+| `src/modulos.ts` | parte digital dos módulos: LCD, OLED, servo, encoder, ultrassom, DHT, NeoPixel, motores de passo, MPU6050, GPS |
 | `src/logica.ts`, `src/booleana.ts`, `src/tabela.ts` | portas e integrados; expressão, mintermos e simplificação; tabela-verdade do circuito |
 | `src/depurar.ts` | linhas e variáveis do sketch, lidas do .elf |
 | `bibliotecas/` | bibliotecas de Arduino que o compilador não traz |

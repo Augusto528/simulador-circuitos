@@ -68,6 +68,7 @@ test('exemplos do 8086 fazem o que dizem', () => {
   const soma = abre('8086: soma de um vetor'); soma.s.rodar(0.01); assert.equal(soma.texto(), 'Total: 200'); assert.equal(soma.s.kit!.fim, 'Programa terminado.');
   const c = abre('8086: contador no display'); c.s.rodar(0.1); const n0 = c.s.kit!.ppi.saida[0]; c.s.rodar(2.7); c.s.medir();
   const tab = [0x3f, 0x06, 0x5b, 0x4f, 0x66]; assert.equal(tab.indexOf(c.s.kit!.ppi.saida[0]) - tab.indexOf(n0), 2 + Number(n0 === 0x3f && c.s.kit!.ppi.saida[0] === 0x4f)); assert.deepEqual([...c.s.avisos], []);
+  const i = abre('8086: pisca por interrupção'), pa: boolean[] = []; for (const t of [0.4, 0.6, 1.1]) { i.s.rodar(t); pa.push(i.s.kit!.saida('PA0').v > 0); } assert.deepEqual(pa, [false, true, false]); assert.deepEqual([...i.s.avisos], []);
   const k = abre('8086: chaves e LEDs'); for (const i of [0, 2]) k.p.pecas.find((q) => q.id === `chave${i + 1}`)!.v.on = 1;
   for (const i of [0, 2]) k.s.atualizar(`chave${i + 1}`); k.s.rodar(0.01); k.s.medir(); k.s.rodar(0.02); k.s.medir();
   assert.deepEqual([1, 2, 3, 4].map((i) => k.s.corrente(`led${i}`) > 0.003), [true, false, true, false]);

@@ -12,6 +12,9 @@ function lerHex(hex: string, tamanho = 32768): Uint16Array {
   return new Uint16Array(flash.buffer);
 }
 
+/** Porta serial num pino: o nível de agora e se há um byte passando. */
+interface Linha { u: AVRUSART; nivel: boolean; ocupada: boolean }
+
 export class Uno {
   cpu: CPU;
   led13 = false;
@@ -28,6 +31,9 @@ export class Uno {
   /** Leva um byte do SPI às peças; ver MicroPython. */
   aoSpi: MicroPython['aoSpi'] = () => 0xff;
   private fim = 0;
+  /** Pinos com fio, que a porta serial precisa mover. */
+  readonly fios = new Set<string>();
+  private tx = new Map<string, Linha>(); private rx = new Map<string, Linha>();
 
   // Depuração
   depuracao?: Depuracao;
@@ -45,7 +51,6 @@ export class Uno {
     this.adc = new AVRADC(cpu, c.adc);
     // O ATtiny85 tem mais um bit de referência, em outro lugar: com ele a interna é de 2,56 V.
     if (c.nome === 'ATtiny85') Object.defineProperty(this.adc, 'referenceVoltageType', { get: () => { const m = cpu.data[c.adc.ADMUX]; return (m & 0xd0) === 0x90 ? ADCReference.Internal2V56 : c.adc.adcReferences[m >> 6]; } });
-    // shortcut: Serial1 a Serial3 do Mega transmitem no tempo certo, mas não saem nos pinos; ligar quando houver peça serial.
     const usarts = c.usarts.map((u) => new AVRUSART(cpu, u, c.clock));
     this.usart = usarts[0];
     if (c.spi) {
@@ -54,13 +59,43 @@ export class Uno {
     }
     new AVREEPROM(cpu, eeprom ?? new EEPROMMemoryBackend(c.eeprom), c.ee);
     if (c.twi) this.ligarI2C();
-    if (this.usart) { this.usart.onByteTransmit = (x) => this.aoEnviar(x); this.usart.onRxComplete = () => this.proximo(); }
+    usarts.forEach((u, k) => {
+      const [rx, tx] = c.serie![k], p = { u, nivel: true, ocupada: false };
+      this.tx.set(tx, p); if (k) this.rx.set(rx, { ...p });
+      u.onByteTransmit = (x) => { if (!k) this.aoEnviar(x); this.transmitir(tx, x); };
+      u.onConfigurationChange = () => { if (this.fios.has(tx)) this.aoMudar(); };
+    });
+    if (this.usart) { const mudou = this.usart.onConfigurationChange!; this.usart.onRxComplete = () => this.proximo(); this.usart.onConfigurationChange = () => { mudou(); this.proximo(); }; } // o que chega antes do Serial.begin espera por ele
     const led = c.led ? this.pinoDe(c.led) : undefined;
     for (const p of Object.values(this.portas)) p.addListener(() => {
       if (led) this.led13 = led[0].pinState(led[1]) === PinState.High;
       this.aoMudar();
       if (!c.twi) this.porBits();
     });
+  }
+
+  // shortcut: a Serial (RX no pino 0) só recebe do Monitor Serial, porque é a USB que manda nesse pino; peça serial vai na Serial1 a Serial3 ou na SoftwareSerial.
+  /** Põe um byte no pino TX, bit a bit: partida em 0, dados do menor para o maior, paridade e parada em 1. */
+  private transmitir(pino: string, b: number) {
+    if (!this.fios.has(pino)) return;
+    const l = this.tx.get(pino)!, { u } = l, dados = Array.from({ length: u.bitsPerChar }, (_, i) => !!((b >> i) & 1)), bit = this.chip.clock / u.baudRate;
+    const bits = [false, ...dados, ...(u.parityEnabled ? [dados.filter(Boolean).length % 2 === (u.parityOdd ? 0 : 1)] : []), true];
+    bits.forEach((n, i) => this.cpu.addClockEvent(() => { if (l.nivel !== n) { l.nivel = n; this.aoMudar(); } }, i * bit + 1));
+  }
+  /** Descida no RX com a porta parada: é a partida, e cada bit é lido no meio dele. */
+  private escutar(l: Linha, nivel: boolean) {
+    const desceu = l.nivel && !nivel, { u } = l;
+    l.nivel = nivel;
+    if (!desceu || l.ocupada || !u.rxEnable) return;
+    l.ocupada = true;
+    const bit = this.chip.clock / u.baudRate, n = u.bitsPerChar, para = n + 1 + Number(u.parityEnabled);
+    let b = 0;
+    for (let i = 0; i <= para; i++) this.cpu.addClockEvent(() => {
+      if (!l.ocupada) return;
+      if (!i && l.nivel) l.ocupada = false; // foi só um ruído
+      if (i >= 1 && i <= n && l.nivel) b |= 1 << (i - 1);
+      if (i === para) { l.ocupada = false; if (l.nivel) u.writeByte(b, true); }
+    }, Math.round((i + 0.5) * bit));
   }
 
   private pinoDe(p: string): [AVRIOPort, number] { return [this.portas[p[0]], Number(p[1])]; }
@@ -135,6 +170,8 @@ export class Uno {
   saida(pino: string): { v: number; r: number } {
     const p = this.pinos.get(pino);
     if (!p) return { v: 0, r: 1e9 }; // A6 e A7 do Nano só leem tensão
+    const t = this.tx.get(pino);
+    if (t?.u.txEnable) return { v: t.nivel ? 5 : 0, r: 25 };
     const s = p[0].pinState(p[1]);
     if (s === PinState.High) return { v: 5, r: 25 };
     if (s === PinState.Low) return { v: 0, r: 25 };
@@ -144,6 +181,8 @@ export class Uno {
   /** Níveis lógicos: baixo até 0,3·VCC, alto a partir de 0,6·VCC; no meio, mantém o anterior. */
   ler(pino: string, v: number) {
     const canal = this.chip.analogicos[pino], p = this.pinos.get(pino);
+    const l = this.rx.get(pino);
+    if (l && (v >= 3 || v <= 1.5)) this.escutar(l, v >= 3);
     if (canal !== undefined) this.adc.channelValues[canal] = Math.min(5, Math.max(0, v));
     if (!p) return;
     if (this.barra.puxa && pino === this.chip.sda) p[0].setPin(p[1], false);
@@ -152,9 +191,8 @@ export class Uno {
   }
 
   receber(bytes: Uint8Array) {
-    const parado = this.entrada.length === 0;
     this.entrada.push(...bytes);
-    if (parado) this.proximo();
+    this.proximo(); // ocupado ou desligado, o chip recusa e o byte fica na fila
   }
 
   private proximo() {

@@ -8,9 +8,10 @@ import type { Projeto } from './projeto.ts';
 import { tabelaDoCircuito } from './tabela.ts';
 import { CONTROLE_PADRAO, telaControle } from './telaControle.ts';
 import { FILTRO_PADRAO, telaFiltros, telaHs, type EstadoHs } from './telaSinais.ts';
+import { telaVarredura, VARREDURA_PADRAO } from './telaVarredura.ts';
 import { lerValor, mostrarValor } from './valor.ts';
 
-type Modo = 'logica' | 'hs' | 'filtros' | 'controle' | 'fasores' | 'bode' | 'thevenin' | 'equacoes';
+type Modo = 'logica' | 'hs' | 'filtros' | 'controle' | 'fasores' | 'bode' | 'thevenin' | 'equacoes' | 'varredura';
 type Marca = { x: number; y: number; texto: string };
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, texto = '', classe = '', ...filhos: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -34,6 +35,7 @@ export class TelaAnalise {
   private estHs: EstadoHs = { texto: '', entrada: 'degrau' };
   private controle = { ...CONTROLE_PADRAO };
   private filtro = { ...FILTRO_PADRAO };
+  private estVar = structuredClone(VARREDURA_PADRAO);
   private p!: Projeto;
   private corpo: HTMLElement; private botoes: HTMLButtonElement[]; private marcar: (m: Marca[]) => void; private criar: (p: Projeto) => void;
 
@@ -61,14 +63,14 @@ export class TelaAnalise {
     let marcas: Marca[] = [];
     try {
       const a = new Analise(p);
-      if (!a.ramos.some((e) => e.t === 'V' || e.t === 'I')) throw new Error('Desenhe um circuito com pelo menos uma fonte.');
+      if (!a.ramos.some((e) => e.t === 'V' || e.t === 'I')) throw new Error(p.pecas.some((q) => TIPOS[q.tipo].placa) ? 'A análise não considera os pinos digitais da placa, porque o nível deles depende do programa. Para analisar este circuito, troque o pino por uma Fonte DC de 5 V, ou ligue uma peça no 5V da placa. Para medir com o programa rodando, toque num fio.' : 'Desenhe um circuito com pelo menos uma fonte.');
       const fs = a.frequencias();
       if (!fs.includes(this.f)) this.f = fs.at(-1)!;
       marcas = a.marcas(this.f);
       const topo = h('div', '', 'linha');
       this.corpo.append(topo);
       if (this.modo !== 'bode') topo.append(this.lista('Frequência', fs.map((f) => [String(f), freq(f)]), String(this.f), (v) => { this.f = Number(v); }));
-      this[this.modo](a, topo);
+      if (this.modo === 'varredura') telaVarredura(this.corpo, topo, this.estVar, p, this.f, refazer, this.criar); else this[this.modo](a, topo);
       const notas = [
         p.pecas.some((q) => TIPOS[q.tipo].grupo === 'Máquinas elétricas' && q.tipo !== 'motor') ? 'As máquinas trifásicas ficam de fora: use as calculadoras de máquinas em Estudos.' : '',
         fs.length > 1 && this.modo !== 'bode' ? 'Cada frequência é resolvida sozinha (superposição).' : '',

@@ -244,7 +244,7 @@ export function lerComponente(bruto: unknown): Componente {
         const onde = `teste.pecas[${i}]`, id = String(o.id ?? ''), tp = String(o.peca ?? '');
         chaves(o, onde, ['id', 'peca', 'valores']);
         if (!NOME.test(id) || id === 'X') erro(onde, `o id "${id}" não serve. X é o próprio componente.`);
-        if (!Object.hasOwn(TIPOS, tp) || tp.startsWith('json-') || tp === 'm8086') { erro(onde, `não existe a peça "${tp}".`); return { id, peca: 'resistor' }; }
+        if (!Object.hasOwn(TIPOS, tp) || tp.startsWith('json-') || /^m8086|^protoboard$/.test(tp)) { erro(onde, `não existe a peça "${tp}".`); return { id, peca: 'resistor' }; }
         conferirValores(o.valores, TIPOS[tp].campos, `${onde}.valores`, tp);
         return { id, peca: tp, valores: (o.valores ?? {}) as Record<string, number | string> };
       });

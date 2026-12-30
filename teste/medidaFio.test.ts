@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EXEMPLOS } from '../src/exemplos.ts';
 import { exemploBlink } from '../src/projeto.ts';
+import { velocidade } from '../src/esquema.ts';
 import { Simulacao } from '../src/simulacao.ts';
 import { descrever } from '../src/telaFio.ts';
 import { hexDe, montar, perto } from './util.ts';
@@ -66,4 +67,18 @@ test('cartão do fio: sentido, unidades e o que não se sabe', () => {
   const ac = Object.fromEntries(descrever({ v: { media: 0, rms: 7.07, min: -10, max: 10 }, i: { media: 1e-9, rms: 0.0707, min: -0.1, max: 0.1 }, p: 0.5, motivo: '' }, true, ['A', 'B']));
   assert.equal(ac.Sentido, 'vai e volta'); assert.equal(ac['Corrente RMS'], '70,7 mA');
   assert.deepEqual(descrever({ v: g(9), i: null, p: 0, motivo: 'porque' }, true, ['', '']), [['Tensão', '9 V'], ['Corrente', 'porque']]);
+});
+
+test('corrente de todos os fios de uma vez, para a animação', () => {
+  const p = montar([['fonte', { v: 10 }], ['resistor', { r: 1000 }], ['resistor', { r: 2000 }], ['resistor', { r: 2000 }], ['terra']],
+    ['fonte1.+ resistor1.a', 'resistor1.b resistor2.a', 'resistor2.a resistor3.a', 'resistor3.b resistor2.b', 'fonte1.− resistor2.b', 'fonte1.− terra1.terra']);
+  const s = new Simulacao(p);
+  s.correntesFios(); s.rodar(0.01);
+  s.correntesFios().forEach((c, k) => perto(c!.media, [5e-3, 5e-3, 2.5e-3, 2.5e-3, -5e-3, 0][k], 1e-7));
+  assert.deepEqual(s.correntesFios(), []); // parado
+  // Senoide de 10 V em 100 Ω: média zero e RMS de 70,7 mA em 3 períodos; os pontos vão e voltam.
+  const a = new Simulacao(montar([['gerador', { onda: 'seno', amp: 10, dc: 0, f: 60 }], ['resistor', { r: 100 }]], ['gerador1.+ resistor1.a', 'gerador1.− resistor1.b']));
+  a.correntesFios(); a.rodar(0.05);
+  const [c] = a.correntesFios(); perto(c!.rms, 0.1 / Math.SQRT2, 1e-3); assert.equal(velocidade(c!.media, c!.rms), 'alternada');
+  assert.equal(velocidade(1e-7, 1e-7), 0); assert.ok(velocidade(-0.01, 0.01) < velocidade(-1e-4, 1e-4)); assert.equal(velocidade(50, 50), 110);
 });

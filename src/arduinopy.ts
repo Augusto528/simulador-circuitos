@@ -244,6 +244,97 @@ class Servo:
     def read(self): return self._a
     def setPeriodHertz(self, hz): pass
 
+class Adafruit_NeoPixel:
+    def __init__(self, n, pino, tipo=0x52): self._n = n; self._p = pino; self._rgb = tipo & 255 == 6; self._c = [0] * n; self._b = 255; self._f = None
+    def begin(self):
+        import neopixel
+        self._f = neopixel.NeoPixel(Pin(self._p, Pin.OUT), self._n)
+    def show(self):
+        if self._f is None: return
+        b = self._b + 1
+        for i in range(self._n):
+            c = self._c[i]; r, g, a = (c >> 16 & 255) * b >> 8, (c >> 8 & 255) * b >> 8, (c & 255) * b >> 8
+            self._f[i] = (g, r, a) if self._rgb else (r, g, a)
+        self._f.write()
+    def clear(self): self._c = [0] * self._n
+    def setPixelColor(self, i, r, g=None, b=0):
+        if 0 <= i < self._n: self._c[i] = r if g is None else self.Color(r, g, b)
+    def getPixelColor(self, i): return self._c[i] if 0 <= i < self._n else 0
+    def fill(self, c=0, de=0, n=0):
+        for i in range(de, min(self._n, de + n) if n else self._n): self._c[i] = c
+    def setBrightness(self, b): self._b = b & 255
+    def getBrightness(self): return self._b
+    def numPixels(self): return self._n
+    def canShow(self): return True
+    @staticmethod
+    def Color(r, g, b): return (r & 255) << 16 | (g & 255) << 8 | b & 255
+    @staticmethod
+    def ColorHSV(h, s=255, v=255):
+        h = ((h & 65535) * 1530 + 32768) // 65536
+        if h < 510: r, g, b = (255, h, 0) if h < 255 else (510 - h, 255, 0)
+        elif h < 1020: r, g, b = (0, 255, h - 510) if h < 765 else (0, 1020 - h, 255)
+        elif h < 1530: r, g, b = (h - 1020, 0, 255) if h < 1275 else (255, 0, 1530 - h)
+        else: r, g, b = 255, 0, 0
+        v1 = 1 + v; s1 = 1 + s; s2 = 255 - s
+        return ((r * s1 >> 8) + s2) * v1 >> 8 << 16 | ((g * s1 >> 8) + s2) * v1 >> 8 << 8 | ((b * s1 >> 8) + s2) * v1 >> 8
+    @staticmethod
+    def gamma8(x): return int((x / 255) ** 2.6 * 255 + 0.5)
+    @staticmethod
+    def gamma32(c): g = Adafruit_NeoPixel.gamma8; return g(c >> 16 & 255) << 16 | g(c >> 8 & 255) << 8 | g(c & 255)
+    def rainbow(self, h=0, voltas=1, s=255, v=255, gama=True):
+        for i in range(self._n):
+            c = self.ColorHSV(h + i * voltas * 65536 // self._n, s, v)
+            self._c[i] = self.gamma32(c) if gama else c
+NEO_GRB, NEO_RGB, NEO_KHZ800, NEO_KHZ400 = 0x52, 6, 0, 256
+
+class Stepper:
+    def __init__(self, volta, *p):
+        self._v = volta; self._p = p; self._k = 0; self._us = 0; self._t = time.ticks_us()
+        self._f = {2: (1, 3, 2, 0), 4: (10, 6, 5, 9)}[len(p)]
+        for n in p: pinMode(n, 1)
+    def setSpeed(self, rpm): self._us = 60000000 // self._v // max(1, rpm)
+    def step(self, n):
+        d = 1 if n > 0 else -1; u = len(self._p) - 1
+        for _ in range(abs(n)):
+            while time.ticks_diff(time.ticks_us(), self._t) < self._us: pass
+            self._t = time.ticks_us(); self._k = (self._k + d) % self._v; f = self._f[self._k % 4]
+            for i, p in enumerate(self._p): digitalWrite(p, f >> (u - i) & 1)
+
+# Timers do ESP32. A função roda logo depois do instante, quando o Python termina a linha em que está.
+portMUX_INITIALIZER_UNLOCKED = 0
+_livres = [1, 0] if CHIP == 'C3' else [3, 2, 1, 0]
+class hw_timer_t:
+    def __init__(self, hz): self.hz = hz; self.f = None; self.v = 0; self.de = True; self.n = _livres.pop(0); self.t = machine.Timer(self.n); self.on = False; self.z = time.ticks_us(); self.p = None
+    def _arma(self):
+        self.t.deinit()
+        if self.on and self.v and self.p is None: self.t.init(mode=machine.Timer.PERIODIC if self.de else machine.Timer.ONE_SHOT, freq=self.hz / self.v, callback=self._chama)
+    def _chama(self, t):
+        if self.f: self.f()
+def timerBegin(a, divisor=None, sobe=True): return hw_timer_t(a if divisor is None else 80000000 // divisor)
+def timerAttachInterrupt(t, f): t.f = f
+def timerDetachInterrupt(t): t.f = None
+def timerAlarmWrite(t, v, de=True): t.v = v; t.de = de; t._arma()
+def timerAlarmEnable(t): t.on = True; t._arma()
+def timerAlarmDisable(t): t.on = False; t._arma()
+def timerAlarm(t, v, de, n=0): t.v = v; t.de = de; t.on = True; t._arma()
+def timerRead(t): return (time.ticks_diff(time.ticks_us(), t.z) if t.p is None else t.p) * t.hz // 1000000
+def timerWrite(t, v): t.z = time.ticks_add(time.ticks_us(), -(v * 1000000 // t.hz)); t._arma()
+def timerRestart(t): timerWrite(t, 0)
+def timerStop(t): t.p = time.ticks_diff(time.ticks_us(), t.z); t._arma()
+def timerStart(t):
+    if t.p is not None: t.z = time.ticks_add(time.ticks_us(), -t.p); t.p = None; t._arma()
+def timerEnd(t): t.t.deinit(); _livres.insert(0, t.n)
+
+# Medidas do ESP. A memória é a do Python, menor que a de um programa em C.
+import gc
+def getFreeHeap(): gc.collect(); return gc.mem_free()
+getMinFreeHeap = getMaxAllocHeap = getFreeHeap
+def getHeapSize(): return gc.mem_free() + gc.mem_alloc()
+def getCpuFreqMHz(): return machine.freq() // 1000000
+def getFlashChipSize():
+    import esp
+    return esp.flash_size()
+
 DHT11, DHT22, DHT21, AM2302 = 11, 22, 21, 22
 class DHT:
     def __init__(self, n, tipo, *a): self._n = n; self._tipo = tipo; self._t = None; self._ok = False
@@ -282,6 +373,30 @@ class Wire:
     def barra():
         if Wire._i is None: Wire._i = machine.I2C(0, sda=Pin(Wire._sda), scl=Pin(Wire._scl), freq=100000)
         return Wire._i
+    @staticmethod
+    def beginTransmission(e): Wire._end = e; Wire._vai = bytearray()
+    @staticmethod
+    def write(b, n=None):
+        d = bytes((b & 255,)) if isinstance(b, int) else b.encode() if isinstance(b, str) else bytes(b if n is None else b[:n])
+        Wire._vai += d
+        return len(d)
+    @staticmethod
+    def endTransmission(para=True):
+        try: Wire.barra().writeto(Wire._end, Wire._vai, bool(para)); return 0
+        except OSError: return 2
+    @staticmethod
+    def requestFrom(e, n, para=True):
+        try: Wire._vem = Wire.barra().readfrom(e, n, bool(para))
+        except OSError: Wire._vem = b''
+        return len(Wire._vem)
+    @staticmethod
+    def available(): return len(Wire._vem)
+    @staticmethod
+    def read():
+        if not Wire._vem: return -1
+        b = Wire._vem[0]; Wire._vem = Wire._vem[1:]
+        return b
+    _vem = b''; _vai = bytearray()
 
 class _Lcd:
     def _manda(self, b, rs): self._meio(b >> 4, rs); self._meio(b & 15, rs)

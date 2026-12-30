@@ -36,7 +36,7 @@ export function juntarAbas(codigo: string, abas: Aba[]): string {
 }
 
 /** Bibliotecas que o compilador só liga quando pedidas e as que liga sempre, tiradas quando o texto não as usa. */
-const ADAFRUIT = /Adafruit_/, I2C = /Wire\.h|LiquidCrystal_I2C\.h|Adafruit_|VL53L0X\.h|Firmata\.h/;
+const ADAFRUIT = /Adafruit_(?!NeoPixel)/, I2C = /Wire\.h|LiquidCrystal_I2C\.h|Adafruit_(?!NeoPixel)|VL53L0X\.h|Firmata\.h/;
 const LIGADAS: Record<string, RegExp> = { Firmata: /Firmata\.h/, FirmataMarshaller: /Firmata\.h/, FirmataParser: /Firmata\.h/, Servo: /Servo\.h|Firmata\.h/, DHT: /DHT(?:_U)?\.h/, BMP085: /Adafruit_BMP085\.h/, BusIO: ADAFRUIT, I2CDevice: ADAFRUIT, SPIDevice: ADAFRUIT, Wire: I2C, twi: I2C };
 export const grupos = (texto: string) => [...(/Adafruit_(?:SSD1306|GFX)\.h/.test(texto) ? ['OLED'] : []), ...(/VL53L0X\.h/.test(texto) ? ['TOF'] : []), ...Object.keys(LIGADAS).filter((k) => !LIGADAS[k].test(texto)).map((k) => `sem ${k}`)];
 
@@ -73,7 +73,7 @@ export function lerMensagens(texto: string, tipo: 'error' | 'warning'): ErroLinh
 /** O que não cabe ou não existe no ATtiny85, com a saída. */
 const FORA_DO_TINY: [RegExp, string][] = [
   [/#\s*include\s*[<"]Servo\.h/, 'A biblioteca Servo usa um timer de 16 bits, que o ATtiny85 não tem.'],
-  [/#\s*include\s*[<"](?:Adafruit_(?:SSD1306|GFX|BMP085)|VL53L0X|Firmata|SPI)\.h/, 'Esta biblioteca não cabe no ATtiny85, que tem 512 bytes de RAM. Use uma placa maior.'],
+  [/#\s*include\s*[<"](?:Adafruit_(?:SSD1306|GFX|BMP085|MPU6050)|VL53L0X|Firmata|SPI)\.h/, 'Esta biblioteca não cabe no ATtiny85, que tem 512 bytes de RAM. Use uma placa maior.'],
   [/\bSerial\s*\./, 'O ATtiny85 não tem porta serial. Mostre o valor num LED, num LCD por I2C ou no osciloscópio.'],
 ];
 function foraDoTiny(sketch: string, abas: Aba[]): ErroLinha[] {

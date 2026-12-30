@@ -73,7 +73,11 @@ test('voltímetro e amperímetro em RMS e wattímetro com carga RL', () => {
   perto(s.leitura('voltimetro1'), v, 0.005);
   perto(s.leitura('amperimetro1'), i, i * 2e-3);
   perto(s.leitura('wattimetro1'), i * i * 100, i * i * 100 * 4e-3);
+  // Mudar um medidor no meio de uma janela recomeça a conta de todos: o fator de potência não pode sair torto.
+  p.pecas[1].v.modo = 'fp'; s.atualizar('wattimetro1'); s.rodar(0.55);
   p.pecas[5].v.modo = 'media'; s.atualizar('voltimetro1');
+  s.rodar(0.66);
+  perto(s.leitura('wattimetro1'), 100 / Math.hypot(100, 2 * Math.PI * 60 * 0.2), 0.004);
   s.rodar(0.8);
   perto(s.leitura('voltimetro1'), 0, 0.01);
 });

@@ -1,6 +1,6 @@
 import { NOME_ABA, type Aba } from './compilador.ts';
 import { lerComponente, usados } from './componente.ts';
-import { MAX_CANAIS, MAX_SONDAS, TIPOS, type Peca } from './pecas.ts';
+import { MAX_CANAIS, MAX_SONDAS, pinoNoMundo, TIPOS, type Peca } from './pecas.ts';
 
 export interface Ponta { peca: string; pino: string }
 /** Cores que um fio pode ter, no tema claro; o escuro troca as escuras demais em estilo.css. */
@@ -32,6 +32,37 @@ export function novaPeca(tipo: string, x: number, y: number, pecas: Peca[]): Pec
   let i = 1;
   while (pecas.some((p) => p.id === `${tipo}${i}`)) i++;
   return { id: `${tipo}${i}`, tipo, x, y, rot: 0, v: Object.fromEntries(TIPOS[tipo].campos.map((c) => [c.id, c.padrao])) };
+}
+
+/** Retângulo que a peça ocupa no desenho, com os pinos: x0, y0, x1, y1. */
+export function areaDa(q: Peca): [number, number, number, number] {
+  const t = TIPOS[q.tipo], [x, y, w, h] = t.caixa, ms = [...t.pinos, { n: '', x, y }, { n: '', x: x + w, y: y + h }].map((k) => pinoNoMundo(q, k));
+  return [Math.min(...ms.map((m) => m.x)), Math.min(...ms.map((m) => m.y)), Math.max(...ms.map((m) => m.x)), Math.max(...ms.map((m) => m.y))];
+}
+
+/** Copia as peças `ids` e os fios entre elas para o primeiro espaço livre abaixo. Devolve as novas e o que ficou de fora. */
+export function duplicar(p: Projeto, ids: string[]): { novas: string[]; aviso: string } {
+  const cabe: Record<string, number> = { canal: MAX_CANAIS, sonda: MAX_SONDAS }, avisos = new Set<string>();
+  const conta = (t: string) => p.pecas.filter((q) => q.tipo === t).length;
+  const quais = p.pecas.filter((q) => ids.includes(q.id)).filter((q) => {
+    if (TIPOS[q.tipo].placa) { avisos.add('A placa não foi copiada: este app aceita uma por projeto.'); return false; }
+    if (cabe[q.tipo] && conta(q.tipo) + p.pecas.filter((k) => k.tipo === q.tipo && ids.includes(k.id) && p.pecas.indexOf(k) <= p.pecas.indexOf(q)).length > cabe[q.tipo]) { avisos.add(`${TIPOS[q.tipo].nome}: o limite é ${cabe[q.tipo]}.`); return false; }
+    return true;
+  });
+  if (!quais.length) return { novas: [], aviso: [...avisos].join(' ') };
+  const areas = quais.map(areaDa), outras = p.pecas.map(areaDa), PERTO = 10;
+  // Desce pela grade a partir da altura do grupo, até não cobrir ninguém.
+  let dy = Math.ceil((Math.max(...areas.map((a) => a[3])) - Math.min(...areas.map((a) => a[1])) + 30) / 20) * 20;
+  while (areas.some((a) => outras.some((o) => a[0] < o[2] + PERTO && a[2] > o[0] - PERTO && a[1] + dy < o[3] + PERTO && a[3] + dy > o[1] - PERTO))) dy += 20;
+  const novo = new Map<string, string>();
+  for (const q of quais) {
+    const c = { ...novaPeca(q.tipo, q.x, q.y + dy, p.pecas), rot: q.rot, v: { ...q.v } };
+    p.pecas[q.tipo === 'protoboard' ? 'unshift' : 'push'](c); novo.set(q.id, c.id);
+  }
+  for (const f of [...p.fios]) if (novo.has(f.a.peca) && novo.has(f.b.peca)) {
+    p.fios.push({ ...f, a: { ...f.a, peca: novo.get(f.a.peca)! }, b: { ...f.b, peca: novo.get(f.b.peca)! }, dobras: f.dobras.map(([x, y]) => [x, y + dy]) });
+  }
+  return { novas: [...novo.values()], aviso: [...avisos].join(' ') };
 }
 
 /** Projeto pronto do Blink, com LED externo: serve de primeiro exemplo e de teste. */

@@ -13,7 +13,7 @@ export const OPCOES = {
   letra: Object.keys(LETRAS), texto: ['100', '90', '115', '130'],
   mono: Object.keys(MONOS), codigo: ['17', '14', '20', '24'], quebra: ['nao', 'sim'],
   grade: ['pontos', 'linhas', 'nenhuma'], passo: ['20', '10', '40'], encaixe: ['sim', 'nao'],
-  tracado: ['reto', 'livre'], corFio: ['auto', 'padrao', 'preto', 'vermelho', 'laranja', 'amarelo', 'verde', 'ciano', 'azul', 'roxo', 'rosa', 'marrom', 'cinza'], tensao: ['sim', 'nao'],
+  tracado: ['reto', 'livre'], corFio: ['auto', 'padrao', 'preto', 'vermelho', 'laranja', 'amarelo', 'verde', 'ciano', 'azul', 'roxo', 'rosa', 'marrom', 'cinza'], tensao: ['sim', 'nao'], corrente: ['sim', 'nao'],
   animar: ['sim', 'nao'],
 } satisfies Record<string, string[]>;
 export type Ajustes = Record<keyof typeof OPCOES, string>;

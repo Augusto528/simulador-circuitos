@@ -102,6 +102,26 @@ export async function carregarEsp32(tipo: string): Promise<ChipEsp32> {
 /** `modo` como o módulo informa: 0 solto, 1 saída, 2 dreno aberto, 3 PWM, 4 DAC. */
 interface Pino { n: number; nome: string; modo: number; alto: boolean; puxa: number; v: number; hz: number; parte: number; t0: number; volts: number; volts0: number }
 
+/** O módulo neopixel do MicroPython, trocado: o emulador não tem o RMT nem conta o tempo com precisão de 0,4 µs. Os bytes vêm pela serial entre dois 0xFE, que texto em UTF-8 não tem, e o app faz os pulsos no pino. */
+const NEO_PY = `import sys, time
+class NeoPixel:
+    ORDER = (1, 0, 2, 3)
+    def __init__(self, pin, n, bpp=3, timing=1):
+        self.pin = pin; self.n = n; self.bpp = bpp; self.buf = bytearray(n * bpp); self._io = int(str(pin).split('(')[1].split(',')[0].split(')')[0]); pin.init(pin.OUT, value=0)
+    def __len__(self): return self.n
+    def __setitem__(self, i, v):
+        if not -self.n <= i < self.n: raise IndexError
+        for k in range(self.bpp): self.buf[i % self.n * self.bpp + self.ORDER[k]] = v[k]
+    def __getitem__(self, i): return tuple(self.buf[i % self.n * self.bpp + self.ORDER[k]] for k in range(self.bpp))
+    def fill(self, v):
+        for i in range(self.n): self[i] = v
+    def write(self):
+        w = sys.stdout.buffer.write
+        w(b'\\xfeN%02x' % self._io)
+        for i in range(0, len(self.buf), 32): w(''.join('%02x' % x for x in self.buf[i:i + 32]))
+        w(b'\\xfe'); time.sleep_us(len(self.buf) * 10 + 300)
+`;
+
 export class Esp32 extends MicroPython {
   /** Quem fala com a placa pelo Wi-Fi; só existe se o programa importa o network. */
   rede?: RedeSimulada;
@@ -138,7 +158,8 @@ export class Esp32 extends MicroPython {
       avisos.rede = this.rede = new RedeSimulada();
     }
     w.ligar(this.c, 1);
-    this.iniciar(p.codigo, p.abas, this.rede && SSL_PY);
+    const fita = [p.codigo, ...(p.abas ?? []).filter((a) => a.nome !== 'arduino.py').map((a) => a.codigo)].some((c) => /neopixel/i.test(c));
+    this.iniciar(p.codigo, p.abas, [this.rede && SSL_PY, fita && `f=open('neopixel.py','w');f.write(${JSON.stringify(NEO_PY)});f.close()`].filter(Boolean).join('\n'));
     this.zero = this.agora;
     avisos.mudou = (ciclo, ...x) => this.mudou(ciclo, x);
     const pecaEm: (ReturnType<Esp32['achar']>)[] = [];
@@ -171,6 +192,28 @@ export class Esp32 extends MicroPython {
   get tempo() { return (this.agora - this.zero) / this.clock; }
   protected gpio(pino: string) { return this.modelo.pinos[pino] ?? Number(pino.slice(2)); }
 
+  /** Mensagem do NEO_PY que está chegando. */
+  private msg: string | null = null;
+  private fitas = new Map<number, { bordas: { em: number; alto: boolean }[]; alto: boolean }>();
+  protected chegou(x: number) {
+    if (this.msg === null) { if (x !== 0xfe) return super.chegou(x); this.msg = ''; return; }
+    if (x !== 0xfe) { this.msg += String.fromCharCode(x); if (this.msg[0] !== 'N') { super.chegou(0xfe); super.chegou(x); this.msg = null; } return; }
+    const [io, ...bytes] = (this.msg.slice(1).match(/../g) ?? []).map((t) => parseInt(t, 16)), us = this.clock / 1e6;
+    this.msg = null;
+    let em = this.agora + us;
+    const bordas = bytes.flatMap((b) => [7, 6, 5, 4, 3, 2, 1, 0].flatMap((i) => { const um = (b >> i) & 1, t = em; em += 1.25 * us; return [{ em: t, alto: true }, { em: t + (um ? 0.8 : 0.4) * us, alto: false }]; }));
+    if (this.pinos.has(io)) this.fitas.set(io, { bordas, alto: false });
+  }
+  /** Põe no pino as bordas que já passaram, cada uma no instante dela. */
+  private pulsar() {
+    for (const [io, f] of this.fitas) {
+      const { agora } = this;
+      while (f.bordas.length && f.bordas[0].em <= agora) { const b = f.bordas.shift()!; f.alto = b.alto; this.agora = b.em; this.aoMudar(); }
+      this.agora = agora;
+      if (!f.bordas.length) this.fitas.delete(io);
+    }
+  }
+
   private rodar(ate: number) {
     const { w, c } = this;
     if (this.fila.length && this.agora >= this.enviaEm) {
@@ -194,7 +237,9 @@ export class Esp32 extends MicroPython {
       this.olhar();
       let ate = fim;
       for (const p of this.pinos.values()) if (p.modo === 3) ate = Math.min(ate, this.proximaBorda(p));
+      for (const f of this.fitas.values()) ate = Math.min(ate, Math.max(this.agora + 1, f.bordas[0].em));
       this.rodar(ate);
+      if (this.fitas.size) this.pulsar();
     }
     this.olhar();
   }
@@ -276,7 +321,8 @@ export class Esp32 extends MicroPython {
 
   /** Equivalente do pino. */
   saida(nome: string): { v: number; r: number } {
-    const p = this.pino(nome);
+    const p = this.pino(nome), fita = this.fitas.get(p.n);
+    if (fita) return { v: fita.alto ? VCC : 0, r: R_SAIDA };
     if (p.modo === 1 || p.modo === 3 || p.modo === 4 || (p.modo === 2 && !p.alto)) return { v: p.alto || p.modo === 4 ? p.v : 0, r: R_SAIDA };
     if (p.puxa === 1) return { v: VCC, r: R_PUXA };
     if (p.puxa === 2) return { v: 0, r: R_PUXA };
