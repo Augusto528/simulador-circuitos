@@ -1,7 +1,7 @@
 // Junta o desenho, a conta analógica e o Uno.
 import { ehAtivo } from './ativos.ts';
 import { Circuito, FECHADO, type Elemento, type Vivo } from './mna.ts';
-import type { Modulo } from './modulos.ts';
+import { Neopixel, type Modulo } from './modulos.ts';
 import { nomeCurto, TIPOS } from './pecas.ts';
 import { OSC_PADRAO, type Projeto } from './projeto.ts';
 import { CorrentesFios, MedidaFio } from './medidaFio.ts';
@@ -109,9 +109,11 @@ export class Simulacao {
     this.canais = [...canais, ...sondas]; // o registro guarda primeiro os canais e depois as pontas lógicas
     this.configurarOsc();
     for (const q of p.pecas) if (TIPOS[q.tipo].modulo) this.modulos.set(q.id, this.ligar(q));
+    for (const [a, m] of this.modulos) if (m instanceof Neopixel) for (const [b, k] of this.modulos) if (k instanceof Neopixel && k !== m && no.get(chave(a, 'DOUT')) === no.get(chave(b, 'DIN'))) m.segue = k;
     const modulos = [...this.modulos.values()].filter((m) => m.passo);
     this.circ.aoPassar = (h) => { this.registrar(h); for (const m of modulos) m.passo!(this.circ.t, h); };
     if (this.uno instanceof Uno && uno) {
+      for (const { pino } of this.pinosUno) this.uno.fios.add(pino);
       const { chip } = this.uno, no2 = (id: string, a: string, b: string) => no.get(chave(id, a)) === no.get(chave(uno.id, b));
       const noFio = [...this.modulos].flatMap(([id, m]) => (m.i2c && no2(id, 'SDA', chip.sda) && no2(id, 'SCL', chip.scl) ? [m.i2c] : []));
       this.uno.i2c = () => noFio;
@@ -339,6 +341,7 @@ export class Simulacao {
       if (['led', 'rgb', 'display7'].includes(q.tipo) && i.some((x) => x > 0.03)) this.avisos.add('Corrente acima de 30 mA num LED: na bancada ele queimaria. Aumente o resistor.');
     }
     const pico = this.uno instanceof MicroPython && (this.uno instanceof Pico ? { nome: 'Pico', mA: 12, max: 'o máximo que ele fornece' } : { nome: (this.uno as Esp32).modelo.nome, mA: 20, max: 'o que o pino fornece com folga' });
+    for (const [n, el] of this.elsPlaca) if ((n === '5V' || n === 'VBUS') && Math.abs(this.circ.els[el].i0) > 0.5) this.avisos.add(`Mais de 500 mA no pino ${n} da placa: a USB não fornece isso. Alimente a peça com uma fonte de 5 V e junte os GNDs.`);
     for (const { pino, no, el } of this.pinosUno) {
       const i = Math.abs(this.circ.els[el].i0);
       if (pico && this.circ.tensao(no) > 3.7) this.avisos.add(`${pino} do ${pico.nome} recebeu mais de 3,3 V. Na bancada isso queima a placa: use um divisor de tensão.`);

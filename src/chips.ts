@@ -12,6 +12,8 @@ export interface Chip {
   /** Canal do conversor de cada pino analógico. */
   analogicos: Record<string, number>;
   led?: string; sda: string; scl: string;
+  /** RX e TX de cada porta serial, na ordem de `usarts`. */
+  serie?: [string, string][];
 }
 
 const lista = (t: string, nome: (i: number) => string = String) => Object.fromEntries(t.split(' ').map((p, i) => [nome(i), p]));
@@ -23,7 +25,7 @@ const UNO: Chip = {
   nome: 'ATmega328P', placa: 'Uno', clock: 16e6, flash: 32768, ram: 2048, eeprom: 1024, sketch: 32256,
   portas: { B: portBConfig, C: portCConfig, D: portDConfig }, timers: [timer0Config, timer1Config, timer2Config], adc: adcConfig, usarts: [usart0Config], twi: twiConfig, spi: spiConfig, ee: eepromConfig,
   pinos: { ...lista('D0 D1 D2 D3 D4 D5 D6 D7 B0 B1 B2 B3 B4 B5'), ...lista('C0 C1 C2 C3 C4 C5', (i) => `A${i}`) },
-  analogicos: canais(8), led: 'B5', sda: 'A4', scl: 'A5',
+  analogicos: canais(8), led: 'B5', sda: 'A4', scl: 'A5', serie: [['0', '1']],
 };
 
 // ---- Mega 2560: o vetor n fica na palavra 2n
@@ -57,7 +59,7 @@ const MEGA: Chip = {
   usarts: [serie(0xc0, 25), serie(0xc8, 36), serie(0xd0, 51), serie(0x130, 54)], twi: { ...twiConfig, twiInterrupt: v(39) }, spi: { ...spiConfig, spiInterrupt: v(24) }, ee: { ...eepromConfig, eepromReadyInterrupt: v(30) },
   pinos: { ...lista('E0 E1 E4 E5 G5 E3 H3 H4 H5 H6 B4 B5 B6 B7 J1 J0 H1 H0 D3 D2 D1 D0 A0 A1 A2 A3 A4 A5 A6 A7 C7 C6 C5 C4 C3 C2 C1 C0 D7 G2 G1 G0 L7 L6 L5 L4 L3 L2 L1 L0 B3 B2 B1 B0'),
     ...lista('F0 F1 F2 F3 F4 F5 F6 F7 K0 K1 K2 K3 K4 K5 K6 K7', (i) => `A${i}`) },
-  analogicos: canais(16), led: 'B7', sda: '20', scl: '21',
+  analogicos: canais(16), led: 'B7', sda: '20', scl: '21', serie: [['0', '1'], ['19', '18'], ['17', '16'], ['15', '14']],
 };
 
 // ---- ATtiny85: o vetor n fica na palavra n

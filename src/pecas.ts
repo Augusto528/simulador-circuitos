@@ -4,7 +4,7 @@ import { bessel } from './espectro.ts';
 import { CircuitoLogico, elementosLogicos, LOGICOS, Relogio, type Logico } from './logica.ts';
 import type { Dados } from './maquina.ts';
 import { ErroPolinomio, lerRacional } from './polinomio.ts';
-import { Dht, Encoder, LcdI2C, LcdParalelo, Oled, Servo, Ultrassom, type Hd44780, type Ligacao, type Modulo, Max7219, Mcp3008 } from './modulos.ts';
+import { Dht, Encoder, LcdI2C, LcdParalelo, Oled, Servo, Ultrassom, type Hd44780, type Ligacao, type Modulo, Gps, Max7219, Mcp3008, Mpu6050, Neopixel, Passo28, PassoA4988 } from './modulos.ts';
 
 export interface Peca { id: string; tipo: string; x: number; y: number; rot: number; v: Record<string, number | string> }
 export interface Pino { n: string; x: number; y: number }
@@ -344,6 +344,16 @@ const pinosMatriz: Pino[] = [...['VCC', 'GND', 'DIN', 'CS', 'CLK'].map((n, i) =>
 const CI_ADC = integrado('Conversor analógico MCP3008 (SPI)', 'ADC ', 'MCP3008', { entradas: Array.from({ length: 8 }, (_, i) => `CH${i}`), saidas: ['VDD', 'VREF', 'AGND', 'CLK', 'DOUT', 'DIN', "CS'", 'DGND'], calc: () => [] });
 const TECLAS = ['123A', '456B', '789C', '*0#D'];
 const placaAzul = (x: number, y: number, w: number, h: number) => `<rect class="placa" x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>`;
+
+const pinosFita: Pino[] = [...['GND', 'DIN', 'VCC'].map((n, i) => ({ n, x: -140, y: -20 + 20 * i })), { n: 'DOUT', x: 140, y: 0 }];
+/** Nome de cada pino por dentro da borda da placa, em peças com pinos dos lados. */
+const nomesDosLados = (ps: Pino[], x: number) => ps.map((p) => `<path d="M${p.x} ${p.y}H${p.x < 0 ? -x : x}"/>`).join(''), letrasDosLados = (ps: Pino[], x: number) => ps.map((p) => `<text class="serigrafia" style="font-size:8.5px;text-anchor:${p.x < 0 ? 'start' : 'end'}" x="${p.x < 0 ? 3 - x : x - 3}" y="${p.y + 3}">${p.n}</text>`).join('');
+const pinosUln: Pino[] = [...['IN1', 'IN2', 'IN3', 'IN4'].map((n, i) => ({ n, x: -120, y: -40 + 20 * i })), { n: '−', x: -120, y: 40 }, { n: '+', x: -120, y: 60 }];
+const pinosA4988: Pino[] = [...["EN'", 'MS1', 'MS2', 'MS3', 'STEP', 'DIR'].map((n, i) => ({ n, x: -120, y: -60 + 20 * i })), ...['VMOT', 'GND', 'VDD'].map((n, i) => ({ n, x: -120, y: 60 + 20 * i }))];
+const pinosMpu = fila(['VCC', 'GND', 'SCL', 'SDA', 'AD0'], -40, 60), pinosGps = fila(['VCC', 'RX', 'TX', 'GND'], -40, 80);
+/** Eixo do motor com a marca que mostra o ângulo. */
+const eixoPasso = (x: number, r: number, ang: number) => `<circle class="fundo" cx="${x}" r="${r}"/><circle class="cheio" cx="${x}" r="5"/><path transform="translate(${x} 0) rotate(${(((ang % 360) + 360) % 360).toFixed(1)})" d="M0-6V${4 - r}" stroke-width="4"/>`;
+const voltas = (l?: Leitura) => { const a = (l?.modulo as Passo28 | undefined)?.angulo; return a === undefined ? '' : `${Math.round(a)}°`.replace('-', '−'); };
 
 export const TIPOS: Record<string, Tipo> = {
   uno: {
@@ -753,6 +763,58 @@ export const TIPOS: Record<string, Tipo> = {
       `<path class="fundo" transform="translate(24 0) rotate(${(90 - ((l?.modulo as Servo | undefined)?.angulo ?? 90)).toFixed(1)})" d="M-6 6L-4-40a4 4 0 0 1 8 0L6 6Z"/><circle class="cheio" cx="24" r="2.5"/><text class="letra peq" x="-50" y="-25">−</text><text class="letra peq" x="-50" y="-5">+</text><text class="letra peq" x="-50" y="36">S</text>`,
     elementos: (_, no) => [{ t: 'R', a: no('+'), b: no('−'), r: 1000 }],
     modulo: (l) => new Servo(l), rotulo: (_, l) => (l ? `${Math.round((l.modulo as Servo).angulo)}°` : ''),
+  },
+  neopixel: {
+    nome: 'Fita de LEDs NeoPixel (WS2812B)', grupo: 'Módulos do Arduino', sigla: 'FITA', partes: ['consumo', 'entrada'], pinos: pinosFita, caixa: [-120, -64, 240, 128],
+    campos: [{ id: 'n', rotulo: 'Quantidade de LEDs', padrao: 8, min: 1, max: 64 }, { id: 'forma', rotulo: 'Forma', padrao: 'fita', opcoes: [['fita', 'Fita, em linhas de 8'], ['anel', 'Anel']] }],
+    desenho: (v, l) => {
+      const n = Math.max(1, Math.min(64, Math.round(num(v.n)))), c = (l?.modulo as Neopixel | undefined)?.cores, anel = v.forma === 'anel', L = Math.ceil(n / 8), T = Math.min(22, 116 / (anel ? 1 : L)), R = 46, tam = anel ? Math.min(18, (2 * Math.PI * R) / n - 1) : T - 3;
+      // O olho vê a metade da corrente como mais da metade da luz.
+      const luz = (x: number) => Math.round(255 * (x / 255) ** 0.45);
+      const leds = Array.from({ length: n }, (_, i) => {
+        const a = (2 * Math.PI * i) / n, x = anel ? R * Math.sin(a) : ((i % 8) - (Math.min(n, 8) - 1) / 2) * 22, y = anel ? -R * Math.cos(a) : (Math.floor(i / 8) - (L - 1) / 2) * T, on = c && (c[3 * i] || c[3 * i + 1] || c[3 * i + 2]);
+        return `<rect x="${(x - tam / 2).toFixed(1)}" y="${(y - tam / 2).toFixed(1)}" width="${tam.toFixed(1)}" height="${tam.toFixed(1)}" rx="3" stroke="${i ? '#5b6672' : '#ffd23f'}" stroke-width="1.5" fill="${on ? `rgb(${luz(c[3 * i + 1])} ${luz(c[3 * i])} ${luz(c[3 * i + 2])})` : '#2a323b'}"/>`;
+      }).join('');
+      return nomesDosLados(pinosFita, 120) + '<rect x="-120" y="-64" width="240" height="128" rx="8" stroke="none" fill="#11161c"/>' + leds + letrasDosLados(pinosFita, 120);
+    },
+    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('GND'), r: 1000 }, { t: 'R', a: no('DIN'), b: no('GND'), r: 1e6 }],
+    modulo: (l) => new Neopixel(l), rotulo: (v) => `${Math.round(num(v.n))} LEDs`,
+  },
+  passo28: {
+    nome: 'Motor de passo 28BYJ-48 com ULN2003', grupo: 'Módulos do Arduino', sigla: 'MP', partes: ['bobinas', 'IN1', 'IN2', 'IN3', 'IN4'], pinos: pinosUln, caixa: [-104, -64, 214, 136], campos: [],
+    desenho: (_, l) => {
+      const m = l?.modulo as Passo28 | undefined;
+      return nomesDosLados(pinosUln, 104) + placaAzul(-104, -56, 84, 128) + [0, 1, 2, 3].map((k) => `<circle cx="-40" cy="${-40 + 20 * k}" r="5" stroke="none" fill="${m && (m.bobinas >> k) & 1 ? '#ff5a4d' : '#0a2a44'}"/>`).join('') + letrasDosLados(pinosUln, 104) + `<path d="M-20-12H16M-20-4H16M-20 4H16M-20 12H16"/>${eixoPasso(60, 48, m?.angulo ?? 0)}`;
+    },
+    elementos: (_, no) => [{ t: 'R', a: no('+'), b: no('−'), r: 1e5 }, ...['IN1', 'IN2', 'IN3', 'IN4'].map((p): Elemento => ({ t: 'R', a: no(p), b: no('−'), r: 5000 }))],
+    modulo: (l) => new Passo28(l), rotulo: (_, l) => voltas(l),
+  },
+  passoA4988: {
+    nome: 'Motor de passo com driver A4988', grupo: 'Módulos do Arduino', sigla: 'MP', pinos: pinosA4988, caixa: [-104, -76, 218, 192], partes: ['motor', 'lógica', "EN'", 'MS1', 'MS2', 'MS3', 'STEP', 'DIR'], campos: [],
+    desenho: (_, l) => { const m = l?.modulo as PassoA4988 | undefined; return nomesDosLados(pinosA4988, 104) + placaAzul(-104, -76, 84, 192) + letrasDosLados(pinosA4988, 104) + `<path d="M-20-12H10M-20-4H10M-20 4H10M-20 12H10"/><rect class="fundo" x="10" y="-50" width="100" height="100" rx="8"/>${eixoPasso(60, 40, m?.angulo ?? 0)}`; },
+    elementos: (_, no) => [{ t: 'R', a: no('VMOT'), b: no('GND'), r: 1e5 }, { t: 'R', a: no('VDD'), b: no('GND'), r: 1500 }, ...["EN'", 'MS1', 'MS2', 'MS3', 'STEP', 'DIR'].map((p): Elemento => ({ t: 'R', a: no(p), b: no('GND'), r: 1e5 }))],
+    modulo: (l) => new PassoA4988(l), rotulo: (_, l) => voltas(l),
+  },
+  mpu6050: {
+    nome: 'Acelerômetro e giroscópio MPU6050', grupo: 'Módulos do Arduino', sigla: 'MPU', pinos: pinosMpu, caixa: [-60, -44, 120, 88],
+    campos: [
+      { id: 'rol', rotulo: 'Inclinação para o lado (rolagem)', padrao: 0, unid: '°', min: -180, max: 180, barra: true }, { id: 'arf', rotulo: 'Inclinação para a frente (arfagem)', padrao: 0, unid: '°', min: -90, max: 90, barra: true },
+      { id: 'gx', rotulo: 'Giro em X, por segundo', padrao: 0, unid: '°', min: -2000, max: 2000 }, { id: 'gy', rotulo: 'Giro em Y, por segundo', padrao: 0, unid: '°', min: -2000, max: 2000 }, { id: 'gz', rotulo: 'Giro em Z, por segundo', padrao: 0, unid: '°', min: -2000, max: 2000 },
+      { id: 'temp', rotulo: 'Temperatura', padrao: 25, unid: '°C', min: -40, max: 85, barra: true },
+    ],
+    desenho: (v) => placaAzul(-62, -48, 124, 118) + furos(pinosMpu) + `<rect class="cheio" x="-14" y="-24" width="28" height="28" rx="2"/><path style="stroke:#fff" transform="translate(-38 -12) rotate(${num(v.rol)})" d="M-14 0H14M0-3V3"/><path style="stroke:#fff" d="M30-6V-34m-4 6l4-6 4 6"/>`,
+    elementos: (_, no) => [{ t: 'R', a: no('VCC'), b: no('GND'), r: 1300 }, ...puxaI2C(no), { t: 'R', a: no('AD0'), b: no('GND'), r: 4700 }],
+    modulo: (l) => new Mpu6050(l), rotulo: (v) => `${v.rol}°, ${v.arf}°`.replace(/-/g, '−'),
+  },
+  gps: {
+    nome: 'Receptor de GPS (serial)', grupo: 'Módulos do Arduino', sigla: 'GPS', pinos: pinosGps, caixa: [-64, -60, 128, 124],
+    campos: [
+      { id: 'lat', rotulo: 'Latitude', padrao: -15.794, unid: '°', min: -90, max: 90 }, { id: 'lon', rotulo: 'Longitude', padrao: -47.883, unid: '°', min: -180, max: 180 }, { id: 'alt', rotulo: 'Altitude', padrao: 1100, unid: 'm', min: -400, max: 20000 },
+      { id: 'vel', rotulo: 'Velocidade em km/h', padrao: 0, min: 0, max: 1800 }, { id: 'rumo', rotulo: 'Rumo, a partir do norte', padrao: 0, unid: '°', min: 0, max: 359.99 },
+    ],
+    desenho: () => placaAzul(-66, -64, 132, 154) + furos(pinosGps) + '<rect class="fundo" x="-34" y="-52" width="68" height="68" rx="4"/><circle cy="-18" r="5"/><path d="M-24-18a24 24 0 0 1 24-24M-16-18a16 16 0 0 1 16-16"/>',
+    elementos: (_, no) => [{ t: 'P', a: no('TX'), b: no('GND'), v: 0, r: 200 }, { t: 'R', a: no('VCC'), b: no('GND'), r: 110 }, { t: 'R', a: no('RX'), b: no('VCC'), r: 5e4 }],
+    modulo: (l) => new Gps(l), rotulo: (v) => `${Math.abs(num(v.lat)).toFixed(3)}° ${num(v.lat) < 0 ? 'S' : 'N'}, ${Math.abs(num(v.lon)).toFixed(3)}° ${num(v.lon) < 0 ? 'O' : 'L'}`.replace(/\./g, ','),
   },
   encoder: {
     nome: 'Encoder rotativo', grupo: 'Módulos do Arduino', sigla: 'EN', partes: ['CLK alto', 'DT alto', 'CLK', 'DT', 'SW'], caixa: [-44, -50, 88, 88], campos: [], pinos: fila(['GND', '+', 'SW', 'DT', 'CLK'], -40, 60),
